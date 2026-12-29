@@ -79,9 +79,10 @@ export function renderBountyApp(ctxUi) {
       </div>
       <div class="dp-row">
         <button class="dp-btn primary" data-act="bounty-api-gen" data-tier="${pickTier}" ${ctxUi.busy ? 'disabled' : ''}>${ico('spark')}API 精细刷一单 (${pickTier}级)</button>
-        <button class="dp-btn" data-act="bounty-open-custom" ${ctxUi.busy ? 'disabled' : ''}>${ico('plus')}5点指定人物定制发单</button>
+        <button class="dp-btn sm ${ctxUi.forceForeign ? 'active' : ''}" data-act="toggle-foreign" title="开启后100%限定跨国/混血人种，体型严格 H/3 丰艳型起跳">${ico('crown')}${ctxUi.forceForeign ? '外籍H3+专场:开' : '外籍H3+专场'}</button>
+        <button class="dp-btn" data-act="bounty-open-custom" ${ctxUi.busy ? 'disabled' : ''}>${ico('plus')}5点定制</button>
       </div>
-      <div style="font-size:10.5px;color:var(--dp-text-2);margin-top:6px">约 35% 概率直刷世界书内置在籍角色，约 65% 全抽签库实抽；C/B/A/S 对应魔导认证阶级，★~★★★★★ 对应完成难度与点数。</div>
+      <div style="font-size:10.5px;color:var(--dp-text-2);margin-top:6px">常规含约 35% 世界书内置角色与 25% 跨国/混血(H/3~L/7)；开启「外籍H3+专场」则 100% 出跨国/混血大洋马（仅锁肤色范围，52款东西方发型与发瞳独立随机）。</div>
     </div>
 
     ${ctxUi.showCustomBounty ? `
@@ -173,9 +174,9 @@ export async function generateBountyByAPI(tier, ctxUi, customSpec = null) {
       skeletonText = `指定定制目标：${targetName}（认证阶级:${chosenRank}）\n玩家玩法偏好：${customSpec.note || '无'}`;
     }
   } else {
-    // 35% chance built-in Worldbook character!
+    // 35% chance built-in Worldbook character (skipped when 外籍H3+专场 is ON)
     const bPool = (parsed.builtin && parsed.builtin[tier]) || [];
-    const useBuiltin = bPool.length > 0 && Math.random() < 0.35;
+    const useBuiltin = !ctxUi.forceForeign && bPool.length > 0 && Math.random() < 0.35;
     if (useBuiltin) {
       const pickedChar = pick(bPool);
       sourceTag = '内置角色';
@@ -183,15 +184,18 @@ export async function generateBountyByAPI(tier, ctxUi, customSpec = null) {
       chosenRank = pickedChar.rank || chosenRank;
       skeletonText = `【世界书内置在籍角色命中】\n目标姓名：${pickedChar.name}\n魔导认证阶级：${chosenRank}\n官方身份：${pickedChar.identity}\n目标档位：${tier}级`;
     } else {
-      const sk = rollFullSkeleton(parsed.pools);
+      const sk = rollFullSkeleton(parsed.pools, { forceForeign: !!ctxUi.forceForeign });
       const age = tier === 'C' ? (18 + Math.floor(Math.random() * 14)) : (20 + Math.floor(Math.random() * 35));
       targetName = sk.name;
+      sourceTag = sk.isForeign ? '跨国EJS抽取' : 'EJS抽取';
       targetProfile = {
-        年龄: `${age}岁`, 魔导阶级: chosenRank, 职业类别: age <= 20 ? '兼职' : (Math.random() < 0.35 ? '副职' : '正式全职'),
+        年龄: `${age}岁`, 人种血统: sk.isForeign ? `${sk.raceLabel}（${sk.residency}·腔调:${sk.lang}）` : '本土和风系',
+        魔导阶级: chosenRank, 职业类别: age <= 20 ? '兼职' : (Math.random() < 0.35 ? '副职' : '正式全职'),
         身材体型: sk.body, 意志等级: sk.will, 性格: sk.personality,
-        五官肌发: sk.faceHair, 日常穿搭: sk.outfit, 五维预备名器: sk.meiki5d
+        五官肌发: sk.faceHair, 日常穿搭: sk.outfit, 五维预备名器: sk.meiki5d,
+        生图提示词: sk.imgPromptHint
       };
-      skeletonText = `【全抽签库实抽骨架（严禁篡改以下属性）】\n目标姓名：${targetName}（${age}岁）｜ 档位：${tier}级 ｜ 魔导认证阶级：${chosenRank}\n体型：${sk.body} ｜ 意志：${sk.will}\n性格：${sk.personality}\n五官肌发：${sk.faceHair}\n日常穿搭：${sk.outfit}\n五维预备名器：${sk.meiki5d}`;
+      skeletonText = `【全抽签库实抽骨架（严禁篡改以下属性；若为外籍高潮破防仅允许1~3词常见外语感叹+中文直译）】\n目标姓名：${targetName}（${age}岁）｜ 血统：${targetProfile.人种血统} ｜ 档位：${tier}级 ｜ 魔导认证阶级：${chosenRank}\n体型：${sk.body} ｜ 意志：${sk.will}\n性格：${sk.personality}\n五官肌发：${sk.faceHair}\n日常穿搭：${sk.outfit}\n五维预备名器：${sk.meiki5d}`;
     }
   }
 
@@ -265,12 +269,13 @@ export function renderIntelApp(ctxUi) {
           return `<button class="dp-btn sm ${act ? 'active' : ''}" data-act="intel-pick-rank" data-lv="${r.lv}" ${locked ? 'disabled' : ''} title="${r.tip}">${locked ? ico('lock') : ico('spark')}${r.name.replace('魔导士', '')}</button>`;
         }).join('')}
       </div>
-      <div class="dp-row">
+      <div class="dp-row" style="margin-bottom:6px">
         <button class="dp-btn primary sm" data-act="intel-buy" data-cat="职场佳人情报" data-cost="10" ${ctxUi.busy ? 'disabled' : ''}>职场佳人 · 10点</button>
         <button class="dp-btn primary sm" data-act="intel-buy" data-cat="魅影红人/高岭之花情报" data-cost="18" ${ctxUi.busy || rep < 21 ? 'disabled' : ''}>${rep < 21 ? ico('lock') : ''}魅影红人 · 18点</button>
         <button class="dp-btn gold sm" data-act="intel-buy" data-cat="已婚熟妇NTR情报" data-cost="22" ${ctxUi.busy || rep < 21 ? 'disabled' : ''}>${rep < 21 ? ico('lock') : ''}已婚熟妇NTR · 22点</button>
+        <button class="dp-btn sm ${ctxUi.forceForeign ? 'active' : ''}" data-act="toggle-foreign">${ico('crown')}${ctxUi.forceForeign ? '外籍H3+专场:开' : '外籍H3+专场'}</button>
       </div>
-      <div style="font-size:10.5px;color:var(--dp-text-2);margin-top:6px">全抽签库实抽（性格/五官肌发/穿搭/五维名器/身材/意志）+ 独立 API 补全；熟妇 NTR 严守正式全职与校外偶遇规则。</div>
+      <div style="font-size:10.5px;color:var(--dp-text-2);margin-top:4px">全抽签库实抽（含人种血统/52款东西方发型/里番母猪与10字性格/五维名器）+ 独立 API 补全；熟妇 NTR 严守正式全职与校外偶遇规则。</div>
     </div>
 
     ${intels.length ? intels.map(([nm, d]) => {
@@ -311,7 +316,7 @@ export function renderIntelApp(ctxUi) {
   `;
 }
 
-export async function buyIntelByAPI(cat, cost, rankLv) {
+export async function buyIntelByAPI(cat, cost, rankLv, forceForeign = false) {
   const sd = readMvuVars().stat_data;
   if ((Number(sd.主角.暗网点数) || 0) < cost) throw new Error(`暗网点数不足（需要 ${cost} 点，当前 ${sd.主角.暗网点数} 点）`);
   const rankNames = ['未入阶·见习', '一阶魔导士', '二阶魔导士', '三阶魔导士', '四阶魔导士', '五阶圣域魔导士'];
@@ -327,19 +332,22 @@ export async function buyIntelByAPI(cat, cost, rankLv) {
   const isStar = cat.includes('红人');
   const age = isNtr ? (35 + Math.floor(Math.random() * 42)) : isStar ? (19 + Math.floor(Math.random() * 38)) : (18 + Math.floor(Math.random() * 36));
   const jobType = isNtr ? '正式全职' : (age <= 20 ? (Math.random() < 0.7 ? '兼职' : '副职') : (isStar ? '副职' : '正式全职'));
-  const sk = rollFullSkeleton(parsed.pools, { origin: isNtr ? '华族名门' : (isStar ? '财阀官僚' : '庶民') });
+  const sk = rollFullSkeleton(parsed.pools, { origin: isNtr ? '华族名门' : (isStar ? '财阀官僚' : '庶民'), forceForeign: !!forceForeign });
+  const raceLine = sk.isForeign ? `${sk.raceLabel}（${sk.residency}·腔调:${sk.lang}）` : '本土和风系';
 
-  const userPrompt = `请补全以下【${cat}】机密档案 JSON（严禁篡改硬性抽签结果）：
+  const userPrompt = `请补全以下【${cat}】机密档案 JSON（严禁篡改硬性抽签结果；若为外籍/混血，日常用中文，仅高潮破防允许1~3词常见外语感叹+中文直译）：
 姓名：${sk.name}
+人种血统与由来：${raceLine}
 年龄：${age}岁
 魔导认证阶级：${chosenRank}
 职业类别：${jobType}${isNtr ? '（已婚熟妇NTR严格仅限正式全职，必有配偶男/百合，子女必≥19岁，严禁在校内偶遇！）' : ''}
-身材体型：${sk.body}（高身材）
+身材体型：${sk.body}
 意志等级：${sk.will}
 性格（抽签库）：${sk.personality}
 五官肌发（抽签库）：${sk.faceHair}
 日常穿搭（抽签库）：${sk.outfit}
-五维预备名器（抽签库）：${sk.meiki5d}`;
+五维预备名器（抽签库）：${sk.meiki5d}
+发型精准生图基底：${sk.imgPromptHint}`;
 
   const sysMsg = cfg.prompts.intel + (wbCtx.text ? `\n\n【勾选的世界书参考背景】\n${wbCtx.text.slice(0, 12000)}` : '');
   const raw = await callDarknetLLM([{ role: 'system', content: sysMsg }, { role: 'user', content: userPrompt }]);
@@ -349,6 +357,7 @@ export async function buyIntelByAPI(cat, cost, rankLv) {
     data.主角.暗网点数 = Math.max(0, (Number(data.主角.暗网点数) || 0) - cost);
     data.暗网情报库[sk.name] = {
       情报类别: cat,
+      人种血统: raceLine,
       年龄: `${age}岁`,
       魔导阶级: chosenRank,
       职业类别: jobType,
@@ -364,7 +373,7 @@ export async function buyIntelByAPI(cat, cost, rankLv) {
       常去原因: obj.常去原因 || '下班固定路线，人流盲区易切入',
       隐秘弱点与背景: obj.隐秘弱点与背景 || '',
       相关人员: Array.isArray(obj.相关人员) && obj.相关人员.length ? obj.相关人员 : [`${sk.name}（情报目标）`],
-      生图提示词: obj.生图英文提示词 || '',
+      生图提示词: obj.生图英文提示词 ? `${sk.hairImg}, ${obj.生图英文提示词}` : sk.imgPromptHint,
       同步正文: true
     };
   });

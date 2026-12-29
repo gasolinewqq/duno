@@ -3,6 +3,7 @@
 import { ico, esc } from './modules/icons.js';
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, getSTContext } from './modules/mvu.js';
+import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { exportBookAsJson, importJsonIntoBook, getBookEntriesList } from './modules/worldbook.js';
 import {
@@ -43,6 +44,7 @@ const ui = {
   busy: false,
   busyText: '',
   bountyTier: '',
+  forceForeign: false,
   showCustomBounty: false,
   customBountyTarget: '',
   intelRankLv: null,
@@ -146,7 +148,8 @@ function renderHomeDesktop() {
   const slots = getTierSlots(sd);
   const actTasks = Object.values(sd.暗网委托 || {}).filter(t => t && t.状态 === '进行中').length;
   const intelCnt = Object.keys(sd.暗网情报库 || {}).length;
-  const counts = { bounty: actTasks || Object.keys(sd.暗网委托 || {}).length, intel: intelCnt };
+  const unreadChat = Number(loadPhoneState().unreadChatCount) || 0;
+  const counts = { bounty: actTasks || Object.keys(sd.暗网委托 || {}).length, intel: intelCnt, chat: unreadChat };
 
   return `
     <div class="dp-hero-card">
@@ -185,11 +188,18 @@ async function renderScreen() {
   shell.classList.toggle('open', !!ui.open);
 
   const sd = readMvuVars().stat_data;
+  const st = loadPhoneState();
+  if (ui.open && ui.app === 'chat' && st.unreadChatCount > 0) {
+    st.unreadChatCount = 0;
+    savePhoneState(st);
+  }
   const actCount = Object.values(sd.暗网委托 || {}).filter(t => t && t.状态 === '进行中').length;
+  const unreadCount = Number(st.unreadChatCount) || 0;
+  const totalBadge = actCount + unreadCount;
   const fabBadge = document.getElementById('dp-fab-badge');
   if (fabBadge) {
-    fabBadge.textContent = String(actCount);
-    fabBadge.classList.toggle('show', actCount > 0);
+    fabBadge.textContent = String(totalBadge);
+    fabBadge.classList.toggle('show', totalBadge > 0);
   }
   if (!ui.open) return;
 
@@ -266,6 +276,7 @@ async function handleAction(el) {
   if (act === 'abort-api') { abortActiveRequest(); ui.busy = false; showToast('已中止当前 API 请求'); await renderScreen(); return; }
   if (act === 'zoom-img') { openModal(`${ico('image')}高清原图预览`, `<img src="${el.src}" style="width:100%;border-radius:10px;display:block" />`); return; }
   if (act === 'open-person') { openPersonDetailModal(el.dataset.name, el.dataset.task || ''); return; }
+  if (act === 'toggle-foreign') { ui.forceForeign = !ui.forceForeign; showToast(ui.forceForeign ? '已开启【外籍/混血 H/3+ 专场】' : '已切回常规混合池（本土75%/跨国25%）'); await renderScreen(); return; }
 
   /* --- Bounty Actions --- */
   if (act === 'bounty-pick-tier') { ui.bountyTier = el.dataset.tier; await renderScreen(); return; }
@@ -345,7 +356,7 @@ async function handleAction(el) {
     const t = sd.暗网委托[title];
     if (!t) return;
     await runBusy('智绘姬正在生成委托预览图...', async () => {
-      const p = `1girl, solo, anime style, ${t.目标 || ''}, glossy stockings, long gloves, dramatic dim lighting, seductive atmosphere`;
+      const p = (t.目标档案 && t.目标档案.生图提示词) || `1girl, solo, anime style, ${t.目标 || ''}, glossy stockings, long gloves, dramatic dim lighting, seductive atmosphere`;
       const img = await generateImgForTarget(p, t.目标 || title, '悬赏预览');
       openModal(`${ico('image')}${esc(title)}`, `<img src="${img.dataUrl}" style="width:100%;border-radius:10px" />`);
     });
@@ -356,7 +367,7 @@ async function handleAction(el) {
   if (act === 'intel-pick-rank') { ui.intelRankLv = Number(el.dataset.lv); await renderScreen(); return; }
   if (act === 'intel-buy') {
     await runBusy(`API 正在抽取${el.dataset.cat}...`, async () => {
-      const nm = await buyIntelByAPI(el.dataset.cat, Number(el.dataset.cost), ui.intelRankLv);
+      const nm = await buyIntelByAPI(el.dataset.cat, Number(el.dataset.cost), ui.intelRankLv, ui.forceForeign);
       showToast(`已买下【${nm}】完整抽签档案并同步正文！`);
     });
     return;
@@ -960,26 +971,43 @@ function mountDarkPhone() {
     }
   });
 
-  // Expose global launcher so MVU StatusBar can open DarkPhone OS with 1 click!
+  // Expose global launcher so MVU StatusBar & <darkmsg> bubbles can open DarkPhone OS directly!
   window.SakurainDarkPhone = {
-    open(app = 'home') { ui.open = true; if (app) ui.app = app; renderScreen(); },
+    open(app = 'home', target = '') {
+      ui.open = true;
+      if (app) ui.app = app;
+      if (app === 'chat' && target) {
+        ui.chatMode = 'dm';
+        ui.activeChatTarget = target;
+      }
+      harvestDarkmsgsFromChat();
+      renderScreen();
+    },
     close() { ui.open = false; renderScreen(); },
-    refresh() { renderScreen(); }
+    refresh() { harvestDarkmsgsFromChat(); renderScreen(); }
   };
 
-  // Listen for StatusBar postMessage (inside iframe) or CustomEvent
+  // Listen for StatusBar & <darkmsg> bubble postMessage (inside iframe) or CustomEvent
   window.addEventListener('message', (ev) => {
     if (ev && ev.data && ev.data.type === 'SAKURAIN_OPEN_DARKPHONE') {
-      window.SakurainDarkPhone.open(ev.data.app || 'home');
+      window.SakurainDarkPhone.open(ev.data.app || 'home', ev.data.target || '');
     }
   });
 
-  // Auto-refresh badge when MVU updates
+  // Auto-harvest <darkmsg> & auto-refresh badge when MVU / main chat updates
   const ctx = getSTContext();
+  const onChatEvent = () => {
+    const added = harvestDarkmsgsFromChat();
+    if (added > 0 && !ui.open) showToast(`暗网手机收到 ${added} 条来自正文的新消息`);
+    renderScreen();
+  };
   if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
     ctx.eventSource.on('mag_variable_update_ended', () => { renderScreen(); });
-    ctx.eventSource.on('CHAT_CHANGED', () => { renderScreen(); });
+    ctx.eventSource.on('CHAT_CHANGED', onChatEvent);
+    ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
+    ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
   }
+  harvestDarkmsgsFromChat();
   renderScreen();
 }
 

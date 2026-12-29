@@ -3,6 +3,7 @@
 import { ico, esc } from './icons.js';
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS } from './storage.js';
 import { readMvuVars, buildMainPromptSyncPreview } from './mvu.js';
+import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, fetchModelList, extractJsonBlock } from './llm.js';
 import { detectChatu8Status } from './chatu8.js';
 import {
@@ -225,10 +226,25 @@ export function renderSettingsApp(ctxUi) {
     ` : `
       <div class="dp-card">
         <div class="dp-card-head">
-          <span class="dp-card-title">${ico('pulse')}正文 AI 同源同步预览（配合世界书 v2.9.83）</span>
+          <span class="dp-card-title">${ico('pulse')}小白X (LittleWhiteBox) 只读记忆联动状态</span>
+          ${(() => {
+            const l = readLittleWhiteBoxMemory();
+            return `<span class="dp-badge ${l.connected ? 'emerald' : 'gold'}">${l.connected ? '已实时接通' : '待检测摘要数据'}</span>`;
+          })()}
+        </div>
+        ${(() => {
+          const l = readLittleWhiteBoxMemory();
+          return `<div style="font-size:11px;color:var(--dp-text-2);line-height:1.55">
+            零入侵只读解析 <code>chat_metadata</code> 中的小白X剧情总结：自动发现主线登场人物 <strong>${l.characters.length}</strong> 位、关键事件 <strong>${l.events.length}</strong> 条、人物状态事实 <strong>${l.facts.length}</strong> 条、经历弧光 <strong>${l.arcs.length}</strong> 条，自动注入加密私聊/群聊（未触发总结时优雅降级为 MVU + 最近4楼正文）。
+          </div>`;
+        })()}
+      </div>
+      <div class="dp-card">
+        <div class="dp-card-head">
+          <span class="dp-card-title">${ico('pulse')}正文 AI 同源同步预览（配合世界书 v3.0）</span>
           <span class="dp-badge cyan">约 ${estimateTokens(syncText)} tokens</span>
         </div>
-        <div style="font-size:11px;color:var(--dp-text-2);margin-bottom:8px">以下内容将在下一轮主聊天时由世界书 uid=1 原样精准喂给正文 AI（包括进行中委托目标的全套抽签属性+验货细则、开启同步的情报人物全套属性与勾选的密聊摘要）：</div>
+        <div style="font-size:11px;color:var(--dp-text-2);margin-bottom:8px">以下内容将在下一轮主聊天时由世界书 uid=1 原样精准喂给正文 AI（包括进行中委托目标的全套抽签属性+人种/52款发型+验货细则、开启同步的情报人物全套属性与勾选的密聊摘要）：</div>
         <pre style="white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.55;padding:10px;border-radius:10px;background:rgba(9,10,18,0.8);border:1px solid rgba(255,255,255,0.09);max-height:330px;overflow-y:auto;margin:0">${esc(syncText || '当前暂无进行中委托或开启同步的情报（本轮正文注入 0 tokens）。')}</pre>
       </div>
     `}

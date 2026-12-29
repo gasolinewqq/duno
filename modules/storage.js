@@ -103,13 +103,17 @@ export function loadPhoneState() {
       historyLog: Array.isArray(raw.historyLog) ? raw.historyLog : [],
       loreChatHistory: Array.isArray(raw.loreChatHistory) ? raw.loreChatHistory : [],
       loreUndoStack: Array.isArray(raw.loreUndoStack) ? raw.loreUndoStack : [],
-      syncedChatNotes: Array.isArray(raw.syncedChatNotes) ? raw.syncedChatNotes : []
+      syncedChatNotes: Array.isArray(raw.syncedChatNotes) ? raw.syncedChatNotes : [],
+      harvestedMsgIds: Array.isArray(raw.harvestedMsgIds) ? raw.harvestedMsgIds : [],
+      unreadChatCount: Number(raw.unreadChatCount) || 0,
+      lastChatSyncNote: String(raw.lastChatSyncNote || '')
     };
   } catch {
     return {
       auctionItems: [], liveRooms: [], activeRoomId: '',
       chats: {}, groups: [], forumPosts: [], historyLog: [],
-      loreChatHistory: [], loreUndoStack: [], syncedChatNotes: []
+      loreChatHistory: [], loreUndoStack: [], syncedChatNotes: [],
+      harvestedMsgIds: [], unreadChatCount: 0, lastChatSyncNote: ''
     };
   }
 }

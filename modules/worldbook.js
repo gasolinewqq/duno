@@ -72,30 +72,60 @@ export async function getSelectedContextForAPI() {
   return { text, tokens: estimateTokens(text), count: picked.length };
 }
 
-/* --- Dynamic Draw-Pool & Built-in Roster Parser (auto-synced with user's latest Worldbook!) --- */
+/* --- Dynamic Draw-Pool & Built-in Roster Parser (auto-synced with Worldbook v3.0!) --- */
+export const RACE_PROFILES = [
+  { id: 'nordic', label: '北欧/日耳曼高挑系', lang: '英语/德语', skins: ['冷雪白', '冷粉白', '陶瓷冷白', '象牙白'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'caucasian, tall curvy volumetric figure, huge breasts, wide hips', fn: ['芙蕾雅', '维多利亚', '艾琳娜', '索菲亚', '夏洛特', '克莱尔', '奥利维亚', '斯嘉丽', '娜塔莉', '莉莉安', '薇薇安', '塞琳娜'], ln: ['林德奎斯特', '温莎', '斯特林', '汉密尔顿', '施密特', '冯·克莱恩', '霍华德', '兰开斯特', '贝尔蒙特', '索伦森'] },
+  { id: 'slavic', label: '东欧/斯拉夫冷艳系', lang: '俄语', skins: ['冷雪白', '陶瓷冷白', '冷粉白'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'slavic beauty, pale porcelain skin, hourglass extreme curves, massive ass, huge breasts', fn: ['卡捷琳娜', '阿纳斯塔西娅', '娜塔莎', '叶莲娜', '瓦莲京娜', '奥尔加', '塔季扬娜', '米拉', '达莉娅', '波琳娜'], ln: ['沃尔科娃', '罗曼诺娃', '索科洛娃', '莫罗佐娃', '彼得罗娃', '伊万诺娃', '奥尔洛娃', '别洛娃'] },
+  { id: 'med', label: '地中海/南欧热辣系', lang: '法语/意语/西语', skins: ['象牙白', '暖杏蜜桃皮', '浅橄榄色', '浅小麦色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: 'mediterranean woman, warm fair olive skin, voluptuous hourglass body, full lips', fn: ['伊莎贝拉', '卡米拉', '瓦伦蒂娜', '索菲', '克洛伊', '玛尔戈', '比安卡', '弗朗西斯卡', '卡门', '塞西莉亚'], ln: ['莫雷蒂', '洛朗', '贝尔纳', '罗西', '孔蒂', '费拉里', '杜邦', '瓦伦西亚'] },
+  { id: 'latina', label: '拉美/巴西狂野蜜臀系', lang: '西语/葡语', skins: ['浅橄榄色', '浅小麦色', '蜂蜜小麦色', '焦糖蜜色', '健康古铜色'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'latina, tanned caramel skin, hyper thick thighs, massive round ass, huge breasts', fn: ['卡米拉', '瓦伦蒂娜', '伊莎贝拉', '费尔南达', '加布里埃拉', '阿德里亚娜', '索兰芝', '洛蕾娜', '卡门'], ln: ['桑托斯', '罗德里格斯', '德·拉·克鲁兹', '阿尔瓦雷斯', '门德斯', '马丁内斯', '席尔瓦'] },
+  { id: 'ebony', label: '异域黑皮/棕皮御姐系', lang: '英语/法语/阿语腔', skins: ['焦糖蜜色', '健康古铜色', '琥珀蜜棕', '暖可可棕', '深巧克力色', '黑曜丝绒色'], bodies: ['压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'dark-skinned beauty, glossy ebony caramel skin, extreme curvy body, huge breasts, thick thighs', fn: ['娜奥米', '茉莉', '扎拉', '萨米拉', '艾莎', '克利奥', '萨凡纳', '玛雅', '蕾拉', '塞拉菲娜'], ln: ['阿尔·曼苏尔', '哈桑', '卡普尔', '恩迪亚耶', '门萨', '奥卡福', '阿齐兹', '马利克'] },
+  { id: 'hafu', label: '日欧/跨国混血系', lang: '日语+母语破防短词', skins: ['冷粉白', '象牙白', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: 'eurasian hafu beauty, delicate anime face, extreme huge breasts, wide curvy hips', fn: ['维多利亚', '艾琳娜', '克莱尔', '索菲亚', '莉莉安', '克洛伊', '伊莎贝拉', '娜塔莎', '卡米拉'], ln: ['白川', '九条', '西园寺', '神崎', '桐岛', '藤原', '如月', '柊木', '绫小路'] }
+];
+
+const FOREIGN_RESIDENCIES = [
+  '国际交换生/联合培养留学生（租住校外高档留学生公寓）',
+  '跨国魔导财团驻日高管/外派专家/国际超模（常驻港区·银座）',
+  '外籍定居家庭二代/归国子女（从小居新东京·西方开放家风）',
+  '圣樱院外籍特聘教官/客座教授/医务专家（大号身段撑爆制服）',
+  '外籍驻日外交官夫人/跨国高管已婚名媛（独居港区洋馆·极品NTR）'
+];
+
 const FALLBACK_POOLS = {
   surF: ['早濑', '三浦', '小林', '渡边', '高桥', '佐佐木', '森下', '冈田', '长谷川', '秋山'],
   surY: ['藤原', '神崎', '白川', '桐岛', '如月', '柊木', '仓桥', '御堂', '月咲', '九条'],
   surC: ['西园寺', '鹰司', '近卫', '一条', '二条', '花山院', '绫小路', '橘', '樱庭', '北条'],
   given: ['优香', '千鹤', '织绘', '静江', '沙罗', '咲依', '怜奈', '凉音', '亚美', '弥生', '夏姬', '奈奈美', '枫', '宁宁子', '雅子', '优桃', '真白', '雪乃'],
-  body: ['肉感丰满型', '熟腴诱惑型', '奶臀夸张型', '压迫型', '压迫堕臀型', '肉弹巨臀型', '巨人极臀型'],
-  temper: ['清冽型', '冷艳御姐型', '端庄知性型', '纯欲柔媚型', '明艳妖娆型', '矜贵大小姐型'],
-  memo: ['眼尾天生上挑', '唇珠饱满带笑涡', '左眼下泪痣', '锁骨凹陷深邃', '鼻梁精致微翘'],
-  hairCol: ['玄墨黛', '暮云紫', '霜月银', '绯樱粉', '琥珀棕', '鎏金亚麻', '幽蓝夜'],
-  hairCraft: ['纯色', '微挑染', '渐变发尾', '光泽顺直'],
-  eyeShape: ['吊梢眼', '瑞凤眼', '杏核眼', '圆润猫系大眼', '微垂狗狗眼'],
-  eyeCol: ['鎏金瞳', '翡翠绿瞳', '绯红瞳', '紫罗兰瞳', '深海蓝瞳', '琥珀瞳'],
-  pupilType: ['常规清透高光瞳', '瞳缘鎏金环瞳', '竖裂妖瞳', '星芒瞳'],
-  skinCol: ['象牙白', '冷瓷白', '蜜桃粉白', '柔润暖白'],
-  skinQ: ['水光肌', '丝缎凝脂肌', '细腻柔雾肌'],
-  base: ['完美主义控制欲', '外冷内热强自尊', '重情护短责任感', '胜负欲极强的精英主义', '渴望被绝对征服的隐藏抖M'],
-  tone: ['高傲矜持', '端庄禁欲', '毒舌嘴硬', '温柔大姐姐', '表面冷漠', '娇蛮傲娇', '严谨守序'],
-  dot: ['口嫌体直硬嘴猫', '耳根极易泛红', '被注视腿部就会不自觉夹紧', '私下有收集高级丝袜癖好'],
-  kink: ['被注视丝袜双腿即微湿', '被叫破高阶身份反差羞耻飙升', '极度敏感于耳垂与后颈轻咬', '隔着丝袜被揉捏腿根瞬间失神'],
+  body: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'],
+  faceShape: ['鹅蛋百搭脸', '圆润纯欲脸', '高级微方御姐脸', '娇俏心形脸', '深邃立体欧式棱角脸'],
+  temper: ['清冽型', '冶艳型', '熟艳型', '端肃型', '野性美艳型', '贵气冷傲型', '魅惑猫系型', '阳光健美肉弹型', '禁欲修女感型', '慵懒名媛型'],
+  memo: ['眼尾天生上挑', '肉欲厚润微张M唇', '深邃欧式高眉骨眼窝', '鼻梁双颊野性小雀斑', '后腰一对极深腰窝', '极深锁骨窝兜液', '臀侧隐秘小朱砂痣', '泳装雪白晒痕'],
+  hairList: [
+    { name: '姬发式公主切', img: 'hime cut, blunt bangs, long straight hair' },
+    { name: '高颅双马尾', img: 'high twintails, voluminous twin ponytails' },
+    { name: '好莱坞侧分大波浪', img: 'hollywood waves, side-swept long wavy hair, voluminous curls' },
+    { name: '欧美双高拳击麻花辫', img: 'boxer braids, tight twin dutch braids' },
+    { name: '拉美瀑布大羊毛卷', img: 'voluminous curly hair, thick long curls' },
+    { name: '法式鸡毛慵懒高盘发', img: 'french twist updo, messy chic high bun, claw clip' },
+    { name: '北欧长鱼骨侧编发', img: 'thick side fishtail braid, long over-shoulder braid' },
+    { name: '高颅顶甩尾高马尾', img: 'sleek high ponytail, tight pulled-back hair' },
+    { name: '层次长狼尾大卷发', img: 'long wolf cut, shaggy layered wavy hair' },
+    { name: '贵族螺旋双钻头卷', img: 'twin drill hair, ringlets' }
+  ],
+  hairCol: ['玄墨黛', '暮云紫', '霜月银', '绯樱粉', '琥珀棕', '流霞金', '深海绀蓝', '翡翠碧绿'],
+  hairCraft: ['纯色', '发尾渐变染', '耳后隐藏挂耳染', '内层双色挑染', '细碎高光挑染丝'],
+  eyeShape: ['吊梢眼', '细长冷眸', '圆润猫系大眼', '微眯狐狸眼', '半睁慵懒眼'],
+  eyeCol: ['鎏金瞳', '翡翠绿瞳', '绯红瞳', '暮紫瞳', '深海蓝瞳', '琥珀橙瞳', '左右完全异色瞳'],
+  pupilType: ['常规清透高光瞳', '瞳缘鎏金环瞳', '竖裂猫眼瞳', '隐约心形高光瞳'],
+  skinCol: ['冷雪白', '冷粉白', '象牙白', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色'],
+  skinQ: ['水光肌', '凝脂肌', '丝绒肌', '蜜糖肌', '冰雪肌'],
+  base: ['里番极品母猪本能', '完美主义控制欲', '重度精液依赖发软', '巨根崇拜一见失智', '衣冠整齐背德快感', '豪放肉欲享乐至上', '极度雌竞争头号猪', '伪S内核极致抖M'],
+  tone: ['里番直球发情母猪', '禁欲高冷冰山', '端庄假面下流贵妇', '豪放肉食欧美辣妹', '傲慢大洋马易崩坏', '学术术语包装发骚', '温柔贤妻耐操痴女', '甜妹皮囊满口荤话'],
+  dot: ['扯发抓辫即翻白眼', '边挨操边强装汇报', '听见水声羞耻喷水', '撕破丝袜过电痉挛', '被夸紧致疯狂倒贴', '边缘逗弄急着自塞', '被拍肥臀撅得更高', '破防蹦出外语求饶'],
+  kink: ['真空口交响亮水声', '极品母猪口交颜艺', '飞扑八爪鱼锁腰干', '隔极薄丝袜磨阴蒂', '浓精涂抹锁骨镜片', '骚水淌地脚趾乱蹭', '骑乘自主打桩不停', '母语破防喘息求饶'],
   top: ['白衬衫修身包臀套装', '半透真丝OL衬衫与开叉一步裙', '深V针织毛衣配高腰铅笔裙', '黑金修身旗袍', '缎面晚礼服'],
   silk: ['过膝丝袜', '超薄油亮连裤袜', 'T档无痕透肉连裤袜', '绑带吊带长筒袜', '提花蕾丝连裤袜'],
-  den: ['5D超薄油亮丝', '15D透肉亮光丝', '20D哑光柔滑丝'],
-  col: ['纯黑', '深炭灰', '靛蓝', '酒红', '珍珠白', '肉色油亮'],
+  den: ['极薄透肉蝉翼丝', '高光油亮水光丝', '半透雾面天鹅绒'],
+  col: ['纯黑', '珍珠白', '深炭灰', '靛蓝', '酒红', '肉色油亮'],
   glv: ['标准贴臂长手套', '真丝及肘长手套', '蕾丝镂空长手套', '连袖露指长手套'],
   sho: ['尖头细高跟', '漆皮红底细高跟', '绑带凉鞋高跟', '及踝细跟短靴'],
   hei: ['8cm', '10cm', '12cm'],
@@ -110,18 +140,29 @@ function parseSecLines(txt, heading) {
   if (!txt) return [];
   const idx = txt.indexOf(heading);
   if (idx < 0) return [];
-  const slice = txt.slice(idx, idx + 2800).split('\n').slice(1);
+  const slice = txt.slice(idx, idx + 3200).split('\n').slice(1);
   const out = [];
   for (const line of slice) {
+    if (/^\s{0,2}\S+[:：]\s*$/.test(line) && out.length > 0) break;
     if (/^#{1,4}\s/.test(line) && out.length > 0) break;
     const cleaned = line.replace(/^[\s\-*·\d.]+/, '').trim();
-    if (!cleaned || cleaned.length > 90) continue;
+    if (!cleaned || cleaned.length > 120) continue;
     for (const part of cleaned.split(/[、，,\/｜|]+/)) {
       const p = part.replace(/（[^）]*）|\([^)]*\)/g, '').trim();
-      if (p && p.length >= 2 && p.length <= 22 && !/抽\d|说明|规则|示例/.test(p)) out.push(p);
+      if (p && p.length >= 2 && p.length <= 22 && !/抽\d|说明|规则|示例|用途/.test(p)) out.push(p);
     }
   }
   return [...new Set(out)];
+}
+
+function parseHair52(txt) {
+  if (!txt) return [];
+  const out = [];
+  for (const line of txt.split('\n')) {
+    const m = line.match(/^\s*\d+\.\s*([^\s\[]+).*?\|\s*img:\s*(.+)$/i);
+    if (m) out.push({ name: m[1].trim(), img: m[2].trim() });
+  }
+  return out;
 }
 
 export async function refreshParsedWorldbook(force = false) {
@@ -175,6 +216,7 @@ export async function refreshParsedWorldbook(force = false) {
 
     const wiChar = byName['世界观/抽签库_性格'] || '';
     const wiFace = byName['世界观/抽签库_外貌'] || '';
+    const wiHair = byName['世界观/抽签库_发妆与首饰'] || '';
     const wiBody = byName['世界观/抽签库_体型'] || '';
     const wiMqi = byName['世界观/抽签库_名器'] || '';
     const trySet = (key, arr) => { if (arr && arr.length >= 3) pools[key] = arr; };
@@ -183,6 +225,7 @@ export async function refreshParsedWorldbook(force = false) {
     trySet('dot', parseSecLines(wiChar, '点缀'));
     trySet('kink', parseSecLines(wiChar, '色气点'));
     trySet('temper', parseSecLines(wiFace, '面部气质'));
+    trySet('faceShape', parseSecLines(wiFace, '脸型'));
     trySet('hairCol', parseSecLines(wiFace, '发色'));
     trySet('eyeShape', parseSecLines(wiFace, '日系眼型'));
     trySet('eyeCol', parseSecLines(wiFace, '独立瞳色'));
@@ -193,8 +236,10 @@ export async function refreshParsedWorldbook(force = false) {
     trySet('mqiOral', parseSecLines(wiMqi, '口腔名器类与型'));
     trySet('mqiAnal', parseSecLines(wiMqi, '后庭名器类与型'));
     trySet('mqiHip', parseSecLines(wiMqi, '臀部名器类与型'));
+    const h52 = parseHair52(wiHair);
+    if (h52.length >= 10) pools.hairList = h52;
     if (wiBody) {
-      const bMatches = [...wiBody.matchAll(/\|\s*([^\|\n]{2,12}型)\s*\|/g)].map(m => m[1].trim());
+      const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+[E-L]\s*\/\s*\d/gm)].map(m => m[1].trim());
       if (bMatches.length >= 6) pools.body = [...new Set(bMatches)];
     }
   }
@@ -209,25 +254,58 @@ export function pick(arr) {
 }
 
 export function rollFullSkeleton(pools, opts = {}) {
-  const origin = opts.origin || pick(['庶民', '财阀官僚', '华族名门']);
-  const sur = origin === '华族名门' ? pick(pools.surC) : (origin === '财阀官僚' ? pick(pools.surY) : pick(pools.surF));
-  const nm = sur + pick(pools.given);
-  const hiBody = pools.body.length >= 6 ? pools.body.slice(Math.floor(pools.body.length / 2)) : pools.body;
+  const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (Math.random() < 0.25));
+  let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = 'japanese anime woman, voluptuous body';
+
+  if (isForeign) {
+    const r = pick(RACE_PROFILES);
+    raceLabel = r.label;
+    lang = r.lang;
+    residency = pick(FOREIGN_RESIDENCIES);
+    skin = pick(r.skins);
+    body = pick(r.bodies); // Strictly H/3 (丰艳型) ~ L/7 (泰坦型)!
+    raceImg = r.img;
+    nm = r.id === 'hafu' ? `${pick(r.ln)}·${pick(r.fn)}` : `${pick(r.fn)}·${pick(r.ln)}`;
+  } else {
+    const origin = opts.origin || pick(['庶民', '财阀官僚', '华族名门']);
+    const sur = origin === '华族名门' ? pick(pools.surC) : (origin === '财阀官僚' ? pick(pools.surY) : pick(pools.surF));
+    nm = sur + pick(pools.given);
+    const hiBody = pools.body.length >= 6 ? pools.body.slice(Math.floor(pools.body.length / 2)) : pools.body;
+    body = pick(hiBody);
+    skin = pick(['冷雪白', '冷粉白', '象牙白', '自然嫩黄皮', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色']);
+  }
+
+  // Hair, hairCol, eye, temper, personality, meiki are 100% UNBOUND from race!
+  const hairObj = pick(pools.hairList) || { name: '好莱坞侧分大波浪', img: 'long wavy hair' };
   const rWill = Math.random() * 100;
   const will = rWill < 25 ? '脆弱' : (rWill < 80 ? '普通' : '坚固');
   const tone1 = pick(pools.tone);
   const tone2 = pick(pools.tone.filter(x => x !== tone1)) || tone1;
-  const skCol = pick(pools.col);
+  const kink1 = pick(pools.kink);
+  const kink2 = pick(pools.kink.filter(x => x !== kink1)) || kink1;
+  // High-contrast stocking boost for dark skin tones
+  const darkSkin = /焦糖|古铜|琥珀|可可|巧克力|黑曜/.test(skin);
+  const skCol = darkSkin && Math.random() < 0.55 ? pick(['珍珠白', '油亮纯白', '肉色油亮']) : pick(pools.col);
+  const faceShape = pick(pools.faceShape || ['鹅蛋百搭脸']);
+  const hCol = pick(pools.hairCol);
+  const eCol = pick(pools.eyeCol);
 
   return {
     name: nm,
-    origin,
-    body: pick(hiBody),
+    isForeign,
+    raceLabel,
+    residency,
+    lang,
+    origin: isForeign ? raceLabel : (opts.origin || '本土居民'),
+    body,
     will,
-    personality: `底色[${pick(pools.base)}] · 主色调[${tone1}/${tone2}] · 点缀[${pick(pools.dot)}] · 色气点[${pick(pools.kink)}]`,
-    faceHair: `气质:${pick(pools.temper)} · 记忆点[${pick(pools.memo)}] · 发:${pick(pools.hairCol)}(${pick(pools.hairCraft)}) · 眸:${pick(pools.eyeShape)}/${pick(pools.eyeCol)}/${pick(pools.pupilType)} · 肤:${pick(pools.skinCol)}·${pick(pools.skinQ)}`,
+    hairName: hairObj.name,
+    hairImg: hairObj.img,
+    personality: `底色[${pick(pools.base)}] · 主色调[${tone1}/${tone2}] · 点缀[${pick(pools.dot)}] · 色气点[${kink1}/${kink2}]`,
+    faceHair: `血统:${raceLabel} · 脸型:${faceShape} · 气质:${pick(pools.temper)} · 记忆点[${pick(pools.memo)}] · 发型:${hairObj.name} · 发:${hCol}(${pick(pools.hairCraft)}) · 眸:${pick(pools.eyeShape)}/${eCol}/${pick(pools.pupilType)} · 肤:${skin}·${pick(pools.skinQ)}`,
     outfit: `上衣:${pick(pools.top)} · 丝袜:${skCol}${pick(pools.den)}${pick(pools.silk)} · 长手套:${pick(pools.glv)}(${skCol}) · 鞋:${pick(pools.sho)}(${pick(pools.hei)}) · 内衣:${pick(pools.bra)}`,
-    meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`
+    meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`,
+    imgPromptHint: `1girl, solo, ${raceImg}, ${hairObj.img}, glossy stockings, long gloves, high heels, alluring expression, anime style`
   };
 }
 

@@ -6,6 +6,7 @@ import { readMvuVars, writeMvuVars, getRates } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
 import { refreshParsedWorldbook, pick, rollFullSkeleton } from './worldbook.js';
+import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
 
 /* ==================== APP 5: 暗网夜场直播 ==================== */
 export function renderLiveApp(ctxUi) {
@@ -135,11 +136,22 @@ export async function interactLiveRoom(roomId, actionText, giftCost = 0) {
   return room;
 }
 
-/* ==================== APP 6: 加密密聊 & 秘密群聊 (+ CAD 遥控 + 我不进群偷窥) ==================== */
+/* ==================== APP 6: 加密密聊 & 秘密群聊 (+ CAD 遥控 + 小白X自动感知 + 正文<darkmsg>自动收件) ==================== */
 export function renderChatApp(ctxUi) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
-  const contacts = [...new Set([...Object.keys(sd.魔导士 || {}), ...Object.keys(sd.暗网情报库 || {}), ...Object.keys(st.chats || {})])];
+  const lwb = readLittleWhiteBoxMemory();
+
+  // Auto-merge contacts from 4 sources: MVU 魔导士 + 暗网情报库 + 小白X人物名册 + 已有/正文收件对话
+  const mvuSet = new Set(Object.keys(sd.魔导士 || {}));
+  const intelSet = new Set(Object.keys(sd.暗网情报库 || {}));
+  const lwbSet = new Set(lwb.characters.map(c => c.name));
+  const contacts = [...new Set([
+    ...Object.keys(st.chats || {}),
+    ...mvuSet,
+    ...intelSet,
+    ...lwbSet
+  ])];
   const mode = ctxUi.chatMode || 'dm'; // 'dm' | 'group'
 
   if (mode === 'dm' && ctxUi.activeChatTarget) {
@@ -211,7 +223,10 @@ export function renderChatApp(ctxUi) {
       <button class="dp-tab ${mode === 'group' ? 'active' : ''}" data-act="chat-mode" data-mode="group">秘密群聊 (${st.groups.length})</button>
     </div>
     ${mode === 'dm' ? `
-      <div class="dp-card">
+      <div class="dp-card" style="padding:9px 11px">
+        <div class="dp-card-head" style="margin-bottom:6px">
+          <span class="dp-badge ${lwb.connected ? 'emerald' : 'cyan'}">${ico('pulse')}${lwb.connected ? `小白X已只读联动 · 人物${lwb.characters.length} / 事件${lwb.events.length} / 事实${lwb.facts.length}` : '自动感知 MVU + 正文 <darkmsg>（小白X总结就绪后自动接管长期记忆）'}</span>
+        </div>
         <div class="dp-row">
           <input class="dp-input" id="dp-new-dm-name" style="flex:1" placeholder="添加任意角色姓名开始加密私聊..." />
           <button class="dp-btn primary sm" data-act="chat-add-dm">${ico('plus')}开聊</button>
@@ -219,15 +234,19 @@ export function renderChatApp(ctxUi) {
       </div>
       ${contacts.length ? contacts.map(c => {
         const last = (st.chats[c] || []).slice(-1)[0];
+        const srcBadge = mvuSet.has(c) ? '<span class="dp-badge sakura">MVU建档</span>'
+          : intelSet.has(c) ? '<span class="dp-badge gold">暗网情报</span>'
+          : lwbSet.has(c) ? '<span class="dp-badge emerald">小白X识别</span>'
+          : '<span class="dp-badge cyan">正文收件</span>';
         return `
         <div class="dp-card" style="cursor:pointer" data-act="chat-open-dm" data-name="${esc(c)}">
           <div class="dp-card-head" style="margin-bottom:2px">
-            <span class="dp-card-title">${ico('user')}${esc(c)}</span>
+            <div class="dp-row">${ico('user')}<strong>${esc(c)}</strong>${srcBadge}</div>
             <span class="dp-badge">${(st.chats[c] || []).length} 条</span>
           </div>
           <div style="font-size:11px;color:var(--dp-text-2)">${esc(last ? last.text.slice(0, 48) : '点击进入加密私聊 / CAD 遥控')}</div>
         </div>`;
-      }).join('') : '<div class="dp-empty">通讯录暂无好友，请先建档、买情报或在上方输入姓名。</div>'}
+      }).join('') : '<div class="dp-empty">通讯录暂无好友，请先建档、买情报、开启小白X剧情总结或在上方输入姓名。</div>'}
     ` : `
       <div class="dp-card">
         <div class="dp-card-title" style="margin-bottom:7px">${ico('plus')}新建秘密群聊 / 名门太太偷窥群</div>
@@ -258,11 +277,12 @@ export async function sendEncryptedDM(target, text, isCadRemote = false) {
   savePhoneState(st);
 
   const info = (sd.魔导士 && sd.魔导士[target]) || (sd.暗网情报库 && sd.暗网情报库[target]) || {};
+  const memCtx = buildCharacterMemoryContext(target, 1600);
   const recent = st.chats[target].slice(-8).map(m => `${m.sender}: ${m.text}`).join('\n');
   const cfg = loadConfig();
   const raw = await callDarknetLLM([
     { role: 'system', content: cfg.prompts.chat },
-    { role: 'user', content: `目标角色：${target}\n角色档案摘要：${JSON.stringify(info).slice(0, 1400)}\n近期记录：\n${recent}\n请生成她的即时加密回复 JSON。` }
+    { role: 'user', content: `目标角色：${target}\n角色档案摘要：${JSON.stringify(info).slice(0, 1400)}${memCtx ? `\n\n${memCtx}` : ''}\n\n近期密聊记录：\n${recent}\n请生成她的即时加密回复 JSON（若为外籍/混血角色，平时讲中文，高潮失控仅允许1~3词常见外语感叹+中文直译）。` }
   ]);
   const obj = extractJsonBlock(raw) || {};
   const replies = Array.isArray(obj.回复列表) && obj.回复列表.length ? obj.回复列表 : [{ 发言人: target, 内容: raw, 附带动作: '', 发图英文提示词: '' }];
@@ -281,10 +301,11 @@ export async function sendGroupRound(groupId, promptText) {
     grp.msgs.push({ role: 'user', sender: '我', text: promptText });
   }
   const recent = (grp.msgs || []).slice(-10).map(m => `${m.sender}: ${m.text}`).join('\n');
+  const memCtx = buildCharacterMemoryContext(grp.members[0] || '', 1200);
   const cfg = loadConfig();
   const raw = await callDarknetLLM([
     { role: 'system', content: cfg.prompts.chat },
-    { role: 'user', content: `秘密群聊【${grp.name}】｜成员：${grp.members.join('、')}｜模式：${grp.stealth ? '玩家不在群内，纯粹偷窥她们私下互相聊天/攀比/泄密' : '玩家在群内发言'}\n${promptText ? `本轮话题/输入：${promptText}\n` : ''}历史记录：\n${recent}\n请让群内 2~4 位成员自然互动一轮，返回回复列表 JSON。` }
+    { role: 'user', content: `秘密群聊【${grp.name}】｜成员：${grp.members.join('、')}｜模式：${grp.stealth ? '玩家不在群内，纯粹偷窥她们私下互相聊天/攀比/泄密' : '玩家在群内发言'}\n${promptText ? `本轮话题/输入：${promptText}\n` : ''}${memCtx ? `${memCtx}\n\n` : ''}历史记录：\n${recent}\n请让群内 2~4 位成员自然互动一轮，返回回复列表 JSON。` }
   ]);
   const obj = extractJsonBlock(raw) || {};
   const replies = Array.isArray(obj.回复列表) && obj.回复列表.length ? obj.回复列表 : [{ 发言人: grp.members[0] || '群成员', 内容: raw }];
