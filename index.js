@@ -837,23 +837,24 @@ async function handleAction(el) {
 }
 
 function makeDraggable(el, onClickFallback, savePos = false) {
+  if (!el) return;
   let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
   el.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, input, select')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, select')) return;
     dragging = true; moved = false;
     const r = el.getBoundingClientRect();
     sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
-    el.setPointerCapture?.(e.pointerId);
+    try { if (el.setPointerCapture) el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     const dx = e.clientX - sx, dy = e.clientY - sy;
-    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
     if (!moved) return;
     const target = el.id === 'dp-fab' ? el : document.getElementById('dp-shell');
     if (!target) return;
-    const nx = Math.max(4, Math.min(window.innerWidth - target.offsetWidth - 4, ox + dx));
-    const ny = Math.max(4, Math.min(window.innerHeight - target.offsetHeight - 4, oy + dy));
+    const nx = Math.max(4, Math.min(window.innerWidth - (target.offsetWidth || 64) - 4, ox + dx));
+    const ny = Math.max(4, Math.min(window.innerHeight - (target.offsetHeight || 44) - 4, oy + dy));
     target.style.left = nx + 'px';
     target.style.top = ny + 'px';
     target.style.right = 'auto';
@@ -872,147 +873,219 @@ function makeDraggable(el, onClickFallback, savePos = false) {
   });
 }
 
-function mountDarkPhone() {
-  if (document.getElementById('dp-shell')) return;
-  const cfg = loadConfig();
-
-  const fab = document.createElement('div');
-  fab.id = 'dp-fab';
-  fab.title = '里·樱华暗网魔导手机 (可拖动)';
-  fab.innerHTML = `${ico('phone')}<span id="dp-fab-badge"></span>`;
-  if (cfg.fabPos) {
-    fab.style.left = Math.max(4, Math.min(window.innerWidth - 56, cfg.fabPos.left)) + 'px';
-    fab.style.top = Math.max(4, Math.min(window.innerHeight - 56, cfg.fabPos.top)) + 'px';
-    fab.style.right = 'auto'; fab.style.bottom = 'auto';
-  }
-  document.body.appendChild(fab);
-  makeDraggable(fab, () => { ui.open = !ui.open; renderScreen(); }, true);
-
-  const shell = document.createElement('div');
-  shell.id = 'dp-shell';
-  shell.innerHTML = `
-    <div class="dp-statusbar" id="dp-drag-bar">
-      <div class="dp-status-left"><span>DarkPhone OS</span><span class="dp-notch-pill" id="dp-notch-pill"></span></div>
-      <div class="dp-status-right">
-        <button class="dp-icon-btn" data-act="toggle-wide" title="宽屏 / 手机视图切换">${ico('forum')}</button>
-        <button class="dp-icon-btn" data-act="close-phone" title="收起手机">${ico('close')}</button>
-      </div>
-    </div>
-    <div class="dp-appbar" id="dp-appbar" style="display:none"></div>
-    <div class="dp-screen" id="dp-screen"></div>
-    <div class="dp-dock">
-      <button class="dp-dock-btn" data-act="open-app" data-app="home">${ico('home')}<span>桌面</span></button>
-      <button class="dp-dock-btn" data-act="open-app" data-app="bounty">${ico('bounty')}<span>悬赏</span></button>
-      <button class="dp-dock-btn" data-act="open-app" data-app="intel">${ico('intel')}<span>情报</span></button>
-      <button class="dp-dock-btn" data-act="open-app" data-app="lorebook">${ico('lorebook')}<span>世界书</span></button>
-      <button class="dp-dock-btn" data-act="open-app" data-app="settings">${ico('settings')}<span>设置</span></button>
-    </div>
-    <div id="dp-modal"></div>
-    <div id="dp-toast"></div>
-  `;
-  document.body.appendChild(shell);
-  makeDraggable(document.getElementById('dp-drag-bar'), null, false);
-
-  shell.addEventListener('click', (e) => {
-    const el = e.target.closest('[data-act]');
-    if (el) handleAction(el);
-  });
-
-  shell.addEventListener('change', async (e) => {
-    const t = e.target;
-    if (t.id === 'dp-wb-select') {
-      const c = loadConfig();
-      c.selectedBook = t.value;
-      c.selectedEntryUids = null;
-      saveConfig(c);
-      await renderScreen();
-    } else if (t.id === 'dp-prompt-key') {
-      ui.promptKey = t.value;
-      await renderScreen();
-    } else if (t.dataset.act === 'wb-toggle-uid') {
-      const uid = Number(t.dataset.uid);
-      const c = loadConfig();
-      const list = await getBookEntriesList(c.selectedBook);
-      const set = new Set(Array.isArray(c.selectedEntryUids)
-        ? c.selectedEntryUids.map(Number)
-        : list.filter(x => !x.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(x.comment)).map(x => x.uid));
-      if (t.checked) set.add(uid); else set.delete(uid);
-      c.selectedEntryUids = [...set];
-      saveConfig(c);
-      await renderScreen();
-    } else if (t.id === 'dp-wb-import-file' && t.files?.[0]) {
-      const c = loadConfig();
-      if (!c.selectedBook) { showToast('请先选择目标世界书'); return; }
-      const txt = await t.files[0].text();
-      await runBusy('正在导入世界书 JSON...', async () => {
-        const cnt = await importJsonIntoBook(c.selectedBook, JSON.parse(txt));
-        showToast(`导入成功：已更新 ${cnt} 条世界书条目（支持撤销）`);
+function injectSillyTavernNativeEntries() {
+  // 1. SillyTavern Extensions Drawer Panel (#extensions_settings2 or #extensions_settings)
+  try {
+    const extHost = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (extHost && !document.getElementById('dp-st-ext-panel')) {
+      const box = document.createElement('div');
+      box.id = 'dp-st-ext-panel';
+      box.className = 'inline-drawer';
+      box.innerHTML = `
+        <div class="inline-drawer-toggle inline-drawer-header">
+          <b>里·樱华暗网魔导手机 OS (v1.1.1)</b>
+          <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content" style="padding:8px 4px">
+          <div style="font-size:12px;opacity:0.85;margin-bottom:8px;line-height:1.5">
+            《现代魔导学院》独立 API 暗网终端：含 10 款内置 App、MVU 双向同步、小白X只读记忆联动、智绘姬生图、世界书工坊与正文 &lt;darkmsg&gt; 收件箱。
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button type="button" id="dp-st-open-btn" class="menu_button" style="width:auto;padding:6px 14px">打开暗网魔导手机</button>
+            <button type="button" id="dp-st-reset-fab-btn" class="menu_button" style="width:auto;padding:6px 12px">重置悬浮按钮位置</button>
+          </div>
+        </div>
+      `;
+      extHost.appendChild(box);
+      box.querySelector('#dp-st-open-btn')?.addEventListener('click', () => window.SakurainDarkPhone.open('home'));
+      box.querySelector('#dp-st-reset-fab-btn')?.addEventListener('click', () => {
+        const c = loadConfig();
+        delete c.fabPos;
+        saveConfig(c);
+        const f = document.getElementById('dp-fab');
+        if (f) { f.style.left = 'auto'; f.style.bottom = 'auto'; f.style.right = '12px'; f.style.top = '66px'; }
+        showToast('已重置右上角「暗网」悬浮按钮位置');
       });
-    } else if (t.id === 'dp-import-all-file' && t.files?.[0]) {
-      const obj = JSON.parse(await t.files[0].text());
-      if (obj.config) { const prevKey = loadConfig().apiKey; saveConfig({ ...loadConfig(), ...obj.config, apiKey: prevKey || obj.config.apiKey || '' }); }
-      if (obj.phoneState) savePhoneState(obj.phoneState);
-      if (obj.mvuDarknet) {
-        await writeMvuVars((d) => {
-          if (obj.mvuDarknet.暗网委托) d.暗网委托 = obj.mvuDarknet.暗网委托;
-          if (obj.mvuDarknet.暗网情报库) d.暗网情报库 = obj.mvuDarknet.暗网情报库;
-        });
-      }
-      showToast('已恢复暗网手机全量数据包！');
-      await renderScreen();
     }
-  });
+  } catch (e) { console.warn('[DarkPhone] ext panel inject failed:', e); }
 
-  shell.addEventListener('input', (e) => {
-    if (e.target.id === 'dp-wb-search') {
-      ui.loreSearch = e.target.value;
-      clearTimeout(window.__dpSearchT);
-      window.__dpSearchT = setTimeout(() => renderScreen(), 220);
+  // 2. SillyTavern Magic Wand Extensions Menu (#extensionsMenu)
+  try {
+    const extMenu = document.getElementById('extensionsMenu');
+    if (extMenu && !document.getElementById('dp-st-wand-item')) {
+      const item = document.createElement('div');
+      item.id = 'dp-st-wand-item';
+      item.className = 'list-group-item flex-container flexGap5 interactable';
+      item.tabIndex = 0;
+      item.innerHTML = `<i class="fa-solid fa-mobile-screen-button"></i><span>里·樱华暗网魔导手机</span>`;
+      item.addEventListener('click', () => window.SakurainDarkPhone.open('home'));
+      extMenu.appendChild(item);
     }
-  });
-
-  // Expose global launcher so MVU StatusBar & <darkmsg> bubbles can open DarkPhone OS directly!
-  window.SakurainDarkPhone = {
-    open(app = 'home', target = '') {
-      ui.open = true;
-      if (app) ui.app = app;
-      if (app === 'chat' && target) {
-        ui.chatMode = 'dm';
-        ui.activeChatTarget = target;
-      }
-      harvestDarkmsgsFromChat();
-      renderScreen();
-    },
-    close() { ui.open = false; renderScreen(); },
-    refresh() { harvestDarkmsgsFromChat(); renderScreen(); }
-  };
-
-  // Listen for StatusBar & <darkmsg> bubble postMessage (inside iframe) or CustomEvent
-  window.addEventListener('message', (ev) => {
-    if (ev && ev.data && ev.data.type === 'SAKURAIN_OPEN_DARKPHONE') {
-      window.SakurainDarkPhone.open(ev.data.app || 'home', ev.data.target || '');
-    }
-  });
-
-  // Auto-harvest <darkmsg> & auto-refresh badge when MVU / main chat updates
-  const ctx = getSTContext();
-  const onChatEvent = () => {
-    const added = harvestDarkmsgsFromChat();
-    if (added > 0 && !ui.open) showToast(`暗网手机收到 ${added} 条来自正文的新消息`);
-    renderScreen();
-  };
-  if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
-    ctx.eventSource.on('mag_variable_update_ended', () => { renderScreen(); });
-    ctx.eventSource.on('CHAT_CHANGED', onChatEvent);
-    ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
-    ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
-  }
-  harvestDarkmsgsFromChat();
-  renderScreen();
+  } catch (e) { console.warn('[DarkPhone] wand menu inject failed:', e); }
 }
+
+function mountDarkPhone() {
+  if (!document.body) return;
+  try {
+    if (!document.getElementById('dp-fab')) {
+      const cfg = loadConfig();
+      const fab = document.createElement('div');
+      fab.id = 'dp-fab';
+      fab.title = '里·樱华暗网魔导手机 (点击打开 / 可拖动)';
+      // Inline fallback styles ensure visibility even before external style.css finishes loading
+      fab.style.cssText = 'position:fixed;right:12px;top:66px;z-index:99980;display:flex;align-items:center;justify-content:center;gap:5px;min-width:58px;height:42px;padding:0 11px;border-radius:999px;background:linear-gradient(135deg,#241538,#101222);color:#fbcfe8;border:1.5px solid rgba(244,114,182,0.75);font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,0.6)';
+      fab.innerHTML = `${ico('phone')}<span>暗网</span><span id="dp-fab-badge"></span>`;
+      if (cfg.fabPos && typeof cfg.fabPos.left === 'number' && typeof cfg.fabPos.top === 'number') {
+        fab.style.left = Math.max(4, Math.min(window.innerWidth - 68, cfg.fabPos.left)) + 'px';
+        fab.style.top = Math.max(4, Math.min(window.innerHeight - 50, cfg.fabPos.top)) + 'px';
+        fab.style.right = 'auto'; fab.style.bottom = 'auto';
+      }
+      document.body.appendChild(fab);
+      makeDraggable(fab, () => { ui.open = !ui.open; renderScreen(); }, true);
+    }
+
+    if (!document.getElementById('dp-shell')) {
+      const shell = document.createElement('div');
+      shell.id = 'dp-shell';
+      shell.innerHTML = `
+        <div class="dp-statusbar" id="dp-drag-bar">
+          <div class="dp-status-left"><span>DarkPhone OS</span><span class="dp-notch-pill" id="dp-notch-pill"></span></div>
+          <div class="dp-status-right">
+            <button class="dp-icon-btn" data-act="toggle-wide" title="宽屏 / 手机视图切换">${ico('forum')}</button>
+            <button class="dp-icon-btn" data-act="close-phone" title="收起手机">${ico('close')}</button>
+          </div>
+        </div>
+        <div class="dp-appbar" id="dp-appbar" style="display:none"></div>
+        <div class="dp-screen" id="dp-screen"></div>
+        <div class="dp-dock">
+          <button class="dp-dock-btn" data-act="open-app" data-app="home">${ico('home')}<span>桌面</span></button>
+          <button class="dp-dock-btn" data-act="open-app" data-app="bounty">${ico('bounty')}<span>悬赏</span></button>
+          <button class="dp-dock-btn" data-act="open-app" data-app="intel">${ico('intel')}<span>情报</span></button>
+          <button class="dp-dock-btn" data-act="open-app" data-app="lorebook">${ico('lorebook')}<span>世界书</span></button>
+          <button class="dp-dock-btn" data-act="open-app" data-app="settings">${ico('settings')}<span>设置</span></button>
+        </div>
+        <div id="dp-modal"></div>
+        <div id="dp-toast"></div>
+      `;
+      document.body.appendChild(shell);
+      makeDraggable(document.getElementById('dp-drag-bar'), null, false);
+
+      shell.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-act]');
+        if (el) handleAction(el);
+      });
+
+      shell.addEventListener('change', async (e) => {
+        const t = e.target;
+        if (t.id === 'dp-wb-select') {
+          const c = loadConfig();
+          c.selectedBook = t.value;
+          c.selectedEntryUids = null;
+          saveConfig(c);
+          await renderScreen();
+        } else if (t.id === 'dp-prompt-key') {
+          ui.promptKey = t.value;
+          await renderScreen();
+        } else if (t.dataset.act === 'wb-toggle-uid') {
+          const uid = Number(t.dataset.uid);
+          const c = loadConfig();
+          const list = await getBookEntriesList(c.selectedBook);
+          const set = new Set(Array.isArray(c.selectedEntryUids)
+            ? c.selectedEntryUids.map(Number)
+            : list.filter(x => !x.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(x.comment)).map(x => x.uid));
+          if (t.checked) set.add(uid); else set.delete(uid);
+          c.selectedEntryUids = [...set];
+          saveConfig(c);
+          await renderScreen();
+        } else if (t.id === 'dp-wb-import-file' && t.files?.[0]) {
+          const c = loadConfig();
+          if (!c.selectedBook) { showToast('请先选择目标世界书'); return; }
+          const txt = await t.files[0].text();
+          await runBusy('正在导入世界书 JSON...', async () => {
+            const cnt = await importJsonIntoBook(c.selectedBook, JSON.parse(txt));
+            showToast(`导入成功：已更新 ${cnt} 条世界书条目（支持撤销）`);
+          });
+        } else if (t.id === 'dp-import-all-file' && t.files?.[0]) {
+          const obj = JSON.parse(await t.files[0].text());
+          if (obj.config) { const prevKey = loadConfig().apiKey; saveConfig({ ...loadConfig(), ...obj.config, apiKey: prevKey || obj.config.apiKey || '' }); }
+          if (obj.phoneState) savePhoneState(obj.phoneState);
+          if (obj.mvuDarknet) {
+            await writeMvuVars((d) => {
+              if (obj.mvuDarknet.暗网委托) d.暗网委托 = obj.mvuDarknet.暗网委托;
+              if (obj.mvuDarknet.暗网情报库) d.暗网情报库 = obj.mvuDarknet.暗网情报库;
+            });
+          }
+          showToast('已恢复暗网手机全量数据包！');
+          await renderScreen();
+        }
+      });
+
+      shell.addEventListener('input', (e) => {
+        if (e.target.id === 'dp-wb-search') {
+          ui.loreSearch = e.target.value;
+          clearTimeout(window.__dpSearchT);
+          window.__dpSearchT = setTimeout(() => renderScreen(), 220);
+        }
+      });
+
+      // Bind ST events once
+      const ctx = getSTContext();
+      const onChatEvent = () => {
+        try {
+          const added = harvestDarkmsgsFromChat();
+          if (added > 0 && !ui.open) showToast(`暗网手机收到 ${added} 条来自正文的新消息`);
+          renderScreen();
+        } catch {}
+      };
+      if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
+        ctx.eventSource.on('mag_variable_update_ended', () => { renderScreen(); });
+        ctx.eventSource.on('CHAT_CHANGED', onChatEvent);
+        ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
+        ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
+        ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
+      }
+      console.log('[Sakurain DarkPhone OS v1.1.1] Mounted successfully!');
+    }
+
+    injectSillyTavernNativeEntries();
+    try { harvestDarkmsgsFromChat(); } catch {}
+    renderScreen();
+  } catch (err) {
+    console.error('[Sakurain DarkPhone OS] Mount error:', err);
+  }
+}
+
+// Register global launcher & postMessage listener IMMEDIATELY at module load (before DOM ready!)
+window.SakurainDarkPhone = {
+  open(app = 'home', target = '') {
+    mountDarkPhone();
+    ui.open = true;
+    if (app) ui.app = app;
+    if (app === 'chat' && target) {
+      ui.chatMode = 'dm';
+      ui.activeChatTarget = target;
+    }
+    try { harvestDarkmsgsFromChat(); } catch {}
+    renderScreen();
+  },
+  close() { ui.open = false; renderScreen(); },
+  refresh() { mountDarkPhone(); try { harvestDarkmsgsFromChat(); } catch {} renderScreen(); }
+};
+
+window.addEventListener('message', (ev) => {
+  if (ev && ev.data && ev.data.type === 'SAKURAIN_OPEN_DARKPHONE') {
+    window.SakurainDarkPhone.open(ev.data.app || 'home', ev.data.target || '');
+  }
+});
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', mountDarkPhone);
 } else {
   mountDarkPhone();
 }
+// Retry injecting SillyTavern native drawer & wand menu after ST finishes async UI boot
+if (typeof window.jQuery === 'function') {
+  window.jQuery(() => { mountDarkPhone(); });
+}
+setTimeout(mountDarkPhone, 1500);
+setTimeout(injectSillyTavernNativeEntries, 3500);

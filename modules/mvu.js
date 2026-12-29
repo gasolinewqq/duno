@@ -1,5 +1,16 @@
 // Bidirectional MVU stat_data bridge (reads & writes current message variables and refreshes StatusBar)
 
+function safeClone(obj) {
+  try {
+    if (typeof structuredClone === 'function') return structuredClone(obj);
+  } catch {}
+  try {
+    return JSON.parse(JSON.stringify(obj));
+  } catch {
+    return obj && typeof obj === 'object' ? { ...obj } : obj;
+  }
+}
+
 export function getSTContext() {
   try {
     if (window.SillyTavern && typeof window.SillyTavern.getContext === 'function') {
@@ -37,7 +48,7 @@ export function readMvuVars() {
       for (let i = ctx.chat.length - 1; i >= 0; i--) {
         const m = ctx.chat[i];
         const v = m && m.variables && m.variables[m.swipe_id || 0];
-        if (v && v.stat_data) { vars = structuredClone(v); break; }
+        if (v && v.stat_data) { vars = safeClone(v); break; }
       }
     }
   }
@@ -67,7 +78,7 @@ export function ensureDarknetShape(sd) {
 
 export async function writeMvuVars(mutatorFn) {
   const vars = readMvuVars();
-  const prevSnap = structuredClone(vars);
+  const prevSnap = safeClone(vars);
   mutatorFn(vars.stat_data, vars);
   ensureDarknetShape(vars.stat_data);
 
@@ -94,7 +105,7 @@ export async function writeMvuVars(mutatorFn) {
     const msg = ctx.chat[idx];
     const sid = msg.swipe_id || 0;
     if (!Array.isArray(msg.variables)) msg.variables = [];
-    msg.variables[sid] = structuredClone(vars);
+    msg.variables[sid] = safeClone(vars);
     if (typeof ctx.saveChat === 'function') await ctx.saveChat();
     wrote = true;
   }

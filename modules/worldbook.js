@@ -2,6 +2,11 @@
 
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState } from './storage.js';
 
+function safeClone(obj) {
+  try { if (typeof structuredClone === 'function') return structuredClone(obj); } catch {}
+  return JSON.parse(JSON.stringify(obj));
+}
+
 let _wiMod = null;
 let _cachedParsed = { book: '', pools: null, builtin: null };
 
@@ -171,7 +176,7 @@ export async function refreshParsedWorldbook(force = false) {
   if (!force && _cachedParsed.book === bookName && _cachedParsed.pools) return _cachedParsed;
 
   const data = bookName ? await loadBookData(bookName) : null;
-  const pools = structuredClone(FALLBACK_POOLS);
+  const pools = safeClone(FALLBACK_POOLS);
   const builtin = { C: [], B: [], A: [], S: [] };
 
   if (data && data.entries) {
@@ -316,7 +321,7 @@ export async function applyWorldbookOps(bookName, ops) {
   const data = await mod.loadWorldInfo(bookName);
   if (!data || !data.entries) throw new Error(`无法加载世界书：${bookName}`);
 
-  const snapshot = structuredClone(data);
+  const snapshot = safeClone(data);
   const logs = [];
 
   for (const op of ops) {
@@ -410,7 +415,7 @@ export async function importJsonIntoBook(bookName, jsonObj) {
   const prev = await mod.loadWorldInfo(bookName).catch(() => null);
   if (prev && prev.entries) {
     const st = loadPhoneState();
-    st.loreUndoStack.push({ ts: Date.now(), bookName, summary: '导入覆盖整本世界书前快照', snapshot: structuredClone(prev) });
+    st.loreUndoStack.push({ ts: Date.now(), bookName, summary: '导入覆盖整本世界书前快照', snapshot: safeClone(prev) });
     savePhoneState(st);
   }
   await mod.saveWorldInfo(bookName, jsonObj, true);
