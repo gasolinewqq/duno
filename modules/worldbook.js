@@ -68,13 +68,47 @@ export async function getBookEntriesList(bookName) {
 
 export async function getSelectedContextForAPI() {
   const cfg = loadConfig();
-  if (!cfg.selectedBook) return { text: '', tokens: 0, count: 0 };
-  const list = await getBookEntriesList(cfg.selectedBook);
-  const uidSet = Array.isArray(cfg.selectedEntryUids) ? new Set(cfg.selectedEntryUids.map(Number)) : null;
-  const picked = list.filter(e => uidSet ? uidSet.has(e.uid) : (!e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)));
-  const chunks = picked.map(e => `### [UID:${e.uid}] ${e.comment}\n${e.content}`);
+  const books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
+  if (!books.length) return { text: '', tokens: 0, count: 0, booksCount: 0 };
+  const chunks = [];
+  let totalCount = 0;
+  for (const bookName of books) {
+    const list = await getBookEntriesList(bookName);
+    const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[bookName]) ? cfg.selectedEntryMap[bookName] : null;
+    const legacyArr = (bookName === cfg.selectedBook && Array.isArray(cfg.selectedEntryUids)) ? cfg.selectedEntryUids : null;
+    const uidSet = mapArr ? new Set(mapArr.map(Number)) : (legacyArr ? new Set(legacyArr.map(Number)) : null);
+    const picked = list.filter(e => uidSet ? uidSet.has(e.uid) : (!e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)));
+    totalCount += picked.length;
+    for (const e of picked) {
+      chunks.push(`### [${bookName} | UID:${e.uid}] ${e.comment}\n${e.content}`);
+    }
+  }
   const text = chunks.join('\n\n');
-  return { text, tokens: estimateTokens(text), count: picked.length };
+  return { text, tokens: estimateTokens(text), count: totalCount, booksCount: books.length };
+}
+
+export async function importJsonAsNewBook(bookName, jsonObj) {
+  const mod = await getWorldInfoApi();
+  if (!mod || typeof mod.saveWorldInfo !== 'function') throw new Error('当前环境无法调用 SillyTavern 世界书保存接口');
+  if (!jsonObj || !jsonObj.entries || typeof jsonObj.entries !== 'object') {
+    throw new Error('所选 JSON 不是有效的 SillyTavern 世界书格式（缺少 entries 字段）');
+  }
+  const cleanName = String(bookName || '').trim().replace(/\.json$/i, '') || ('导入世界书_' + Date.now());
+  await mod.saveWorldInfo(cleanName, jsonObj, true);
+  try {
+    if (Array.isArray(mod.world_names) && !mod.world_names.includes(cleanName)) mod.world_names.push(cleanName);
+    if (typeof mod.updateWorldInfoList === 'function') await mod.updateWorldInfoList();
+    if (typeof mod.reloadEditor === 'function') mod.reloadEditor(cleanName);
+  } catch {}
+  _cachedParsed.book = '';
+  const cfg = loadConfig();
+  const books = new Set(cfg.selectedBooks || []);
+  books.add(cleanName);
+  cfg.selectedBooks = [...books];
+  if (!cfg.editBook) cfg.editBook = cleanName;
+  cfg.selectedBook = cfg.editBook;
+  saveConfig(cfg);
+  return { bookName: cleanName, count: Object.keys(jsonObj.entries).length };
 }
 
 /* --- Dynamic Draw-Pool & Built-in Roster Parser (auto-synced with Worldbook v3.0!) --- */
@@ -172,21 +206,23 @@ function parseHair52(txt) {
 
 export async function refreshParsedWorldbook(force = false) {
   const cfg = loadConfig();
-  const bookName = cfg.selectedBook;
-  if (!force && _cachedParsed.book === bookName && _cachedParsed.pools) return _cachedParsed;
+  const books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
+  const bookKey = books.join('|');
+  if (!force && _cachedParsed.book === bookKey && _cachedParsed.pools) return _cachedParsed;
 
-  const data = bookName ? await loadBookData(bookName) : null;
   const pools = safeClone(FALLBACK_POOLS);
   const builtin = { C: [], B: [], A: [], S: [] };
+  const byName = {};
+  const seen = new Set();
 
-  if (data && data.entries) {
-    const byName = {};
-    const seen = new Set();
+  for (const bookName of books) {
+    const data = await loadBookData(bookName);
+    if (!data || !data.entries) continue;
     for (const e of Object.values(data.entries)) {
       if (!e || !e.comment) continue;
       const cm = String(e.comment).split('\n')[0].trim();
       const ct = String(e.content || '');
-      byName[cm] = ct;
+      if (!byName[cm]) byName[cm] = ct;
 
       if (cm.startsWith('角色/') && cm.endsWith('/基础信息')) {
         if (/Gender:\s*"?男/.test(ct.slice(0, 600)) && !ct.slice(0, 600).includes('伪娘')) continue;
@@ -215,9 +251,12 @@ export async function refreshParsedWorldbook(force = false) {
             if (re.test(head)) { rk = lb; tier = t; break; }
           }
         }
-        builtin[tier].push({ name: nm, rank: rk, identity: ident.split('（')[0].slice(0, 32), uid: e.uid });
+        builtin[tier].push({ name: nm, rank: rk, identity: ident.split('（')[0].slice(0, 32), uid: e.uid, bookName });
       }
     }
+  }
+
+  if (Object.keys(byName).length) {
 
     const wiChar = byName['世界观/抽签库_性格'] || '';
     const wiFace = byName['世界观/抽签库_外貌'] || '';
@@ -249,13 +288,64 @@ export async function refreshParsedWorldbook(force = false) {
     }
   }
 
-  _cachedParsed = { book: bookName, pools, builtin };
+  _cachedParsed = { book: bookKey, pools, builtin };
   return _cachedParsed;
 }
 
 export function pick(arr) {
   if (!arr || !arr.length) return '';
   return arr[Math.floor(Math.random() * arr.length)];
+}
+
+const HAIR_COLOR_EN = {
+  '玄墨黛': 'black hair', '暮云紫': 'purple hair', '霜月银': 'silver hair', '绯樱粉': 'pink hair',
+  '琥珀棕': 'brown hair', '流霞金': 'blonde hair', '深海绀蓝': 'dark blue hair', '翡翠碧绿': 'green hair',
+  '酒红': 'wine red hair', '烈焰红': 'red hair', '铂金': 'platinum blonde hair', '栗棕': 'chestnut hair'
+};
+const EYE_COLOR_EN = {
+  '鎏金瞳': 'golden eyes', '翡翠绿瞳': 'emerald green eyes', '绯红瞳': 'crimson eyes', '暮紫瞳': 'violet eyes',
+  '深海蓝瞳': 'deep blue eyes', '琥珀橙瞳': 'amber eyes', '左右完全异色瞳': 'heterochromia eyes'
+};
+const SKIN_EN = {
+  '冷雪白': 'pale porcelain skin', '冷粉白': 'fair rosy skin', '陶瓷冷白': 'pale skin', '象牙白': 'ivory fair skin',
+  '暖杏蜜桃皮': 'warm fair skin', '浅橄榄色': 'light olive skin', '浅小麦色': 'light tan skin',
+  '蜂蜜小麦色': 'honey tanned skin', '焦糖蜜色': 'caramel tanned skin', '健康古铜色': 'sun-tanned bronze skin',
+  '琥珀蜜棕': 'dark brown skin', '暖可可棕': 'cocoa dark skin', '深巧克力色': 'deep dark skin', '黑曜丝绒色': 'glossy ebony skin'
+};
+const STOCKING_COL_EN = {
+  '纯黑': 'black', '珍珠白': 'white', '油亮纯白': 'glossy white', '深炭灰': 'charcoal grey',
+  '靛蓝': 'navy blue', '酒红': 'burgundy red', '肉色油亮': 'sheer nude'
+};
+
+export function sanitizeNai45Tags(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .replace(/[\r\n]+/g, ', ')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/,+/g, ',')
+    .replace(/^,\s*|,\s*$/g, '');
+}
+
+export function buildNai45Prompt(sk, extraScene = '') {
+  const hc = Object.entries(HAIR_COLOR_EN).find(([k]) => (sk.hairColor || sk.faceHair || '').includes(k))?.[1] || 'long glossy hair';
+  const ec = Object.entries(EYE_COLOR_EN).find(([k]) => (sk.eyeColor || sk.faceHair || '').includes(k))?.[1] || 'detailed eyes';
+  const sc = Object.entries(SKIN_EN).find(([k]) => (sk.skin || sk.faceHair || '').includes(k))?.[1] || 'fair glossy skin';
+  const stc = Object.entries(STOCKING_COL_EN).find(([k]) => (sk.stockingColor || sk.outfit || '').includes(k))?.[1] || 'black';
+  const bodyTag = /泰坦|巨人|极臀|压迫/.test(sk.body || '')
+    ? 'gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure'
+    : 'huge breasts, curvy body, wide hips, narrow waist, thick thighs';
+  const parts = [
+    '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
+    sk.raceImg || 'japanese anime woman',
+    sc, hc, sk.hairImg || 'long wavy hair', ec,
+    bodyTag,
+    `${stc} sheer pantyhose`, `${stc} elbow gloves`, 'high heels',
+    'alluring expression', 'looking at viewer', 'depth of field', 'cinematic lighting',
+    extraScene
+  ].filter(Boolean);
+  return sanitizeNai45Tags(parts.join(', '));
 }
 
 export function rollFullSkeleton(pools, opts = {}) {
@@ -288,19 +378,23 @@ export function rollFullSkeleton(pools, opts = {}) {
   const tone2 = pick(pools.tone.filter(x => x !== tone1)) || tone1;
   const kink1 = pick(pools.kink);
   const kink2 = pick(pools.kink.filter(x => x !== kink1)) || kink1;
-  // High-contrast stocking boost for dark skin tones
   const darkSkin = /焦糖|古铜|琥珀|可可|巧克力|黑曜/.test(skin);
   const skCol = darkSkin && Math.random() < 0.55 ? pick(['珍珠白', '油亮纯白', '肉色油亮']) : pick(pools.col);
   const faceShape = pick(pools.faceShape || ['鹅蛋百搭脸']);
   const hCol = pick(pools.hairCol);
   const eCol = pick(pools.eyeCol);
 
-  return {
+  const sk = {
     name: nm,
     isForeign,
     raceLabel,
+    raceImg,
     residency,
     lang,
+    skin,
+    hairColor: hCol,
+    eyeColor: eCol,
+    stockingColor: skCol,
     origin: isForeign ? raceLabel : (opts.origin || '本土居民'),
     body,
     will,
@@ -309,9 +403,10 @@ export function rollFullSkeleton(pools, opts = {}) {
     personality: `底色[${pick(pools.base)}] · 主色调[${tone1}/${tone2}] · 点缀[${pick(pools.dot)}] · 色气点[${kink1}/${kink2}]`,
     faceHair: `血统:${raceLabel} · 脸型:${faceShape} · 气质:${pick(pools.temper)} · 记忆点[${pick(pools.memo)}] · 发型:${hairObj.name} · 发:${hCol}(${pick(pools.hairCraft)}) · 眸:${pick(pools.eyeShape)}/${eCol}/${pick(pools.pupilType)} · 肤:${skin}·${pick(pools.skinQ)}`,
     outfit: `上衣:${pick(pools.top)} · 丝袜:${skCol}${pick(pools.den)}${pick(pools.silk)} · 长手套:${pick(pools.glv)}(${skCol}) · 鞋:${pick(pools.sho)}(${pick(pools.hei)}) · 内衣:${pick(pools.bra)}`,
-    meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`,
-    imgPromptHint: `1girl, solo, ${raceImg}, ${hairObj.img}, glossy stockings, long gloves, high heels, alluring expression, anime style`
+    meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`
   };
+  sk.imgPromptHint = buildNai45Prompt(sk, opts.extraScene || 'soft luxury interior lighting');
+  return sk;
 }
 
 /* --- Native Worldbook Write Ops with Full Snapshot Undo (inspired by story-oracle) --- */

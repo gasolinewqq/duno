@@ -30,7 +30,18 @@ export function getLastMessageIndex() {
   return -1;
 }
 
-export function readMvuVars() {
+let _mvuCache = null;
+let _mvuCacheAt = 0;
+
+export function invalidateMvuCache() {
+  _mvuCache = null;
+  _mvuCacheAt = 0;
+}
+
+export function readMvuVars(forceFresh = false) {
+  if (!forceFresh && _mvuCache && (Date.now() - _mvuCacheAt) < 1200) {
+    return _mvuCache;
+  }
   const th = getTH();
   let vars = null;
   try {
@@ -55,6 +66,8 @@ export function readMvuVars() {
   if (!vars || typeof vars !== 'object') vars = {};
   if (!vars.stat_data || typeof vars.stat_data !== 'object') vars.stat_data = {};
   ensureDarknetShape(vars.stat_data);
+  _mvuCache = vars;
+  _mvuCacheAt = Date.now();
   return vars;
 }
 
@@ -67,7 +80,11 @@ export function ensureDarknetShape(sd) {
   if (typeof sd.主角.意志 !== 'number') sd.主角.意志 = Number(sd.主角.意志) || 100;
   if (typeof sd.主角.暴露危机 !== 'number') sd.主角.暴露危机 = Number(sd.主角.暴露危机) || 0;
   if (!sd.主角.物品栏 || typeof sd.主角.物品栏 !== 'object') sd.主角.物品栏 = {};
-  if (!sd.主角.本周暗网记录 || typeof sd.主角.本周暗网记录 !== 'object') sd.主角.本周暗网记录 = { 精液样本已售: 0, 泌乳已售: 0 };
+  if (!sd.主角.本周暗网记录 || typeof sd.主角.本周暗网记录 !== 'object') sd.主角.本周暗网记录 = { 精液样本已售: 0, 泌乳已售: 0, 原味私物已售: 0, 外溢床照已售: 0 };
+  if (typeof sd.主角.本周暗网记录.精液样本已售 !== 'number') sd.主角.本周暗网记录.精液样本已售 = Number(sd.主角.本周暗网记录.精液样本已售) || 0;
+  if (typeof sd.主角.本周暗网记录.泌乳已售 !== 'number') sd.主角.本周暗网记录.泌乳已售 = Number(sd.主角.本周暗网记录.泌乳已售) || 0;
+  if (typeof sd.主角.本周暗网记录.原味私物已售 !== 'number') sd.主角.本周暗网记录.原味私物已售 = Number(sd.主角.本周暗网记录.原味私物已售) || 0;
+  if (typeof sd.主角.本周暗网记录.外溢床照已售 !== 'number') sd.主角.本周暗网记录.外溢床照已售 = Number(sd.主角.本周暗网记录.外溢床照已售) || 0;
   if (!sd.主角.引荐凭证 || typeof sd.主角.引荐凭证 !== 'object') sd.主角.引荐凭证 = { 档位: '无', 目标姓名: '无', 接触路径: '无', 剩余日: 0 };
   if (!sd.暗网委托 || typeof sd.暗网委托 !== 'object') sd.暗网委托 = {};
   if (!sd.暗网情报库 || typeof sd.暗网情报库 !== 'object') sd.暗网情报库 = {};
@@ -77,10 +94,12 @@ export function ensureDarknetShape(sd) {
 }
 
 export async function writeMvuVars(mutatorFn) {
-  const vars = readMvuVars();
+  const vars = readMvuVars(true);
   const prevSnap = safeClone(vars);
   mutatorFn(vars.stat_data, vars);
   ensureDarknetShape(vars.stat_data);
+  _mvuCache = vars;
+  _mvuCacheAt = Date.now();
 
   // Sync token display automatically with prestige
   const rep = Number(vars.stat_data.主角.暗网声望) || 0;
@@ -147,6 +166,33 @@ export function getTierSlots(sd) {
     }
   }
   return counts;
+}
+
+export function findMatchingBagItem(bag, regex) {
+  if (!bag || typeof bag !== 'object') return null;
+  for (const [k, v] of Object.entries(bag)) {
+    if (!regex.test(k)) continue;
+    const qty = typeof v === 'number' ? v : (v && typeof v === 'object' ? Number(v.数量 || v.count || 0) : 0);
+    if (qty > 0) return { key: k, qty };
+  }
+  return null;
+}
+
+export function consumeBagItem(bag, key) {
+  if (!bag || !(key in bag)) return false;
+  const cur = bag[key];
+  if (typeof cur === 'number') {
+    if (cur <= 0) return false;
+    if (cur === 1) delete bag[key]; else bag[key] = cur - 1;
+    return true;
+  }
+  if (cur && typeof cur === 'object') {
+    const q = Number(cur.数量 || cur.count || 0);
+    if (q <= 0) return false;
+    if (q === 1) delete bag[key]; else { if ('数量' in cur) cur.数量 = q - 1; else cur.count = q - 1; }
+    return true;
+  }
+  return false;
 }
 
 export function buildMainPromptSyncPreview(sd) {
