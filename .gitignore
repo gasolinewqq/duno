@@ -1,0 +1,19 @@
+# Node / Build / Temp
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.log
+
+# Secrets / Local overrides
+.env
+.env.*
+*.local.json
+
+# Archives & OS junk
+*.zip
+*.tar.gz
+*.gz
+.DS_Store
+Thumbs.db
+desktop.ini
