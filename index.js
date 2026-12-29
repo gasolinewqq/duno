@@ -1,6 +1,7 @@
 // Sakurain DarkPhone OS - SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
+import { ensureDarkPhoneStyles } from './modules/styles.js';
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, getSTContext } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
@@ -181,11 +182,21 @@ function renderHomeDesktop() {
 }
 
 async function renderScreen() {
+  ensureDarkPhoneStyles();
   const shell = document.getElementById('dp-shell');
   if (!shell) return;
   const cfg = loadConfig();
   shell.classList.toggle('wide', !!cfg.wideMode);
   shell.classList.toggle('open', !!ui.open);
+  shell.style.display = ui.open ? 'flex' : 'none';
+  if (ui.open && window.innerWidth <= 680) {
+    shell.style.left = '0px';
+    shell.style.top = '0px';
+    shell.style.right = '0px';
+    shell.style.bottom = '0px';
+    shell.style.width = '100vw';
+    shell.style.height = (window.innerHeight ? window.innerHeight + 'px' : '100vh');
+  }
 
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
@@ -227,19 +238,24 @@ async function renderScreen() {
 
   const screen = document.getElementById('dp-screen');
   if (!screen) return;
-  let html = '';
-  if (ui.app === 'home') html = renderHomeDesktop();
-  else if (ui.app === 'bounty') html = renderBountyApp(ui);
-  else if (ui.app === 'intel') html = renderIntelApp(ui);
-  else if (ui.app === 'market') html = renderMarketApp(ui);
-  else if (ui.app === 'auction') html = renderAuctionApp(ui);
-  else if (ui.app === 'live') html = renderLiveApp(ui);
-  else if (ui.app === 'chat') html = renderChatApp(ui);
-  else if (ui.app === 'forum') html = renderForumApp(ui);
-  else if (ui.app === 'vault') html = await renderVaultApp();
-  else if (ui.app === 'lorebook') html = await renderLorebookApp(ui);
-  else if (ui.app === 'settings') html = renderSettingsApp(ui);
-  screen.innerHTML = html;
+  try {
+    let html = '';
+    if (ui.app === 'home') html = renderHomeDesktop();
+    else if (ui.app === 'bounty') html = renderBountyApp(ui);
+    else if (ui.app === 'intel') html = renderIntelApp(ui);
+    else if (ui.app === 'market') html = renderMarketApp(ui);
+    else if (ui.app === 'auction') html = renderAuctionApp(ui);
+    else if (ui.app === 'live') html = renderLiveApp(ui);
+    else if (ui.app === 'chat') html = renderChatApp(ui);
+    else if (ui.app === 'forum') html = renderForumApp(ui);
+    else if (ui.app === 'vault') html = await renderVaultApp();
+    else if (ui.app === 'lorebook') html = await renderLorebookApp(ui);
+    else if (ui.app === 'settings') html = renderSettingsApp(ui);
+    screen.innerHTML = html;
+  } catch (err) {
+    console.error('[DarkPhone] renderScreen error:', err);
+    screen.innerHTML = `<div class="dp-card" style="border-color:#fb7185"><div class="dp-card-title">界面渲染异常（请截图反馈）</div><pre style="white-space:pre-wrap;font-size:11px;color:#fecdd3;margin-top:8px">${esc(err && err.stack ? err.stack : String(err))}</pre><button class="dp-btn primary sm" style="margin-top:8px" data-act="go-home">返回暗网桌面</button></div>`;
+  }
 
   document.querySelectorAll('.dp-dock-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.app === ui.app);
@@ -838,9 +854,11 @@ async function handleAction(el) {
 
 function makeDraggable(el, onClickFallback, savePos = false) {
   if (!el) return;
-  let dragging = false, moved = false, sx = 0, sy = 0, ox = 0, oy = 0;
+  let dragging = false, moved = false, lastDragAt = 0, sx = 0, sy = 0, ox = 0, oy = 0;
   el.addEventListener('pointerdown', (e) => {
     if (e.target && e.target.closest && e.target.closest('button, input, select')) return;
+    // On mobile phones, don't drag the fullscreen #dp-shell bar
+    if (el.id === 'dp-drag-bar' && window.innerWidth <= 680) return;
     dragging = true; moved = false;
     const r = el.getBoundingClientRect();
     sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top;
@@ -849,7 +867,7 @@ function makeDraggable(el, onClickFallback, savePos = false) {
   el.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     const dx = e.clientX - sx, dy = e.clientY - sy;
-    if (Math.abs(dx) > 6 || Math.abs(dy) > 6) moved = true;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) moved = true;
     if (!moved) return;
     const target = el.id === 'dp-fab' ? el : document.getElementById('dp-shell');
     if (!target) return;
@@ -860,17 +878,28 @@ function makeDraggable(el, onClickFallback, savePos = false) {
     target.style.right = 'auto';
     target.style.bottom = 'auto';
   });
-  el.addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!dragging) return;
     dragging = false;
-    if (!moved && onClickFallback) onClickFallback();
-    if (moved && savePos) {
-      const r = el.getBoundingClientRect();
-      const c = loadConfig();
-      c.fabPos = { left: r.left, top: r.top };
-      saveConfig(c);
+    if (moved) {
+      lastDragAt = Date.now();
+      if (savePos) {
+        const r = el.getBoundingClientRect();
+        const c = loadConfig();
+        c.fabPos = { left: r.left, top: r.top };
+        saveConfig(c);
+      }
     }
-  });
+  };
+  el.addEventListener('pointerup', endDrag);
+  el.addEventListener('pointercancel', () => { dragging = false; });
+  if (onClickFallback) {
+    el.addEventListener('click', (e) => {
+      if (Date.now() - lastDragAt < 280) return;
+      e.stopPropagation();
+      onClickFallback();
+    });
+  }
 }
 
 function injectSillyTavernNativeEntries() {
@@ -883,7 +912,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v1.1.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v1.1.2)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -927,6 +956,7 @@ function injectSillyTavernNativeEntries() {
 function mountDarkPhone() {
   if (!document.body) return;
   try {
+    ensureDarkPhoneStyles();
     if (!document.getElementById('dp-fab')) {
       const cfg = loadConfig();
       const fab = document.createElement('div');
