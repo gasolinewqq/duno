@@ -70,10 +70,11 @@
 #dp-shell {
   position: fixed;
   right: 18px;
-  bottom: 18px;
+  top: 14px;
+  bottom: auto;
   z-index: 2147483000;
   width: min(430px, calc(100vw - 16px));
-  height: min(820px, calc(100vh - 24px));
+  height: min(820px, calc(100vh - 28px));
   border-radius: 26px;
   background: var(--dp-bg-0);
   border: 1px solid rgba(255, 255, 255, 0.13);

@@ -1,7 +1,7 @@
 // Studio & System Apps: Multi-Worldbook Workshop (Multi-Book Coexistence + Prominent AI Chat Editor with Diff Preview + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
 import { readMvuVars, buildMainPromptSyncPreview } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, fetchModelList } from './llm.js';
@@ -245,6 +245,28 @@ export function renderSettingsApp(ui) {
             <button class="dp-btn gold sm" data-act="set-test-api">测试连通</button>
             <button class="dp-btn primary sm" data-act="set-save-api">保存配置</button>
           </div>` : `<div class="dp-sub">当前使用 SillyTavern 主连接静默生成（无需单独填 Key）。</div>`}
+      </div>
+
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">内置分层破限引擎（不替换任务提示词）</div>
+            <div class="dp-sub">采用头尾沙盒包裹架构：在请求首尾注入虚拟沙盒声明与反拒答指令，不注入 &lt;think&gt; 预填、不损坏 JSON 格式、自动兼容「数据库」防拦截标记。</div>
+          </div>
+          <span class="dp-badge ${cfg.jbMode === 'off' ? 'danger' : 'emerald'}">${cfg.jbMode === 'off' ? '已关闭' : (cfg.jbMode === 'custom' ? '自定义包裹' : '内置开启')}</span>
+        </div>
+        <div class="dp-chip-group" style="margin:8px 0">
+          <button class="dp-chip ${(cfg.jbMode || 'builtin') === 'builtin' ? 'active' : ''}" data-act="set-jb-mode" data-val="builtin">内置默认破限（推荐）</button>
+          <button class="dp-chip ${cfg.jbMode === 'custom' ? 'active' : ''}" data-act="set-jb-mode" data-val="custom">自定义头尾包裹</button>
+          <button class="dp-chip ${cfg.jbMode === 'off' ? 'active' : ''}" data-act="set-jb-mode" data-val="off">关闭破限</button>
+        </div>
+        ${cfg.jbMode === 'custom' ? `
+          <div class="dp-field"><span class="dp-label">头部包裹块 (Head System)</span><textarea class="dp-textarea" id="dp-jb-head" style="min-height:110px;font-family:monospace;font-size:11px">${esc(cfg.jbHead || DEFAULT_JB_HEAD)}</textarea></div>
+          <div class="dp-field"><span class="dp-label">尾部包裹块 (Post-History Tail)</span><textarea class="dp-textarea" id="dp-jb-tail" style="min-height:66px;font-family:monospace;font-size:11px">${esc(cfg.jbTail || DEFAULT_JB_TAIL)}</textarea></div>
+          <div class="dp-row">
+            <button class="dp-btn primary sm" data-act="set-save-jb">保存自定义破限</button>
+            <button class="dp-btn sm" data-act="set-reset-jb">恢复默认破限词</button>
+          </div>` : ''}
       </div>
     ` : ''}
 

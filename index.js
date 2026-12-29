@@ -3,7 +3,7 @@
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
-  loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS,
+  loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
@@ -738,6 +738,31 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'set-jb-mode') {
+    const c = loadConfig();
+    c.jbMode = el.dataset.val || 'builtin';
+    saveConfig(c);
+    showToast(c.jbMode === 'off' ? '已关闭内置破限' : (c.jbMode === 'custom' ? '已切换为自定义头尾破限' : '已开启内置分层破限'));
+    await renderScreen();
+    return;
+  }
+  if (act === 'set-save-jb') {
+    const c = loadConfig();
+    c.jbHead = (document.getElementById('dp-jb-head')?.value || '').trim() || DEFAULT_JB_HEAD;
+    c.jbTail = (document.getElementById('dp-jb-tail')?.value || '').trim() || DEFAULT_JB_TAIL;
+    saveConfig(c);
+    showToast('自定义分层破限已保存');
+    return;
+  }
+  if (act === 'set-reset-jb') {
+    const c = loadConfig();
+    c.jbHead = DEFAULT_JB_HEAD;
+    c.jbTail = DEFAULT_JB_TAIL;
+    saveConfig(c);
+    showToast('已恢复默认分层破限词');
+    await renderScreen();
+    return;
+  }
   if (act === 'dp-export-all') {
     const payload = { version: 2, exportedAt: new Date().toISOString(), config: { ...loadConfig(), apiKey: '' }, phoneState: loadPhoneState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -808,7 +833,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.0.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.1.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
