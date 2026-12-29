@@ -1,4 +1,4 @@
-// Native SillyTavern Worldbook read/write, per-entry selection, draw-pool & built-in roster parser, undo snapshots, and JSON import/export
+// Native SillyTavern Worldbook read/write, true crypto-random EJS draw-pool parser, Worldbook Character scanner, undo snapshots, and JSON import/export
 
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState } from './storage.js';
 
@@ -8,7 +8,8 @@ function safeClone(obj) {
 }
 
 let _wiMod = null;
-let _cachedParsed = { book: '', pools: null, builtin: null };
+let _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
+let _cachedWbChars = { key: '', list: [] };
 
 export async function getWorldInfoApi() {
   if (_wiMod !== null) return _wiMod;
@@ -28,6 +29,37 @@ export async function listWorldbooks() {
   if (Array.isArray(mod.world_names)) return [...mod.world_names];
   if (typeof window.world_names !== 'undefined' && Array.isArray(window.world_names)) return [...window.world_names];
   return [];
+}
+
+// Auto-discover active worldbooks if user hasn't ticked any in 世界书工坊 yet
+export async function resolveActiveBookNames() {
+  const cfg = loadConfig();
+  let books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
+  if (books.length) return books;
+
+  const all = await listWorldbooks();
+  if (!all.length) return [];
+  const discovered = new Set();
+  try {
+    const ctx = window.SillyTavern && typeof window.SillyTavern.getContext === 'function' ? window.SillyTavern.getContext() : null;
+    const chatWi = ctx && ctx.chatMetadata && ctx.chatMetadata.world_info;
+    if (chatWi && all.includes(chatWi)) discovered.add(chatWi);
+    const ch = ctx && ctx.characters && ctx.this_chid != null ? ctx.characters[ctx.this_chid] : null;
+    const charWi = ch && ch.data && ch.data.extensions && ch.data.extensions.world;
+    if (charWi && all.includes(charWi)) discovered.add(charWi);
+  } catch {}
+  if (!discovered.size) {
+    const pref = all.find(n => /现代魔导学院/.test(n)) || all[0];
+    if (pref) discovered.add(pref);
+  }
+  books = [...discovered];
+  if (books.length) {
+    cfg.selectedBooks = books;
+    cfg.editBook = cfg.editBook || books[0];
+    cfg.selectedBook = cfg.editBook;
+    saveConfig(cfg);
+  }
+  return books;
 }
 
 export async function loadBookData(bookName) {
@@ -68,7 +100,7 @@ export async function getBookEntriesList(bookName) {
 
 export async function getSelectedContextForAPI() {
   const cfg = loadConfig();
-  const books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
+  const books = await resolveActiveBookNames();
   if (!books.length) return { text: '', tokens: 0, count: 0, booksCount: 0 };
   const chunks = [];
   let totalCount = 0;
@@ -101,6 +133,7 @@ export async function importJsonAsNewBook(bookName, jsonObj) {
     if (typeof mod.reloadEditor === 'function') mod.reloadEditor(cleanName);
   } catch {}
   _cachedParsed.book = '';
+  _cachedWbChars.key = '';
   const cfg = loadConfig();
   const books = new Set(cfg.selectedBooks || []);
   books.add(cleanName);
@@ -136,19 +169,19 @@ const FALLBACK_POOLS = {
   given: ['优香', '千鹤', '织绘', '静江', '沙罗', '咲依', '怜奈', '凉音', '亚美', '弥生', '夏姬', '奈奈美', '枫', '宁宁子', '雅子', '优桃', '真白', '雪乃'],
   body: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'],
   faceShape: ['鹅蛋百搭脸', '圆润纯欲脸', '高级微方御姐脸', '娇俏心形脸', '深邃立体欧式棱角脸'],
-  temper: ['清冽型', '冶艳型', '熟艳型', '端肃型', '野性美艳型', '贵气冷傲型', '魅惑猫系型', '阳光健美肉弹型', '禁欲修女感型', '慵懒名媛型'],
-  memo: ['眼尾天生上挑', '肉欲厚润微张M唇', '深邃欧式高眉骨眼窝', '鼻梁双颊野性小雀斑', '后腰一对极深腰窝', '极深锁骨窝兜液', '臀侧隐秘小朱砂痣', '泳装雪白晒痕'],
+  temper: ['清冽型', '柔和型', '冶艳型', '英气型', '幼态型', '熟艳型', '端肃型', '病弱型'],
+  memo: ['眼尾天生上挑', '下唇比上唇厚一倍', '嘴角天生微翘', '唇色天生深红', '一边虎牙比另一边略尖', '瞳孔边缘一圈金环', '下眼睑卧蚕极饱满', '双眼完全异色', '后腰一对极深腰窝', '锁骨深窝可兜液'],
   hairList: [
-    { name: '姬发式公主切', img: 'hime cut, blunt bangs, long straight hair' },
-    { name: '高颅双马尾', img: 'high twintails, voluminous twin ponytails' },
-    { name: '好莱坞侧分大波浪', img: 'hollywood waves, side-swept long wavy hair, voluminous curls' },
-    { name: '欧美双高拳击麻花辫', img: 'boxer braids, tight twin dutch braids' },
-    { name: '拉美瀑布大羊毛卷', img: 'voluminous curly hair, thick long curls' },
-    { name: '法式鸡毛慵懒高盘发', img: 'french twist updo, messy chic high bun, claw clip' },
-    { name: '北欧长鱼骨侧编发', img: 'thick side fishtail braid, long over-shoulder braid' },
-    { name: '高颅顶甩尾高马尾', img: 'sleek high ponytail, tight pulled-back hair' },
-    { name: '层次长狼尾大卷发', img: 'long wolf cut, shaggy layered wavy hair' },
-    { name: '贵族螺旋双钻头卷', img: 'twin drill hair, ringlets' }
+    { name: '姬发式', img: 'hime cut, blunt bangs, long straight hair' },
+    { name: '高马尾', img: 'sleek high ponytail, tight pulled-back hair' },
+    { name: '侧马尾', img: 'side ponytail, asymmetric tied hair' },
+    { name: '双马尾', img: 'twintails, voluminous twin ponytails' },
+    { name: '钻头卷', img: 'twin drill hair, ringlets' },
+    { name: '波浪卷发', img: 'hollywood waves, side-swept long wavy hair, voluminous curls' },
+    { name: '齐脖短发', img: 'short bob hair, neck-length hair' },
+    { name: '高盘髻', img: 'french twist updo, messy chic high bun' },
+    { name: '单侧长辫', img: 'thick side braid, long over-shoulder braid' },
+    { name: '双长辫', img: 'twin long braids, dutch braids' }
   ],
   hairCol: ['玄墨黛', '暮云紫', '霜月银', '绯樱粉', '琥珀棕', '流霞金', '深海绀蓝', '翡翠碧绿'],
   hairCraft: ['纯色', '发尾渐变染', '耳后隐藏挂耳染', '内层双色挑染', '细碎高光挑染丝'],
@@ -157,11 +190,11 @@ const FALLBACK_POOLS = {
   pupilType: ['常规清透高光瞳', '瞳缘鎏金环瞳', '竖裂猫眼瞳', '隐约心形高光瞳'],
   skinCol: ['冷雪白', '冷粉白', '象牙白', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色'],
   skinQ: ['水光肌', '凝脂肌', '丝绒肌', '蜜糖肌', '冰雪肌'],
-  base: ['里番极品母猪本能', '完美主义控制欲', '重度精液依赖发软', '巨根崇拜一见失智', '衣冠整齐背德快感', '豪放肉欲享乐至上', '极度雌竞争头号猪', '伪S内核极致抖M'],
-  tone: ['里番直球发情母猪', '禁欲高冷冰山', '端庄假面下流贵妇', '豪放肉食欧美辣妹', '傲慢大洋马易崩坏', '学术术语包装发骚', '温柔贤妻耐操痴女', '甜妹皮囊满口荤话'],
-  dot: ['扯发抓辫即翻白眼', '边挨操边强装汇报', '听见水声羞耻喷水', '撕破丝袜过电痉挛', '被夸紧致疯狂倒贴', '边缘逗弄急着自塞', '被拍肥臀撅得更高', '破防蹦出外语求饶'],
+  base: ['里番极品母猪本能', '完美主义控制欲', '隐性渴精痴女魂', '极度性压抑母猪', '伪S真极品抖M', '洁癖反差求肮脏', '压抑受孕下崽癖'],
+  tone: ['傲娇毒舌大小姐', '冰山禁欲伪圣女', '高岭之花贵千金', '贤淑隐忍大和妻', '笑面藏刀狐狸精', '辣妹骚装纯情心', '端肃守礼大家长', '温柔知心大姐姐'],
+  dot: ['破防瞬间阿嘿颜', '受辱越高潮越猛', '被骂脏话即潮吹', '越端着越想失禁', '破防沦为抖M猪', '闻到精味就发软', '一被夸乖就流水'],
   kink: ['真空口交响亮水声', '极品母猪口交颜艺', '飞扑八爪鱼锁腰干', '隔极薄丝袜磨阴蒂', '浓精涂抹锁骨镜片', '骚水淌地脚趾乱蹭', '骑乘自主打桩不停', '母语破防喘息求饶'],
-  top: ['白衬衫修身包臀套装', '半透真丝OL衬衫与开叉一步裙', '深V针织毛衣配高腰铅笔裙', '黑金修身旗袍', '缎面晚礼服'],
+  top: ['白衬衫包臀套装', '黑衬衫开衩套装', '半透高领毛衣裙', '露肩针织短裙装', '挂脖露背针织包臀', '真空风衣包臀装', '新派改良露肩振袖短裙'],
   silk: ['过膝丝袜', '超薄油亮连裤袜', 'T档无痕透肉连裤袜', '绑带吊带长筒袜', '提花蕾丝连裤袜'],
   den: ['极薄透肉蝉翼丝', '高光油亮水光丝', '半透雾面天鹅绒'],
   col: ['纯黑', '珍珠白', '深炭灰', '靛蓝', '酒红', '肉色油亮'],
@@ -169,7 +202,7 @@ const FALLBACK_POOLS = {
   sho: ['尖头细高跟', '漆皮红底细高跟', '绑带凉鞋高跟', '及踝细跟短靴'],
   hei: ['8cm', '10cm', '12cm'],
   bra: ['半透蕾丝情趣内衣', '黑金刺绣法式薄杯', '无痕缎面托高内衣'],
-  mqi: ['刮磨类·梯田型', '宫口深腔类·鲤鱼嘴型', '旋涡律动类·响尾蛇型', '吸吮包裹类·八爪吸附型', '层叠夹紧类·千层饼型'],
+  mqi: ['粒砂型', '梯田型', '章鱼型', '海葵型', '绵褶型', '紧咬型', '吸盘型', '前垂型', '闭蚌型'],
   mqiOral: ['深喉吞锁类·吞天型', '软舌缠绕类·灵蛇型', '温热吸啜类·蜜罐型'],
   mqiAnal: ['紧锁环箍类·金钱眼型', '双环绞榨类·玉环型'],
   mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型']
@@ -179,34 +212,60 @@ function parseSecLines(txt, heading) {
   if (!txt) return [];
   const idx = txt.indexOf(heading);
   if (idx < 0) return [];
-  const slice = txt.slice(idx, idx + 3200).split('\n').slice(1);
+  const slice = txt.slice(idx, idx + 3600).split('\n').slice(1);
   const out = [];
   for (const line of slice) {
     if (/^\s{0,2}\S+[:：]\s*$/.test(line) && out.length > 0) break;
     if (/^#{1,4}\s/.test(line) && out.length > 0) break;
     const cleaned = line.replace(/^[\s\-*·\d.]+/, '').trim();
-    if (!cleaned || cleaned.length > 120) continue;
-    for (const part of cleaned.split(/[、，,\/｜|]+/)) {
-      const p = part.replace(/（[^）]*）|\([^)]*\)/g, '').trim();
-      if (p && p.length >= 2 && p.length <= 22 && !/抽\d|说明|规则|示例|用途/.test(p)) out.push(p);
+    if (!cleaned || cleaned.length > 140) continue;
+    if (/^(说明|铁律|注|用途|设计|层级|区分|已废除)/.test(cleaned)) continue;
+    for (const part of cleaned.split(/[、，,\/｜|\s]+/)) {
+      const p = part.replace(/（[^）]*）|\([^)]*\)|\[[^\]]*\]/g, '').trim();
+      if (p && p.length >= 1 && p.length <= 24 && !/抽\d|说明|规则|示例|用途|双字常见|单项|常见姓/.test(p)) out.push(p);
     }
   }
   return [...new Set(out)];
 }
 
-function parseHair52(txt) {
+function parseBlockItems(txt, marker) {
+  if (!txt) return [];
+  const idx = txt.indexOf(marker);
+  if (idx < 0) return [];
+  const lines = txt.slice(idx).split('\n').slice(1);
+  const out = [];
+  for (const line of lines) {
+    if (/^\s{0,4}[^\s]+[:：]\s*$/.test(line) && out.length > 0) break;
+    if (/^\s{0,2}[一二三四五六七八九十]+[、.]/.test(line) && out.length > 0) break;
+    const m = line.match(/^\s*([^\s—\[\(]+)\s*(?:\[|—|-)/);
+    if (m && m[1].length >= 2 && m[1].length <= 14) {
+      out.push(m[1].trim());
+      continue;
+    }
+    const clean = line.replace(/\[[^\]]*\]/g, '').trim();
+    if (clean && !/[:：]|说明|铁律|全池/.test(clean)) {
+      for (const w of clean.split(/\s+/)) {
+        if (w.length >= 1 && w.length <= 8) out.push(w);
+      }
+    }
+  }
+  return [...new Set(out)];
+}
+
+function parseHairEntries(txt) {
   if (!txt) return [];
   const out = [];
   for (const line of txt.split('\n')) {
-    const m = line.match(/^\s*\d+\.\s*([^\s\[]+).*?\|\s*img:\s*(.+)$/i);
-    if (m) out.push({ name: m[1].trim(), img: m[2].trim() });
+    const m1 = line.match(/^\s*\d+\.\s*([^\s\[]+).*?\|\s*img:\s*(.+)$/i);
+    if (m1) { out.push({ name: m1[1].trim(), img: m1[2].trim() }); continue; }
+    const m2 = line.match(/^\s{2,6}([^\s\[\]:：]{2,8})\s+\[.*?\]\s+主饰[:：](.+)$/);
+    if (m2) out.push({ name: `${m2[1].trim()}(${m2[2].trim()})`, img: 'detailed anime hairstyle, hair ornament' });
   }
   return out;
 }
 
 export async function refreshParsedWorldbook(force = false) {
-  const cfg = loadConfig();
-  const books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
+  const books = await resolveActiveBookNames();
   const bookKey = books.join('|');
   if (!force && _cachedParsed.book === bookKey && _cachedParsed.pools) return _cachedParsed;
 
@@ -256,19 +315,41 @@ export async function refreshParsedWorldbook(force = false) {
     }
   }
 
+  let parsedEntriesCount = 0;
   if (Object.keys(byName).length) {
-
+    const wiName = byName['世界观/抽签库_姓名'] || '';
     const wiChar = byName['世界观/抽签库_性格'] || '';
     const wiFace = byName['世界观/抽签库_外貌'] || '';
     const wiHair = byName['世界观/抽签库_发妆与首饰'] || '';
     const wiBody = byName['世界观/抽签库_体型'] || '';
     const wiMqi = byName['世界观/抽签库_名器'] || '';
-    const trySet = (key, arr) => { if (arr && arr.length >= 3) pools[key] = arr; };
+    const wiWear = byName['世界观/抽签库_着装'] || '';
+    const trySet = (key, arr) => { if (arr && arr.length >= 3) { pools[key] = arr; parsedEntriesCount++; } };
+
+    // 1. 姓名池 (世界观/抽签库_姓名)
+    if (wiName) {
+      trySet('surF', parseBlockItems(wiName, '庶民常见姓'));
+      trySet('surY', parseBlockItems(wiName, '财阀与雅姓'));
+      trySet('surC', parseBlockItems(wiName, '华族与古姓'));
+      const g1 = parseBlockItems(wiName, '可爱日常名');
+      const g2 = parseBlockItems(wiName, '优雅大小姐名');
+      const g3 = parseBlockItems(wiName, '清冷高贵名');
+      const g4 = parseBlockItems(wiName, '妖艳魅惑名');
+      const mergedGiven = [...new Set([...g1, ...g2, ...g3, ...g4].filter(x => x.length >= 2))];
+      trySet('given', mergedGiven);
+    }
+
+    // 2. 性格池
     trySet('base', parseSecLines(wiChar, '底色'));
     trySet('tone', parseSecLines(wiChar, '主色调'));
     trySet('dot', parseSecLines(wiChar, '点缀'));
     trySet('kink', parseSecLines(wiChar, '色气点'));
+
+    // 3. 外貌池
     trySet('temper', parseSecLines(wiFace, '面部气质'));
+    const memLip = parseSecLines(wiFace, '唇齿类');
+    const memEye = parseSecLines(wiFace, '眼部类');
+    if (memLip.length || memEye.length) trySet('memo', [...memLip, ...memEye]);
     trySet('faceShape', parseSecLines(wiFace, '脸型'));
     trySet('hairCol', parseSecLines(wiFace, '发色'));
     trySet('eyeShape', parseSecLines(wiFace, '日系眼型'));
@@ -276,35 +357,147 @@ export async function refreshParsedWorldbook(force = false) {
     trySet('pupilType', parseSecLines(wiFace, '异型瞳孔'));
     trySet('skinCol', parseSecLines(wiFace, '肤色'));
     trySet('skinQ', parseSecLines(wiFace, '肌肤质感'));
-    trySet('mqi', parseSecLines(wiMqi, '七大屄部名器类与型'));
-    trySet('mqiOral', parseSecLines(wiMqi, '口腔名器类与型'));
-    trySet('mqiAnal', parseSecLines(wiMqi, '后庭名器类与型'));
-    trySet('mqiHip', parseSecLines(wiMqi, '臀部名器类与型'));
-    const h52 = parseHair52(wiHair);
-    if (h52.length >= 10) pools.hairList = h52;
+
+    // 4. 名器池 (支持 现代魔导学院 v3.0 九种类型 & 传统七大类)
+    const mqi9 = parseBlockItems(wiMqi, '九种类型');
+    if (mqi9.length >= 5) trySet('mqi', mqi9);
+    else trySet('mqi', parseSecLines(wiMqi, '七大屄部名器类与型'));
+    trySet('mqiOral', parseSecLines(wiMqi, '口腔名器'));
+    trySet('mqiAnal', parseSecLines(wiMqi, '后庭名器'));
+    trySet('mqiHip', parseSecLines(wiMqi, '臀部名器'));
+
+    // 5. 发妆 & 着装 & 体型
+    const hList = parseHairEntries(wiHair);
+    if (hList.length >= 6) { pools.hairList = hList; parsedEntriesCount++; }
+    if (wiWear) {
+      const tops = [...wiWear.matchAll(/^\s{2,6}([^\s\[\]:：]{4,18})\s+\[(?:全境界|一阶|二阶|三阶)/gm)].map(m => m[1].trim());
+      if (tops.length >= 6) { pools.top = [...new Set(tops)]; parsedEntriesCount++; }
+    }
     if (wiBody) {
-      const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+[E-L]\s*\/\s*\d/gm)].map(m => m[1].trim());
-      if (bMatches.length >= 6) pools.body = [...new Set(bMatches)];
+      const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+([E-L]\s*\/\s*\d[^\n]*)/gm)].map(m => `${m[1].trim()}(${m[2].replace(/\s+/g, '').split('/').slice(0, 2).join('/')})`);
+      if (bMatches.length >= 6) { pools.body = [...new Set(bMatches)]; parsedEntriesCount++; }
     }
   }
 
-  _cachedParsed = { book: bookKey, pools, builtin };
+  const meta = {
+    booksUsed: books,
+    fromWorldbook: parsedEntriesCount > 0,
+    parsedEntriesCount,
+    surnameCount: pools.surF.length + pools.surY.length + pools.surC.length,
+    givenCount: pools.given.length,
+    bodyCount: pools.body.length,
+    mqiCount: pools.mqi.length,
+    builtinCount: Object.values(builtin).reduce((a, b) => a + b.length, 0)
+  };
+  _cachedParsed = { book: bookKey, pools, builtin, meta };
   return _cachedParsed;
+}
+
+/* --- Worldbook Character Scanner (for 人物档案库) --- */
+export async function scanWorldbookCharacters(force = false) {
+  const books = await resolveActiveBookNames();
+  const key = books.join('|');
+  if (!force && _cachedWbChars.key === key && _cachedWbChars.list.length) return _cachedWbChars.list;
+
+  const out = new Map();
+  const upsert = (name, patch) => {
+    const n = String(name || '').trim();
+    if (!n) return;
+    const prev = out.get(n) || { name: n };
+    out.set(n, { ...prev, ...patch, name: n });
+  };
+
+  for (const bookName of books) {
+    const data = await loadBookData(bookName);
+    if (!data || !data.entries) continue;
+    for (const e of Object.values(data.entries)) {
+      if (!e) continue;
+      const cm = String(e.comment || '').split('\n')[0].trim();
+      const ct = String(e.content || '');
+
+      // Pattern A: 角色/<Name>/基础信息 OR YAML Basic_Info:
+      if ((cm.startsWith('角色/') && !cm.includes('关系')) || (/Basic_Info:/i.test(ct) && /Name:/i.test(ct))) {
+        if (/Gender:\s*"?男/.test(ct.slice(0, 600)) && !ct.slice(0, 600).includes('伪娘')) continue;
+        const nm = (ct.match(/Name:\s*"([^"]+)"/) || [])[1] || (cm.startsWith('角色/') ? cm.split('/')[1] : '');
+        if (!nm || nm.length > 24) continue;
+        const age = (ct.match(/Age:\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const ident = (ct.match(/Identity:\s*"([^"]+)"/) || [])[1] || '';
+        const arch = (ct.match(/Archetype:\s*"([^"]+)"/) || [])[1] || '';
+        const race = (ct.match(/Race:\s*"([^"]+)"/) || [])[1] || '';
+        const faceHair = (ct.match(/Face_Hair:\s*"([^"]+)"/) || [])[1] || '';
+        const figM = ct.match(/Figure:\s*\|\s*\n([\s\S]{10,500}?)(?=\n\s*(?:Genitals|Personality_Traits):)/);
+        const figure = figM ? figM[1].replace(/\n\s+/g, ' ').trim() : '';
+        const style1 = (ct.match(/Style_1:\s*"([^"]+)"/) || [])[1] || '';
+        const rkM = (ident + ' ' + ct.slice(0, 800)).match(/((?:未入阶|无等级\(F级\)|一阶|二阶|三阶|四阶|五阶)[^\s\/|]*)/);
+        upsert(nm, {
+          source: `世界书条目(${bookName})`,
+          bookName,
+          uid: e.uid,
+          age: age ? (/\d$/.test(age) ? age + '岁' : age) : '',
+          role: ident,
+          rank: rkM ? rkM[1] : '',
+          raceLabel: race,
+          body: figure,
+          personality: arch,
+          faceHair,
+          outfit: style1,
+          rawYaml: ct
+        });
+      }
+
+      // Pattern B: 在籍预设角色名录 (- 姓名: 描述)
+      if (/在籍.*角色名录/.test(cm) || /在籍预设角色名录/.test(ct)) {
+        for (const line of ct.split('\n')) {
+          const m = line.match(/^\s*-\s*([^\s:：]{2,14})[:：]\s*(.+)$/);
+          if (!m) continue;
+          const nm = m[1].trim();
+          const desc = m[2].trim();
+          if (/^(说明|铁律|备注)/.test(nm)) continue;
+          const rkM = desc.match(/((?:无等级\(F级\)|[一二三四五]阶)[^/\n]*)/);
+          const bodyM = desc.match(/([E-L]杯[^/\n]*型)/);
+          if (!out.has(nm)) {
+            upsert(nm, {
+              source: `世界书名录(${bookName})`,
+              bookName,
+              role: desc,
+              rank: rkM ? rkM[1].trim() : '',
+              body: bodyM ? bodyM[1].trim() : ''
+            });
+          }
+        }
+      }
+    }
+  }
+
+  const list = [...out.values()];
+  _cachedWbChars = { key, list };
+  return list;
+}
+
+export function cryptoRandomFloat() {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] / 4294967296;
+    }
+  } catch {}
+  return Math.random();
 }
 
 export function pick(arr) {
   if (!arr || !arr.length) return '';
-  return arr[Math.floor(Math.random() * arr.length)];
+  return arr[Math.floor(cryptoRandomFloat() * arr.length)];
 }
 
 const HAIR_COLOR_EN = {
   '玄墨黛': 'black hair', '暮云紫': 'purple hair', '霜月银': 'silver hair', '绯樱粉': 'pink hair',
-  '琥珀棕': 'brown hair', '流霞金': 'blonde hair', '深海绀蓝': 'dark blue hair', '翡翠碧绿': 'green hair',
-  '酒红': 'wine red hair', '烈焰红': 'red hair', '铂金': 'platinum blonde hair', '栗棕': 'chestnut hair'
+  '琥珀棕': 'brown hair', '秋栗暖棕': 'chestnut brown hair', '流霞金': 'blonde hair', '深海绀蓝': 'dark blue hair',
+  '翡翠碧绿': 'green hair', '酒红': 'wine red hair', '烈焰红': 'red hair', '铂金': 'platinum blonde hair'
 };
 const EYE_COLOR_EN = {
   '鎏金瞳': 'golden eyes', '翡翠绿瞳': 'emerald green eyes', '绯红瞳': 'crimson eyes', '暮紫瞳': 'violet eyes',
-  '深海蓝瞳': 'deep blue eyes', '琥珀橙瞳': 'amber eyes', '左右完全异色瞳': 'heterochromia eyes'
+  '深海蓝瞳': 'deep blue eyes', '琥珀橙瞳': 'amber eyes', '暖栗瞳': 'warm brown eyes', '左右完全异色瞳': 'heterochromia eyes'
 };
 const SKIN_EN = {
   '冷雪白': 'pale porcelain skin', '冷粉白': 'fair rosy skin', '陶瓷冷白': 'pale skin', '象牙白': 'ivory fair skin',
@@ -333,7 +526,7 @@ export function buildNai45Prompt(sk, extraScene = '') {
   const ec = Object.entries(EYE_COLOR_EN).find(([k]) => (sk.eyeColor || sk.faceHair || '').includes(k))?.[1] || 'detailed eyes';
   const sc = Object.entries(SKIN_EN).find(([k]) => (sk.skin || sk.faceHair || '').includes(k))?.[1] || 'fair glossy skin';
   const stc = Object.entries(STOCKING_COL_EN).find(([k]) => (sk.stockingColor || sk.outfit || '').includes(k))?.[1] || 'black';
-  const bodyTag = /泰坦|巨人|极臀|压迫/.test(sk.body || '')
+  const bodyTag = /泰坦|巨人|极臀|压迫|K|L|J/.test(sk.body || '')
     ? 'gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure'
     : 'huge breasts, curvy body, wide hips, narrow waist, thick thighs';
   const parts = [
@@ -349,7 +542,7 @@ export function buildNai45Prompt(sk, extraScene = '') {
 }
 
 export function rollFullSkeleton(pools, opts = {}) {
-  const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (Math.random() < 0.25));
+  const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (cryptoRandomFloat() < 0.25));
   let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = 'japanese anime woman, voluptuous body';
 
   if (isForeign) {
@@ -358,7 +551,7 @@ export function rollFullSkeleton(pools, opts = {}) {
     lang = r.lang;
     residency = pick(FOREIGN_RESIDENCIES);
     skin = pick(r.skins);
-    body = pick(r.bodies); // Strictly H/3 (丰艳型) ~ L/7 (泰坦型)!
+    body = pick(r.bodies);
     raceImg = r.img;
     nm = r.id === 'hafu' ? `${pick(r.ln)}·${pick(r.fn)}` : `${pick(r.fn)}·${pick(r.ln)}`;
   } else {
@@ -370,16 +563,15 @@ export function rollFullSkeleton(pools, opts = {}) {
     skin = pick(['冷雪白', '冷粉白', '象牙白', '自然嫩黄皮', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色']);
   }
 
-  // Hair, hairCol, eye, temper, personality, meiki are 100% UNBOUND from race!
-  const hairObj = pick(pools.hairList) || { name: '好莱坞侧分大波浪', img: 'long wavy hair' };
-  const rWill = Math.random() * 100;
+  const hairObj = pick(pools.hairList) || { name: '波浪卷发', img: 'long wavy hair' };
+  const rWill = cryptoRandomFloat() * 100;
   const will = rWill < 25 ? '脆弱' : (rWill < 80 ? '普通' : '坚固');
   const tone1 = pick(pools.tone);
   const tone2 = pick(pools.tone.filter(x => x !== tone1)) || tone1;
   const kink1 = pick(pools.kink);
   const kink2 = pick(pools.kink.filter(x => x !== kink1)) || kink1;
   const darkSkin = /焦糖|古铜|琥珀|可可|巧克力|黑曜/.test(skin);
-  const skCol = darkSkin && Math.random() < 0.55 ? pick(['珍珠白', '油亮纯白', '肉色油亮']) : pick(pools.col);
+  const skCol = darkSkin && cryptoRandomFloat() < 0.55 ? pick(['珍珠白', '油亮纯白', '肉色油亮']) : pick(pools.col);
   const faceShape = pick(pools.faceShape || ['鹅蛋百搭脸']);
   const hCol = pick(pools.hairCol);
   const eCol = pick(pools.eyeCol);
@@ -409,7 +601,7 @@ export function rollFullSkeleton(pools, opts = {}) {
   return sk;
 }
 
-/* --- Native Worldbook Write Ops with Full Snapshot Undo (inspired by story-oracle) --- */
+/* --- Native Worldbook Write Ops with Full Snapshot Undo --- */
 export async function applyWorldbookOps(bookName, ops) {
   const mod = await getWorldInfoApi();
   if (!mod || typeof mod.saveWorldInfo !== 'function') throw new Error('当前环境无法调用 SillyTavern 世界书保存接口');
@@ -469,6 +661,7 @@ export async function applyWorldbookOps(bookName, ops) {
   await mod.saveWorldInfo(bookName, data, true);
   try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(bookName); } catch {}
   _cachedParsed.book = '';
+  _cachedWbChars.key = '';
 
   const st = loadPhoneState();
   st.loreUndoStack.push({ ts: Date.now(), bookName, summary: logs.join('；'), snapshot });
@@ -486,6 +679,7 @@ export async function undoLastWorldbookOp() {
   try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(last.bookName); } catch {}
   savePhoneState(st);
   _cachedParsed.book = '';
+  _cachedWbChars.key = '';
   return last;
 }
 
@@ -516,6 +710,7 @@ export async function importJsonIntoBook(bookName, jsonObj) {
   await mod.saveWorldInfo(bookName, jsonObj, true);
   try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(bookName); } catch {}
   _cachedParsed.book = '';
+  _cachedWbChars.key = '';
   const cfg = loadConfig();
   cfg.selectedBook = bookName;
   saveConfig(cfg);

@@ -1,9 +1,22 @@
-// Unified Character Archive App — aggregates ALL character dossiers across MVU StatusBar, Bounties (+ related people), Intel, 6-Streamer Live Hall, and LittleWhiteBox, with Avatar/Photo Import & NAI v4.5 Prompt/Image generation
+// Unified Character Archive App — MVU StatusBar Priority #1 + Worldbook Character Entry Extraction + Bounties/Intel/Live/LWB, Avatar/Photo Import & One-Click YAML Mother-Sow Rewrite
 
 import { ico, esc } from './icons.js';
-import { loadPhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
+import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
 import { readMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
+import { scanWorldbookCharacters, applyWorldbookOps } from './worldbook.js';
+import { callDarknetLLM } from './llm.js';
+
+let _wbCharListCache = [];
+
+export async function preloadWorldbookCharacters(force = false) {
+  try {
+    _wbCharListCache = await scanWorldbookCharacters(force);
+  } catch (e) {
+    console.warn('[DarkPhone] scanWorldbookCharacters failed:', e);
+  }
+  return _wbCharListCache;
+}
 
 export function avatarHtml(name, avatarId, sizeCls = '') {
   const url = getCachedImageUrl(avatarId);
@@ -12,42 +25,62 @@ export function avatarHtml(name, avatarId, sizeCls = '') {
   return `<div class="dp-av ${sizeCls}">${esc(ch)}</div>`;
 }
 
+function summarizeMvuRecord(m) {
+  if (!m || typeof m !== 'object') return '';
+  const skip = new Set(['魔导阶级', '阶级', '身份', '职业', '身材', '意志等级', '好感度', '堕落度']);
+  const pairs = [];
+  for (const [k, v] of Object.entries(m)) {
+    if (skip.has(k) || v == null || v === '') continue;
+    const val = typeof v === 'object' ? JSON.stringify(v).slice(0, 60) : String(v);
+    pairs.push(`${k}:${val}`);
+    if (pairs.length >= 6) break;
+  }
+  return pairs.join(' ｜ ');
+}
+
 export function collectUnifiedCharacters() {
   const st = loadPhoneState();
   const sd = readMvuVars().stat_data;
   const lwb = readLittleWhiteBoxMemory();
   const map = new Map();
 
-  const merge = (name, patch) => {
+  const merge = (name, patch, priority = 3) => {
     const n = String(name || '').trim();
     if (!n) return;
-    const prev = map.get(n) || { name: n, sources: [], photoIds: [] };
+    const prev = map.get(n) || { name: n, sources: [], photoIds: [], priority: 99 };
     const sources = new Set([...prev.sources, ...(patch.source ? [patch.source] : [])]);
     const photoIds = [...new Set([...(prev.photoIds || []), ...(patch.photoIds || [])])];
-    map.set(n, { ...prev, ...patch, name: n, sources: [...sources], photoIds });
+    const next = { ...prev };
+    // Lower priority number = higher precedence (1 = MVU StatusBar, 2 = Worldbook, 3 = Local/LWB)
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined || v === null || v === '' || k === 'source' || k === 'photoIds') continue;
+      if (!prev[k] || priority <= prev.priority) next[k] = v;
+    }
+    next.name = n;
+    next.sources = [...sources];
+    next.photoIds = photoIds;
+    next.priority = Math.min(prev.priority, priority);
+    map.set(n, next);
   };
 
-  // 1. Saved characterArchive (bounty targets, related people, intel, live streamers)
-  for (const [nm, rec] of Object.entries(st.characterArchive || {})) {
-    if (!rec) continue;
-    merge(nm, rec);
-  }
-
-  // 2. MVU 魔导士 (already met in story)
+  // Priority 1: MVU 魔导士 (live StatusBar characters — ALWAYS top priority!)
   for (const [nm, m] of Object.entries(sd.魔导士 || {})) {
     if (!m || typeof m !== 'object') continue;
     merge(nm, {
-      source: 'MVU目标档案',
+      source: 'MVU状态栏',
       rank: m.魔导阶级 || m.阶级 || '',
       role: m.身份 || m.职业 || '',
       body: m.身材 || (m.外观 && m.外观.身材) || '',
       will: m.意志等级 || '',
       personality: typeof m.性格 === 'string' ? m.性格 : '',
+      faceHair: m.外貌 || (m.外观 && typeof m.外观 === 'string' ? m.外观 : '') || '',
+      outfit: m.衣着 || m.着装 || '',
+      mvuExtra: summarizeMvuRecord(m),
       favor: m.好感度 != null ? `好感 ${m.好感度} · 堕落 ${m.堕落度 || 0}` : ''
-    });
+    }, 1);
   }
 
-  // 3. MVU 暗网情报库
+  // Priority 1.5: MVU 暗网情报库
   for (const [nm, d] of Object.entries(sd.暗网情报库 || {})) {
     if (!d || typeof d !== 'object') continue;
     merge(nm, {
@@ -64,11 +97,23 @@ export function collectUnifiedCharacters() {
       meiki5d: d.五维预备名器 || '',
       routine: `${d.偶遇地点 || ''}${d.常去原因 ? '｜' + d.常去原因 : ''}`,
       weakness: d.隐秘弱点与背景 || '',
+      rawYaml: d.YAML设定 || '',
       naiPrompt: d.生图英文提示词 || ''
-    });
+    }, 1);
   }
 
-  // 4. MVU 暗网委托 targets & related people
+  // Priority 2: Worldbook Character Entries (角色/<Name>/基础信息 + 在籍名录)
+  for (const wc of _wbCharListCache) {
+    merge(wc.name, wc, 2);
+  }
+
+  // Priority 2.5: Saved local characterArchive (avatars, photos, YAML rewrites, EJS rolls)
+  for (const [nm, rec] of Object.entries(st.characterArchive || {})) {
+    if (!rec) continue;
+    merge(nm, rec, 2);
+  }
+
+  // Priority 3: MVU 暗网委托 targets & related people
   for (const [, t] of Object.entries(sd.暗网委托 || {})) {
     if (!t || !t.目标) continue;
     const p = t.目标档案 || {};
@@ -83,7 +128,7 @@ export function collectUnifiedCharacters() {
       meiki5d: p.五维预备名器 || '',
       weakness: p.隐秘弱点与背景 || '',
       naiPrompt: p.生图英文提示词 || ''
-    });
+    }, 3);
     if (Array.isArray(t.相关人员档案)) {
       for (const rp of t.相关人员档案) {
         if (!rp || !rp.姓名) continue;
@@ -97,102 +142,123 @@ export function collectUnifiedCharacters() {
           personality: rp.性格特点 || '',
           weakness: rp.隐秘弱点 || '',
           naiPrompt: rp.生图提示词 || ''
-        });
+        }, 3);
       }
     }
   }
 
-  // 5. LittleWhiteBox (小白X) read-only characters
-  if (lwb && lwb.available && Array.isArray(lwb.characters)) {
-    for (const c of lwb.characters) {
-      if (!c || !c.name) continue;
-      merge(c.name, {
-        source: '小白X记忆',
-        lwbNote: c.summary || c.relation || ''
-      });
-    }
+  // Priority 4: 6-Streamer Live Hall
+  for (const r of st.liveRooms || []) {
+    if (!r || !r.streamer) continue;
+    merge(r.streamer, {
+      source: '夜场直播主播',
+      rank: r.rank || '',
+      age: r.age || '',
+      raceLabel: r.raceLabel || '',
+      body: r.body || '',
+      will: r.will || '',
+      personality: r.personality || '',
+      faceHair: r.faceHair || '',
+      outfit: r.outfit || '',
+      meiki5d: r.meiki5d || '',
+      naiPrompt: r.naiPrompt || '',
+      avatarId: r.coverImgId || r.lastImgId || ''
+    }, 4);
   }
 
-  return [...map.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  // Priority 5: LittleWhiteBox (小白X) characters
+  for (const c of lwb.characters || []) {
+    if (!c || !c.name) continue;
+    merge(c.name, { source: '小白X记忆', role: c.summary || '' }, 5);
+  }
+
+  return [...map.values()].sort((a, b) => {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
 }
 
 export function renderArchiveApp(ui) {
-  const st = loadPhoneState();
   const list = collectUnifiedCharacters();
-  const friendSet = new Set((st.friends || []).map(f => f.name));
+  const st = loadPhoneState();
   const selectedName = ui.archiveChar || '';
 
   if (selectedName) {
     const ch = list.find(x => x.name === selectedName) || { name: selectedName, sources: [], photoIds: [] };
-    const isFriend = friendSet.has(ch.name);
-    const photos = (ch.photoIds || []).map(id => ({ id, url: getCachedImageUrl(id) })).filter(x => x.url);
+    const isFriend = (st.friends || []).some(f => f.name === ch.name);
+    const photos = (ch.photoIds || []).map(id => ({ id, url: getCachedImageUrl(id) })).filter(p => p.url);
+
     return `
       <div class="dp-card accent">
-        <div class="dp-row" style="align-items:flex-start;gap:12px">
-          ${avatarHtml(ch.name, ch.avatarId, 'lg')}
-          <div style="flex:1;min-width:0">
-            <div class="dp-card-title" style="font-size:16px">${esc(ch.name)}</div>
-            <div class="dp-row" style="gap:4px;margin-top:4px">
-              ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
-              ${ch.body ? `<span class="dp-badge gold">${esc(ch.body)}</span>` : ''}
-              ${ch.will ? `<span class="dp-badge violet">意志:${esc(ch.will)}</span>` : ''}
-              ${(ch.sources || []).map(s => `<span class="dp-badge">${esc(s)}</span>`).join('')}
+        <div class="dp-card-head">
+          <div class="dp-row" style="gap:10px;min-width:0;flex:1">
+            ${avatarHtml(ch.name, ch.avatarId, 'lg')}
+            <div style="min-width:0;flex:1">
+              <div class="dp-card-title">${esc(ch.name)} ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}</div>
+              <div class="dp-sub">${esc(ch.sources.join(' · ') || '档案记录')} ${ch.favor ? `· <b style="color:#f9a8d4">${esc(ch.favor)}</b>` : ''}</div>
             </div>
-            ${ch.favor ? `<div class="dp-sub" style="margin-top:4px;color:#fbcfe8">${esc(ch.favor)}</div>` : ''}
           </div>
+          <button class="dp-btn sm" data-act="archive-back">${ico('back')}返回</button>
         </div>
 
-        <div class="dp-row" style="margin-top:11px">
-          <button class="dp-btn sm" data-act="archive-back">${ico('back')}返回列表</button>
-          <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}导入头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
-          <label class="dp-btn sm" style="cursor:pointer">${ico('image')}导入照片<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
-          <button class="dp-btn ${isFriend ? 'emerald' : 'primary'} sm" data-act="${isFriend ? 'chat-open-dm' : 'chat-quick-add'}" data-name="${esc(ch.name)}">
-            ${isFriend ? `${ico('chat')}去微信私聊` : `${ico('userPlus')}加为微信好友`}
-          </button>
-          <button class="dp-btn gold sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI v4.5 生图</button>
-        </div>
-      </div>
-
-      <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">完整人物设定档案</div>
         <div class="dp-kv">
           ${ch.age ? `<div><b>年龄：</b>${esc(ch.age)}</div>` : ''}
+          ${ch.relation ? `<div><b>关联关系：</b>${esc(ch.relation)}</div>` : ''}
           ${ch.role ? `<div><b>身份/职业：</b>${esc(ch.role)}</div>` : ''}
-          ${ch.relation ? `<div><b>人物关系：</b>${esc(ch.relation)}</div>` : ''}
-          ${ch.raceLabel ? `<div><b>人种血统：</b>${esc(ch.raceLabel)}</div>` : ''}
-          ${ch.personality ? `<div><b>性格四维：</b>${esc(ch.personality)}</div>` : ''}
+          ${ch.raceLabel ? `<div><b>血统人种：</b>${esc(ch.raceLabel)}</div>` : ''}
+          ${ch.body ? `<div><b>身材体型：</b>${esc(ch.body)}</div>` : ''}
+          ${ch.will ? `<div><b>意志等级：</b>${esc(ch.will)}</div>` : ''}
+          ${ch.personality ? `<div><b>性格/四维：</b>${esc(ch.personality)}</div>` : ''}
           ${ch.faceHair ? `<div><b>五官肌发：</b>${esc(ch.faceHair)}</div>` : ''}
-          ${ch.outfit ? `<div><b>日常穿搭：</b>${esc(ch.outfit)}</div>` : ''}
+          ${ch.outfit ? `<div><b>穿搭着装：</b>${esc(ch.outfit)}</div>` : ''}
           ${ch.meiki5d ? `<div><b>五维名器：</b>${esc(ch.meiki5d)}</div>` : ''}
-          ${ch.routine ? `<div><b>出没与作息：</b>${esc(ch.routine)}</div>` : ''}
+          ${ch.routine ? `<div><b>偶遇/作息：</b>${esc(ch.routine)}</div>` : ''}
           ${ch.weakness ? `<div><b>隐秘弱点：</b>${esc(ch.weakness)}</div>` : ''}
-          ${ch.lwbNote ? `<div><b>小白X记忆摘要：</b>${esc(ch.lwbNote)}</div>` : ''}
+          ${ch.mvuExtra ? `<div><b>MVU实时状态：</b>${esc(ch.mvuExtra)}</div>` : ''}
+        </div>
+
+        ${ch.rawYaml ? `
+          <div class="dp-kv" style="margin-top:8px;max-height:240px;overflow-y:auto;white-space:pre-wrap;font-family:monospace;font-size:10.5px;color:#e2e8f0">
+            <div style="font-family:sans-serif;color:#fde68a;font-weight:700;margin-bottom:4px">完整立体 YAML 设定</div>
+${esc(ch.rawYaml)}
+          </div>` : ''}
+
+        ${ch.naiPrompt ? `
+          <div class="dp-kv" style="margin-top:8px;font-family:monospace;font-size:10.5px;color:#bae6fd">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:sans-serif">
+              <b style="color:#fde68a">NovelAI V4.5 (N5) 生图词</b>
+              <button class="dp-btn sm" data-act="copy-text" data-text="${esc(ch.naiPrompt)}">复制词条</button>
+            </div>
+            ${esc(ch.naiPrompt)}
+          </div>` : ''}
+
+        <div class="dp-row" style="margin-top:10px">
+          <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}导入头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
+          <label class="dp-btn sm" style="cursor:pointer">${ico('image')}导入相册照<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
+          <button class="dp-btn primary sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI4.5 生图</button>
+          <button class="dp-btn gold sm" data-act="archive-rewrite-yaml" data-name="${esc(ch.name)}">${ico('spark')}母猪化YAML扩写写世界书</button>
+          ${isFriend
+            ? `<button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(ch.name)}">${ico('chat')}发微信</button>`
+            : `<button class="dp-btn emerald sm" data-act="chat-quick-add" data-name="${esc(ch.name)}">${ico('userPlus')}加微信好友</button>`}
         </div>
       </div>
 
-      <div class="dp-card">
-        <div class="dp-card-head">
-          <div class="dp-card-title">NovelAI Diffusion V4.5 (N5) 生图提示词</div>
-          <button class="dp-btn sm" data-act="copy-text" data-text="${esc(ch.naiPrompt || '')}">复制词条</button>
-        </div>
-        <div class="dp-kv" style="font-family:monospace;font-size:11px;color:#bae6fd">${esc(ch.naiPrompt || '（暂未生成 NAI v4.5 提示词，点击上方按钮或刷新抽取自动生成）')}</div>
-      </div>
-
-      <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:8px">人物专属相册（${photos.length} 张）</div>
-        ${photos.length === 0 ? `<div class="dp-sub">暂无照片，可点击上方「导入照片」从手机相册导入，或点「NAI v4.5 生图」</div>` : `
+      ${photos.length ? `
+        <div class="dp-card">
+          <div class="dp-card-title" style="margin-bottom:8px">专属私密照片集（${photos.length} 张）</div>
           <div class="dp-gallery-grid">
             ${photos.map(p => `<div class="dp-gallery-card"><img src="${p.url}" alt="${esc(ch.name)}"></div>`).join('')}
-          </div>`}
-      </div>
+          </div>
+        </div>` : ''}
     `;
   }
 
-  const filter = ui.archiveFilter || 'all';
   const q = String(ui.archiveSearch || '').trim().toLowerCase();
+  const filter = ui.archiveFilter || 'all';
   const filtered = list.filter(ch => {
-    if (q && !ch.name.toLowerCase().includes(q) && !String(ch.role || '').toLowerCase().includes(q) && !String(ch.sources.join(' ')).toLowerCase().includes(q)) return false;
+    if (q && !`${ch.name} ${ch.role || ''} ${ch.rank || ''} ${ch.raceLabel || ''} ${ch.sources.join(' ')}`.toLowerCase().includes(q)) return false;
     if (filter === 'mvu') return ch.sources.some(s => /MVU/.test(s));
+    if (filter === 'wb') return ch.sources.some(s => /世界书/.test(s));
     if (filter === 'bounty') return ch.sources.some(s => /悬赏/.test(s));
     if (filter === 'intel') return ch.sources.some(s => /情报/.test(s));
     if (filter === 'live') return ch.sources.some(s => /直播|主播/.test(s));
@@ -202,7 +268,8 @@ export function renderArchiveApp(ui) {
 
   const tabs = [
     ['all', `全部 (${list.length})`],
-    ['mvu', 'MVU'],
+    ['mvu', 'MVU优先'],
+    ['wb', '世界书角色'],
     ['bounty', '悬赏'],
     ['intel', '情报'],
     ['live', '主播'],
@@ -211,36 +278,71 @@ export function renderArchiveApp(ui) {
 
   return `
     <div class="dp-card accent">
-      <div class="dp-card-title">统一人物档案库（共 ${list.length} 人）</div>
-      <div class="dp-sub" style="margin:3px 0 9px">自动汇集悬赏目标、相关人员、机密情报、6位夜场主播、MVU状态栏与小白X全部人物设定；支持导入头像/照片与一键加微信好友</div>
-      <input class="dp-input" id="dp-archive-search" placeholder="搜索姓名、身份、血统或来源..." value="${esc(ui.archiveSearch || '')}">
+      <div class="dp-card-head">
+        <div>
+          <div class="dp-card-title">统一人物档案库（共 ${list.length} 人）</div>
+          <div class="dp-sub" style="margin-top:3px">优先读取 <b>MVU 状态栏</b> 实时角色，其次自动抓取 <b>世界书角色条目/名录</b>、悬赏全员、机密情报、夜场主播与小白X。</div>
+        </div>
+        <button class="dp-btn sm" data-act="archive-rescan-wb">${ico('refresh')}重扫世界书</button>
+      </div>
+      <input class="dp-input" id="dp-archive-search" placeholder="搜索姓名、身份、血统或来源..." value="${esc(ui.archiveSearch || '')}" style="margin-top:8px">
     </div>
 
     <div class="dp-tabs">
       ${tabs.map(([id, lb]) => `<button class="dp-tab ${filter === id ? 'active' : ''}" data-act="archive-filter" data-val="${id}">${lb}</button>`).join('')}
     </div>
 
-    ${filtered.length === 0 ? `<div class="dp-empty">暂无匹配人物档案<br>在悬赏板刷任务、定制情报或刷新 6 位夜场主播后会自动收录于此</div>` : filtered.map(ch => `
+    ${filtered.length === 0 ? `<div class="dp-empty">暂无匹配人物<br>点右上角「重扫世界书」或刷一次悬赏/情报/主播，档案自动入库</div>` : filtered.slice(0, 120).map(ch => `
       <div class="dp-card" style="cursor:pointer" data-act="archive-open-char" data-name="${esc(ch.name)}">
-        <div class="dp-row" style="gap:11px;align-items:center">
-          ${avatarHtml(ch.name, ch.avatarId)}
-          <div style="flex:1;min-width:0">
-            <div class="dp-row" style="justify-content:space-between;gap:6px">
-              <div class="dp-card-title">${esc(ch.name)}</div>
-              ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
-            </div>
-            <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.role || ch.relation || ch.body || ch.sources.join(' · '))}</div>
-            <div class="dp-row" style="gap:4px;margin-top:4px">
-              ${ch.sources.slice(0, 2).map(s => `<span class="dp-badge">${esc(s)}</span>`).join('')}
-              ${friendSet.has(ch.name) ? `<span class="dp-badge emerald">已加微信</span>` : ''}
+        <div class="dp-row" style="justify-content:space-between;gap:10px;flex-wrap:nowrap">
+          <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap">
+            ${avatarHtml(ch.name, ch.avatarId)}
+            <div style="min-width:0;flex:1">
+              <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                <span>${esc(ch.name)}</span>
+                ${ch.priority === 1 ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
+                ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
+              </div>
+              <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.role || ch.relation || ch.body || ch.sources.join(' · '))}</div>
+              <div class="dp-sub" style="font-size:10px;color:var(--dp-gold)">${esc(ch.sources.slice(0, 2).join(' · '))}${ch.favor ? ' · ' + esc(ch.favor) : ''}</div>
             </div>
           </div>
+          <span class="dp-badge">详情</span>
         </div>
       </div>`).join('')}
   `;
 }
 
-export function saveCharacterMedia(name, imgId, isAvatar = false) {
-  const patch = isAvatar ? { avatarId: imgId, photoIds: [imgId] } : { photoIds: [imgId] };
-  return upsertCharacterArchive({ name, ...patch });
+export async function rewriteCharacterYamlAndSave(name) {
+  const list = collectUnifiedCharacters();
+  const ch = list.find(x => x.name === name);
+  if (!ch) throw new Error('未找到该角色档案');
+  const cfg = loadConfig();
+  const raw = await callDarknetLLM(
+    cfg.prompts.loreWriteChar,
+    `请保留下列已知角色事实，将其彻底按色情化/母猪化/极度反差重构并写为完整 YAML 设定：\n${JSON.stringify(ch, null, 2)}`,
+    { jsonMode: false, maxTokens: 3600 }
+  );
+  const yaml = String(raw || '').trim();
+  upsertCharacterArchive({ name, rawYaml: yaml });
+
+  const book = cfg.editBook || cfg.selectedBook;
+  if (book) {
+    try {
+      await applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content: yaml }]);
+      return { yaml, wroteBook: book };
+    } catch {}
+  }
+  return { yaml, wroteBook: '' };
+}
+
+export function saveCharacterMedia(name, imgId, asAvatar = false) {
+  const st = loadPhoneState();
+  const prev = st.characterArchive[name] || { name, photoIds: [] };
+  const photoIds = [...new Set([...(prev.photoIds || []), imgId])];
+  upsertCharacterArchive({
+    name,
+    avatarId: asAvatar || !prev.avatarId ? imgId : prev.avatarId,
+    photoIds
+  });
 }

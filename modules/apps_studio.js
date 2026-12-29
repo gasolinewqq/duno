@@ -1,4 +1,4 @@
-// Studio & System Apps: Multi-Worldbook Workshop (Multi-Book Coexistence + Prominent AI Chat Editor with Diff Preview + Undo) & Terminal Settings
+// Studio & System Apps: Multi-Worldbook Workshop (Full-Screen AI Chat Editor + Multi-Book Coexistence + Diff Preview + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
@@ -7,7 +7,7 @@ import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, fetchModelList } from './llm.js';
 import { detectChatu8Status } from './chatu8.js';
 import {
-  listWorldbooks, getBookEntriesList, getSelectedContextForAPI,
+  listWorldbooks, resolveActiveBookNames, getBookEntriesList, getSelectedContextForAPI,
   applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook
 } from './worldbook.js';
 
@@ -22,135 +22,162 @@ function parseOpsFromReply(text) {
   }
 }
 
-/* ==================== 9. 世界书工坊 (Multi-Worldbook Coexistence + AI Chat Editor) ==================== */
+/* ==================== 9. 世界书工坊 (Full-Screen AI Chat + Multi-Worldbook Coexistence) ==================== */
 export async function renderLorebookApp(ui) {
   const cfg = loadConfig();
   const st = loadPhoneState();
   const books = await listWorldbooks();
-  const activeBooks = cfg.selectedBooks || [];
+  const activeBooks = await resolveActiveBookNames();
   let editBook = cfg.editBook || cfg.selectedBook || activeBooks[0] || books[0] || '';
   if (editBook && cfg.editBook !== editBook) {
     cfg.editBook = editBook;
     cfg.selectedBook = editBook;
-    if (!activeBooks.includes(editBook)) cfg.selectedBooks = [editBook, ...activeBooks];
     saveConfig(cfg);
   }
 
-  const tab = ui.loreTab || 'ai'; // Default directly to AI Chat Editor!
+  const tab = ui.loreTab || 'ai';
   const ctxSummary = await getSelectedContextForAPI();
   const entries = editBook ? await getBookEntriesList(editBook) : [];
-  const search = String(ui.loreSearch || '').trim().toLowerCase();
-  const filteredEntries = entries.filter(e => !search || e.comment.toLowerCase().includes(search) || e.key.join(' ').toLowerCase().includes(search));
-
-  const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[editBook]) ? cfg.selectedEntryMap[editBook] : null;
-  const uidSet = mapArr
-    ? new Set(mapArr.map(Number))
-    : new Set(entries.filter(e => !e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)).map(e => e.uid));
-
   const chatHist = st.loreChatHistory || [];
   const undoCount = (st.loreUndoStack || []).length;
 
-  return `
-    <div class="dp-card accent">
-      <div class="dp-card-head">
-        <div>
-          <div class="dp-card-title">多世界书协同工坊</div>
-          <div class="dp-sub">已并行挂载 <b style="color:#f9a8d4">${ctxSummary.booksCount || 0} 本</b>世界书 · 勾选 ${ctxSummary.count} 条（约 ${ctxSummary.tokens} Tokens）</div>
+  // Full-Screen Flush AI Worldbook Chat View (same expansive viewport as WeChat!)
+  if (tab === 'ai') {
+    return `
+      <div class="dp-wc-wrap">
+        <div class="dp-lore-topbar">
+          <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:nowrap">
+            <select class="dp-select" id="dp-wb-edit-select" style="flex:1;min-width:0;padding:6px 9px;font-size:12px">
+              ${books.length === 0 ? `<option value="">未检测到酒馆世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>写入目标：${esc(b)}</option>`).join('')}
+            </select>
+            <label class="dp-btn primary sm" style="cursor:pointer;flex:0 0 auto" title="导入新世界书并存">${ico('upload')}导入新书<input type="file" id="dp-wb-import-new" accept=".json,application/json" style="display:none"></label>
+            ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo" title="撤销上次修改">${ico('undo')}(${undoCount})</button>` : ''}
+          </div>
+          <div class="dp-tabs" style="margin-bottom:0">
+            <button class="dp-tab active" data-act="wb-tab" data-val="ai">${ico('spark')}AI 全屏对话</button>
+            <button class="dp-tab" data-act="wb-tab" data-val="books">多本并存 (${activeBooks.length})</button>
+            <button class="dp-tab" data-act="wb-tab" data-val="entries">条目 (${entries.length})</button>
+          </div>
         </div>
-        ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo">${ico('undo')}撤销 (${undoCount})</button>` : ''}
-      </div>
-      <div class="dp-row" style="gap:6px;margin-top:6px">
-        <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入新世界书 JSON（并存不覆盖）<input type="file" id="dp-wb-import-new" accept=".json,application/json" style="display:none"></label>
-        ${editBook ? `<button class="dp-btn sm" data-act="wb-export">${ico('download')}导出当前编辑书</button>` : ''}
-      </div>
-    </div>
 
-    <div class="dp-tabs">
-      <button class="dp-tab ${tab === 'ai' ? 'active' : ''}" data-act="wb-tab" data-val="ai">${ico('spark')}AI 对话增改条目</button>
-      <button class="dp-tab ${tab === 'books' ? 'active' : ''}" data-act="wb-tab" data-val="books">多本并存 (${activeBooks.length})</button>
-      <button class="dp-tab ${tab === 'entries' ? 'active' : ''}" data-act="wb-tab" data-val="entries">条目勾选 (${entries.length})</button>
-    </div>
-
-    ${tab === 'ai' ? `
-      <div class="dp-card">
-        <div class="dp-field" style="margin-bottom:8px">
-          <span class="dp-label">AI 写入目标世界书（可同时参考所有已挂载的多本世界书）</span>
-          <select class="dp-select" id="dp-wb-edit-select">
-            ${books.length === 0 ? `<option value="">未检测到酒馆世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>${esc(b)}</option>`).join('')}
-          </select>
-        </div>
-        <div style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px;border-radius:11px;background:#0a0b10;border:1px solid var(--dp-line);margin-bottom:9px">
-          ${chatHist.length === 0 ? `<div class="dp-empty" style="padding:18px 10px">在这里直接和 AI 对话来新增、修改、润色或删除世界书条目！<br><span style="color:#f9a8d4">例如：“帮我新增一位三阶冷艳女检事官角色条目” 或 “把抽签库里的某条设定改一下”</span></div>` : chatHist.map((m, idx) => `
-            <div style="padding:9px 10px;border-radius:11px;background:${m.role === 'user' ? '#1c2336' : '#151724'};border:1px solid ${m.role === 'user' ? 'rgba(86,204,242,0.3)' : 'var(--dp-line)'}">
+        <div class="dp-lore-stream" id="dp-lore-stream">
+          <div class="dp-sub" style="text-align:center;padding:3px 6px;border-bottom:1px solid var(--dp-line);margin-bottom:4px">
+            已挂载 <b style="color:#f9a8d4">${ctxSummary.booksCount || 0} 本</b>世界书（参考 ${ctxSummary.count} 条 / ~${ctxSummary.tokens} tok）
+          </div>
+          ${chatHist.length === 0 ? `
+            <div class="dp-empty" style="margin-top:24px">
+              这里是全屏世界书 AI 架构师对话台！<br><br>
+              你可以直接在这里让 AI：<br>
+              • 「帮我按母猪化完整 YAML 格式新建一位三阶女教官条目」<br>
+              • 「把某个角色条目里的性格或服装改得更反差色情」<br>
+              • 「对比我挂载的多本世界书，帮我补全设定或删除冗余条目」
+            </div>` : chatHist.map((m, idx) => `
+            <div style="padding:10px 12px;border-radius:13px;background:${m.role === 'user' ? '#1b2438' : '#141724'};border:1px solid ${m.role === 'user' ? 'rgba(86,204,242,0.34)' : 'var(--dp-line)'}">
               <div class="dp-sub" style="font-weight:700;color:${m.role === 'user' ? '#bae6fd' : '#f9a8d4'};margin-bottom:4px">${m.role === 'user' ? '我' : '世界书 AI 架构师'}</div>
-              <div class="dp-body-txt" style="white-space:pre-wrap;font-size:12px">${esc(m.text)}</div>
+              <div class="dp-body-txt" style="white-space:pre-wrap;font-size:12.5px;line-height:1.65">${esc(m.text)}</div>
               ${Array.isArray(m.ops) && m.ops.length ? `
-                <div class="dp-kv" style="margin-top:7px;border-color:rgba(234,182,118,0.4)">
+                <div class="dp-kv" style="margin-top:8px;border-color:rgba(234,182,118,0.42)">
                   <div style="color:#fde68a;font-weight:700;margin-bottom:5px">待确认世界书变更方案（共 ${m.ops.length} 项 · 写入《${esc(editBook)}》）</div>
                   ${m.ops.map(op => `<div style="margin-bottom:3px">• <b>${esc(String(op.action || '').toUpperCase())}</b> ${esc(op.comment || (op.uid != null ? 'UID:' + op.uid : ''))}</div>`).join('')}
-                  <div class="dp-row" style="margin-top:7px">
+                  <div class="dp-row" style="margin-top:8px">
                     ${m.applied
-                      ? `<span class="dp-badge emerald">已写入世界书（可顶部一键撤销）</span>`
+                      ? `<span class="dp-badge emerald">已写入世界书（顶部可一键撤销）</span>`
                       : `<button class="dp-btn emerald sm" data-act="wb-apply-ops" data-idx="${idx}">${ico('check')}确认写入世界书</button>`}
                   </div>
                 </div>` : ''}
             </div>`).join('')}
         </div>
-        <div class="dp-wc-input-row">
-          <input class="dp-input" id="dp-wb-chat-input" placeholder="告诉 AI 要新增、修改或删除什么条目...">
-          <button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>
-        </div>
-        ${chatHist.length ? `<div style="margin-top:7px;text-align:right"><button class="dp-btn sm" data-act="wb-chat-clear">清空对话</button></div>` : ''}
-      </div>
-    ` : ''}
 
-    ${tab === 'books' ? `
-      <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理</div>
-        <div class="dp-sub" style="margin-bottom:9px">勾选的所有世界书将同时作为 API 背景与 EJS 抽签库来源并存生效；点「设为编辑目标」决定 AI 对话写入哪一本。</div>
-        ${books.length === 0 ? `<div class="dp-empty">未检测到酒馆世界书，可点击上方「导入新世界书 JSON」直接创建</div>` : `
-          <div class="dp-entry-list" style="max-height:360px">
-            ${books.map(b => {
-              const checked = activeBooks.includes(b);
-              const isEdit = b === editBook;
-              return `
-                <div class="dp-entry-row" style="justify-content:space-between">
-                  <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer">
-                    <input type="checkbox" data-act="wb-toggle-book" data-book="${esc(b)}" ${checked ? 'checked' : ''}>
-                    <span style="font-weight:600;color:${checked ? '#fff' : 'var(--dp-text-2)'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b)}</span>
-                  </label>
-                  ${isEdit
-                    ? `<span class="dp-badge rose">当前编辑目标</span>`
-                    : `<button class="dp-btn sm" data-act="wb-set-edit-book" data-book="${esc(b)}">设为编辑目标</button>`}
-                </div>`;
-            }).join('')}
-          </div>`}
-      </div>
-    ` : ''}
-
-    ${tab === 'entries' ? `
-      <div class="dp-card">
-        <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
-          <div class="dp-card-title">《${esc(editBook || '未选择')}》条目勾选</div>
-          <div class="dp-row" style="gap:5px">
-            <button class="dp-btn sm" data-act="wb-select-preset">推荐核心</button>
-            <button class="dp-btn sm" data-act="wb-select-all">全选</button>
-            <button class="dp-btn sm" data-act="wb-select-none">清空</button>
+        <div class="dp-wc-composer">
+          <div class="dp-wc-input-row">
+            <textarea class="dp-textarea" id="dp-wb-chat-input" rows="2" placeholder="向世界书 AI 架构师下达指令（支持长文需求）..." style="min-height:42px;max-height:110px;padding:8px 10px;flex:1"></textarea>
+            <div style="display:flex;flex-direction:column;gap:5px;flex:0 0 auto">
+              <button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>
+              ${chatHist.length ? `<button class="dp-btn sm" data-act="wb-chat-clear" style="font-size:10.5px;padding:3px 8px">清空</button>` : ''}
+            </div>
           </div>
         </div>
-        <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
-        <div class="dp-entry-list" style="max-height:330px">
-          ${filteredEntries.slice(0, 120).map(e => `
-            <label class="dp-entry-row" style="cursor:pointer">
-              <input type="checkbox" data-act="wb-toggle-uid" data-uid="${e.uid}" ${uidSet.has(e.uid) ? 'checked' : ''}>
-              <div style="flex:1;min-width:0">
-                <div style="font-weight:600;color:var(--dp-text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[#${e.uid}] ${esc(e.comment)}</div>
-                <div class="dp-sub" style="font-size:10.5px">${e.tokens} tok ${e.constant ? '· 常驻' : ''} ${e.disable ? '· 已禁用' : ''}</div>
-              </div>
-            </label>`).join('')}
+      </div>
+    `;
+  }
+
+  const search = String(ui.loreSearch || '').trim().toLowerCase();
+  const filteredEntries = entries.filter(e => !search || e.comment.toLowerCase().includes(search) || e.key.join(' ').toLowerCase().includes(search));
+  const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[editBook]) ? cfg.selectedEntryMap[editBook] : null;
+  const uidSet = mapArr
+    ? new Set(mapArr.map(Number))
+    : new Set(entries.filter(e => !e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)).map(e => e.uid));
+
+  return `
+    <div style="padding:12px 13px 16px;overflow-y:auto;flex:1;min-height:0">
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">多世界书协同工坊</div>
+            <div class="dp-sub">已并行挂载 <b style="color:#f9a8d4">${ctxSummary.booksCount || 0} 本</b>世界书 · 勾选 ${ctxSummary.count} 条（约 ${ctxSummary.tokens} Tokens）</div>
+          </div>
+          ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo">${ico('undo')}撤销 (${undoCount})</button>` : ''}
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入新世界书 JSON（并存不覆盖）<input type="file" id="dp-wb-import-new" accept=".json,application/json" style="display:none"></label>
+          ${editBook ? `<button class="dp-btn sm" data-act="wb-export">${ico('download')}导出当前编辑书</button>` : ''}
         </div>
       </div>
-    ` : ''}
+
+      <div class="dp-tabs">
+        <button class="dp-tab" data-act="wb-tab" data-val="ai">${ico('spark')}AI 全屏对话</button>
+        <button class="dp-tab ${tab === 'books' ? 'active' : ''}" data-act="wb-tab" data-val="books">多本并存 (${activeBooks.length})</button>
+        <button class="dp-tab ${tab === 'entries' ? 'active' : ''}" data-act="wb-tab" data-val="entries">条目勾选 (${entries.length})</button>
+      </div>
+
+      ${tab === 'books' ? `
+        <div class="dp-card">
+          <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理</div>
+          <div class="dp-sub" style="margin-bottom:9px">勾选的所有世界书将同时作为 API 背景、EJS 抽签库与人物档案库来源并存生效；点「设为编辑目标」决定 AI 对话写入哪一本。</div>
+          ${books.length === 0 ? `<div class="dp-empty">未检测到酒馆世界书，可点击上方「导入新世界书 JSON」直接创建</div>` : `
+            <div class="dp-entry-list" style="max-height:380px">
+              ${books.map(b => {
+                const checked = activeBooks.includes(b);
+                const isEdit = b === editBook;
+                return `
+                  <div class="dp-entry-row" style="justify-content:space-between">
+                    <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer">
+                      <input type="checkbox" data-act="wb-toggle-book" data-book="${esc(b)}" ${checked ? 'checked' : ''}>
+                      <span style="font-weight:600;color:${checked ? '#fff' : 'var(--dp-text-2)'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b)}</span>
+                    </label>
+                    ${isEdit
+                      ? `<span class="dp-badge rose">当前编辑目标</span>`
+                      : `<button class="dp-btn sm" data-act="wb-set-edit-book" data-book="${esc(b)}">设为编辑目标</button>`}
+                  </div>`;
+              }).join('')}
+            </div>`}
+        </div>
+      ` : ''}
+
+      ${tab === 'entries' ? `
+        <div class="dp-card">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
+            <div class="dp-card-title">《${esc(editBook || '未选择')}》条目勾选</div>
+            <div class="dp-row" style="gap:5px">
+              <button class="dp-btn sm" data-act="wb-select-preset">推荐核心</button>
+              <button class="dp-btn sm" data-act="wb-select-all">全选</button>
+              <button class="dp-btn sm" data-act="wb-select-none">清空</button>
+            </div>
+          </div>
+          <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
+          <div class="dp-entry-list" style="max-height:360px">
+            ${filteredEntries.slice(0, 140).map(e => `
+              <label class="dp-entry-row" style="cursor:pointer">
+                <input type="checkbox" data-act="wb-toggle-uid" data-uid="${e.uid}" ${uidSet.has(e.uid) ? 'checked' : ''}>
+                <div style="flex:1;min-width:0">
+                  <div style="font-weight:600;color:var(--dp-text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[#${e.uid}] ${esc(e.comment)}</div>
+                  <div class="dp-sub" style="font-size:10.5px">${e.tokens} tok ${e.constant ? '· 常驻' : ''} ${e.disable ? '· 已禁用' : ''}</div>
+                </div>
+              </label>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
   `;
 }
 
@@ -163,12 +190,12 @@ export async function apiWorldbookChat(userText) {
   savePhoneState(st);
 
   const entries = await getBookEntriesList(editBook);
-  const directory = entries.map(e => `UID:${e.uid} | ${e.comment} | keys:${e.key.join(',')}`).join('\n').slice(0, 5000);
+  const directory = entries.map(e => `UID:${e.uid} | ${e.comment} | keys:${e.key.join(',')}`).join('\n').slice(0, 5500);
   const wbCtx = await getSelectedContextForAPI();
   const recent = st.loreChatHistory.slice(-6).map(m => `${m.role === 'user' ? '玩家' : 'AI'}: ${m.text}`).join('\n');
 
   const prompt = `当前写入目标世界书：《${editBook}》（共 ${entries.length} 条）\n条目目录：\n${directory}\n\n当前勾选的多世界书参考内容：\n${wbCtx.text.slice(0, 6500)}\n\n对话记录：\n${recent}`;
-  const reply = await callDarknetLLM(cfg.prompts.loreChat, prompt, { jsonMode: false, maxTokens: 3200 });
+  const reply = await callDarknetLLM(cfg.prompts.loreChat, prompt, { jsonMode: false, maxTokens: 3800 });
   const ops = parseOpsFromReply(reply);
 
   const st2 = loadPhoneState();
@@ -204,19 +231,19 @@ export function renderSettingsApp(ui) {
   const sd = readMvuVars().stat_data;
   const promptLabels = {
     bounty: '悬赏 4 单批量刷新（含相关人员档案）',
-    intel: '情报档案定制（6赛道+NAI4.5词）',
-    live: '夜场直播互动（NAI4.5画面词）',
-    chat: '加密微信私聊回复',
+    intel: '情报档案定制（6赛道 + 母猪化YAML + NAI4.5）',
+    loreWriteChar: '人物母猪化 YAML 完整重构模板',
+    loreChat: 'AI 全屏对话增改世界书（含母猪化YAML）',
+    live: '夜场直播互动（母猪颜艺 + NAI4.5画面词）',
+    chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖',
-    customItem: '黑市 AI 定制道具',
-    loreChat: 'AI 对话增改世界书',
-    loreWriteChar: '人物写入世界书模板'
+    customItem: '黑市高定 / 情趣道具锻造'
   };
 
   return `
     <div class="dp-tabs">
-      <button class="dp-tab ${tab === 'api' ? 'active' : ''}" data-act="set-tab" data-tab="api">API 配置</button>
-      <button class="dp-tab ${tab === 'img' ? 'active' : ''}" data-act="set-tab" data-tab="img">NAI v4.5 / 智绘姬</button>
+      <button class="dp-tab ${tab === 'api' ? 'active' : ''}" data-act="set-tab" data-tab="api">API & 破限</button>
+      <button class="dp-tab ${tab === 'img' ? 'active' : ''}" data-act="set-tab" data-tab="img">NAI v4.5</button>
       <button class="dp-tab ${tab === 'prompt' ? 'active' : ''}" data-act="set-tab" data-tab="prompt">提示词工坊</button>
       <button class="dp-tab ${tab === 'sync' ? 'active' : ''}" data-act="set-tab" data-tab="sync">联动 & 备份</button>
     </div>
@@ -273,7 +300,7 @@ export function renderSettingsApp(ui) {
     ${tab === 'img' ? `
       <div class="dp-card">
         <div class="dp-card-head">
-          <div class="dp-card-title">智绘姬 (st-chatu8) · NovelAI V4.5 (N5) 生图配置</div>
+          <div class="dp-card-title">智绘姬 (st-chatu8) · NovelAI V4.5 (N5)</div>
           <span class="dp-badge ${c8.ready ? 'emerald' : 'danger'}">${c8.ready ? '已就绪' : '未就绪'}</span>
         </div>
         <div class="dp-sub" style="margin-bottom:9px">${esc(c8.reason || '已接入 eventSource 生图总线')}</div>
@@ -289,12 +316,12 @@ export function renderSettingsApp(ui) {
     ${tab === 'prompt' ? `
       <div class="dp-card">
         <div class="dp-field">
-          <span class="dp-label">选择自定义功能提示词</span>
+          <span class="dp-label">选择自定义功能提示词（v3 高定母猪化 YAML 完整重构版）</span>
           <select class="dp-select" id="dp-prompt-key">
             ${Object.entries(promptLabels).map(([k, lb]) => `<option value="${k}" ${promptKey === k ? 'selected' : ''}>${esc(lb)}</option>`).join('')}
           </select>
         </div>
-        <textarea class="dp-textarea" id="dp-prompt-editor" style="min-height:190px">${esc((cfg.prompts && cfg.prompts[promptKey]) || DEFAULT_PROMPTS[promptKey] || '')}</textarea>
+        <textarea class="dp-textarea" id="dp-prompt-editor" style="min-height:300px;font-size:11.5px;line-height:1.55">${esc((cfg.prompts && cfg.prompts[promptKey]) || DEFAULT_PROMPTS[promptKey] || '')}</textarea>
         <div class="dp-row" style="margin-top:8px">
           <button class="dp-btn primary sm" data-act="set-save-prompt" data-key="${promptKey}">保存提示词</button>
           <button class="dp-btn sm" data-act="set-reset-prompt" data-key="${promptKey}">恢复默认</button>

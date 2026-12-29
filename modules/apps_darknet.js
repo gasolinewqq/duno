@@ -109,8 +109,8 @@ export function renderBountyApp(ui) {
       const stCls = isAct ? 'rose' : (isOpen ? 'cyan' : (t.状态 === '已完成' ? 'emerald' : 'danger'));
       return `
         <div class="dp-card ${isAct ? 'accent' : ''}">
-          <div class="dp-card-head">
-            <div style="min-width:0;flex:1">
+          <div class="dp-card-head" style="align-items:flex-start">
+            <div style="min-width:0;flex:1 1 170px">
               <div class="dp-row" style="gap:5px;margin-bottom:5px">
                 <span class="dp-badge ${tierBadge(t.等级 || 'C')}">${esc(t.等级 || 'C')}级</span>
                 <span class="dp-badge ${stCls}">${esc(t.状态 || '可接取')}</span>
@@ -119,7 +119,7 @@ export function renderBountyApp(ui) {
               </div>
               <div class="dp-card-title">${esc(title)}</div>
             </div>
-            <div class="dp-shop-price">${esc(t.报酬 || '15暗网点')}</div>
+            <div class="dp-shop-price" style="flex:0 1 auto">${esc(t.报酬 || '15暗网点')}</div>
           </div>
           <div class="dp-sub">核心目标：<b style="color:#fdf2f8">${esc(t.目标 || '未知')}</b> · 委托人：${esc(t.委托人 || '匿名')} · 期限：${esc(t.期限 || '7天')} · 风险：${esc(t.风险 || '中')}</div>
           <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
@@ -409,6 +409,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices) {
     偶遇地点: data.偶遇地点 || '新东京港区',
     常去原因: data.常去原因 || '',
     隐秘弱点与背景: data.隐秘弱点与背景 || '',
+    YAML设定: data.YAML设定 || '',
     生图英文提示词: nai,
     同步正文: true
   };
@@ -433,6 +434,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices) {
     meiki5d: entry.五维预备名器,
     routine: `${entry.偶遇地点}｜${entry.常去原因}`,
     weakness: entry.隐秘弱点与背景,
+    rawYaml: entry.YAML设定 || '',
     naiPrompt: nai
   });
 
@@ -649,7 +651,7 @@ export function renderAuctionApp() {
     ${items.length === 0 ? `<div class="dp-empty">拍卖场尚未开拍，点击上方按钮生成本场绝密拍品</div>` : items.map(it => `
       <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}">
         <div class="dp-shop-top">
-          <div>
+          <div style="min-width:0;flex:1 1 170px">
             <div class="dp-card-title">${esc(it.name)}</div>
             <div class="dp-sub">当前叫价人：${esc(it.bidder || '暗网匿名席位')}</div>
           </div>
@@ -700,8 +702,10 @@ export async function writeIntelToWorldbook(name) {
   const cfg = loadConfig();
   const book = cfg.editBook || cfg.selectedBook;
   if (!book) throw new Error('请先在「世界书工坊」选定目标写入世界书');
-  const raw = await callDarknetLLM(cfg.prompts.loreWriteChar, `人物姓名：${name}\n完整情报：${JSON.stringify(info, null, 2)}`, { jsonMode: false });
-  return applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content: raw.trim() }]);
+  const content = (info.YAML设定 && String(info.YAML设定).includes('Basic_Info'))
+    ? String(info.YAML设定).trim()
+    : String(await callDarknetLLM(cfg.prompts.loreWriteChar, `人物姓名：${name}\n完整情报：${JSON.stringify(info, null, 2)}`, { jsonMode: false, maxTokens: 3600 })).trim();
+  return applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content }]);
 }
 
 export async function generateIntelPortrait(name) {

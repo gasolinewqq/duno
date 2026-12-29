@@ -9,7 +9,7 @@ import {
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook } from './modules/worldbook.js';
+import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
@@ -18,7 +18,7 @@ import {
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
 import {
-  renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia
+  renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia, preloadWorldbookCharacters, rewriteCharacterYamlAndSave
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, apiLiveAction, generateLiveRoomImage,
@@ -190,12 +190,17 @@ async function renderScreen() {
   shell.classList.toggle('open', !!ui.open);
   shell.style.display = ui.open ? 'flex' : 'none';
   if (ui.open && window.innerWidth <= 680) {
+    const vh = (window.visualViewport && window.visualViewport.height) ? Math.round(window.visualViewport.height) : (window.innerHeight || 0);
     shell.style.left = '0px';
     shell.style.top = '0px';
     shell.style.right = '0px';
-    shell.style.bottom = '0px';
+    shell.style.bottom = 'auto';
     shell.style.width = '100vw';
-    shell.style.height = (window.innerHeight ? window.innerHeight + 'px' : '100vh');
+    shell.style.height = vh ? (vh + 'px') : '100dvh';
+  } else if (ui.open) {
+    shell.style.width = '';
+    shell.style.height = '';
+    shell.style.bottom = 'auto';
   }
 
   const sd = readMvuVars().stat_data;
@@ -214,6 +219,9 @@ async function renderScreen() {
   }
   if (!ui.open) return;
 
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat') {
+    await preloadWorldbookCharacters();
+  }
   await preloadVisibleMedia();
 
   const meta = APP_META.find(a => a.id === ui.app);
@@ -224,7 +232,7 @@ async function renderScreen() {
       : `${sd.主角.暗网点数} 暗网点 · 声望 ${sd.主角.暗网声望}`;
   }
 
-  const isFlushWechat = (ui.app === 'chat');
+  const isFlush = (ui.app === 'chat') || (ui.app === 'lorebook' && (ui.loreTab || 'ai') === 'ai');
   const appbar = document.getElementById('dp-appbar');
   if (appbar) {
     if (ui.app === 'home' || (ui.app === 'chat' && ui.activeChatTarget)) {
@@ -245,7 +253,7 @@ async function renderScreen() {
 
   const screen = document.getElementById('dp-screen');
   if (!screen) return;
-  screen.classList.toggle('dp-screen-flush', isFlushWechat);
+  screen.classList.toggle('dp-screen-flush', isFlush);
 
   try {
     let html = '';
@@ -265,6 +273,9 @@ async function renderScreen() {
     if (ui.app === 'chat' && ui.activeChatTarget) {
       const stream = document.getElementById('dp-wc-stream');
       if (stream) stream.scrollTop = stream.scrollHeight;
+    } else if (ui.app === 'lorebook' && (ui.loreTab || 'ai') === 'ai') {
+      const lStream = document.getElementById('dp-lore-stream');
+      if (lStream) lStream.scrollTop = lStream.scrollHeight;
     }
   } catch (err) {
     console.error('[DarkPhone] renderScreen error:', err);
@@ -451,6 +462,21 @@ async function handleAction(el) {
     return;
   }
   if (act === 'archive-back') { ui.archiveChar = ''; await renderScreen(); return; }
+  if (act === 'archive-rescan-wb') {
+    await refreshParsedWorldbook(true);
+    const list = await preloadWorldbookCharacters(true);
+    showToast(`已从世界书抓取 ${list.length} 个角色条目/名录！`);
+    await renderScreen();
+    return;
+  }
+  if (act === 'archive-rewrite-yaml') {
+    const nm = el.dataset.name;
+    await runBusy(`正在按母猪化立体 YAML 扩写【${nm}】...`, async () => {
+      const res = await rewriteCharacterYamlAndSave(nm);
+      showToast(res.wroteBook ? `【${nm}】完整母猪化 YAML 已存入档案库并写入《${res.wroteBook}》！` : `【${nm}】完整母猪化 YAML 已存入档案库！`);
+    });
+    return;
+  }
 
   /* --- Auction Actions --- */
   if (act === 'auction-refresh') {
@@ -833,7 +859,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.1.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.2.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1081,7 +1107,10 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.0.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.2.0] Mounted successfully!');
+      const syncResize = () => { if (ui.open) renderScreen(); };
+      window.addEventListener('resize', syncResize);
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
     }
 
     injectSillyTavernNativeEntries();
