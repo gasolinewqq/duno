@@ -1,0 +1,107 @@
+// Cross-plugin integration with st-chatu8 (智绘姬) via SillyTavern's eventSource bus
+
+import { getSTContext } from './mvu.js';
+import { loadConfig, saveGalleryImage } from './storage.js';
+
+export function detectChatu8Status() {
+  const ctx = getSTContext();
+  const es = ctx && ctx.eventSource;
+  if (!es) return { ready: false, reason: '未检测到 SillyTavern eventSource' };
+  const evMap = es.events || es._events || {};
+  const listeners = evMap['generate-image-request'];
+  const hasListener = Array.isArray(listeners) ? listeners.length > 0 : !!listeners;
+  const extCfg = ctx.extensionSettings && (ctx.extensionSettings['st-chatu8'] || ctx.extensionSettings.chatu8);
+  const mode = extCfg && extCfg.mode ? String(extCfg.mode) : '';
+  if (!hasListener) {
+    return {
+      ready: false,
+      mode,
+      reason: extCfg
+        ? `检测到智绘姬(当前模式:${mode || '未选'})，但未开启生图监听；请在智绘姬面板选择一个生图后端`
+        : '未检测到 st-chatu8（智绘姬）扩展运行中'
+    };
+  }
+  return { ready: true, mode: mode || '已就绪', reason: `已连接智绘姬 (${mode || '默认后端'})` };
+}
+
+async function normalizeToDataUrl(imageData) {
+  if (!imageData || typeof imageData !== 'string') return null;
+  if (imageData.startsWith('data:')) return imageData;
+  if (/^(https?:|blob:)/i.test(imageData)) {
+    const res = await fetch(imageData);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(typeof fr.result === 'string' ? fr.result : null);
+      fr.onerror = () => resolve(null);
+      fr.readAsDataURL(blob);
+    });
+  }
+  const cleaned = imageData.replace(/[^A-Za-z0-9+/=]/g, '');
+  return cleaned ? ('data:image/png;base64,' + cleaned) : null;
+}
+
+export async function generateViaChatu8(prompt, meta = {}) {
+  const cfg = loadConfig();
+  if (!cfg.chatu8Enabled) throw new Error('已在终端设置中关闭智绘姬生图联动');
+  const status = detectChatu8Status();
+  if (!status.ready) throw new Error(status.reason);
+
+  const ctx = getSTContext();
+  const es = ctx.eventSource;
+  const reqId = 'dp-c8-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  const fullPrompt = (cfg.imgPrefix ? cfg.imgPrefix.trim() + ' ' : '') + String(prompt || '').trim();
+  const negPrompt = String(meta.negative || cfg.imgNegative || '').trim();
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const cleanup = () => {
+      try {
+        if (typeof es.removeListener === 'function') es.removeListener('generate-image-response', onResp);
+        else if (typeof es.off === 'function') es.off('generate-image-response', onResp);
+      } catch {}
+      if (timer) clearTimeout(timer);
+    };
+    const onResp = async (res) => {
+      if (settled || !res || String(res.id || '') !== reqId) return;
+      settled = true;
+      cleanup();
+      if (res.success && res.imageData) {
+        try {
+          const url = await normalizeToDataUrl(res.imageData);
+          if (url) resolve(url);
+          else reject(new Error('智绘姬返回图片无法解析为 DataURL'));
+        } catch (err) { reject(err); }
+      } else {
+        reject(new Error('智绘姬生图失败：' + String(res.error || '请查看智绘姬日志')));
+      }
+    };
+    es.on('generate-image-response', onResp);
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error('智绘姬生图超时（120秒），请检查智绘姬面板日志'));
+    }, 120000);
+
+    try {
+      es.emit('generate-image-request', negPrompt
+        ? { id: reqId, prompt: fullPrompt, negative_prompt: negPrompt }
+        : { id: reqId, prompt: fullPrompt });
+    } catch (err) {
+      settled = true;
+      cleanup();
+      reject(err);
+    }
+  });
+
+  // Save directly into local IndexedDB Gallery
+  return await saveGalleryImage({
+    target: meta.target || '暗网藏品',
+    tag: meta.tag || '智绘姬生图',
+    prompt: fullPrompt,
+    dataUrl
+  });
+}
