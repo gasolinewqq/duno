@@ -165,11 +165,26 @@ export const RACE_PROFILES = [
 ];
 
 const FOREIGN_RESIDENCIES = [
-  '国际交换生/联合培养留学生（租住校外高档留学生公寓）',
-  '跨国魔导财团驻日高管/外派专家/国际超模（常驻港区·银座）',
-  '外籍定居家庭二代/归国子女（从小居新东京·西方开放家风）',
-  '圣樱院外籍特聘教官/客座教授/医务专家（大号身段撑爆制服）',
-  '外籍驻日外交官夫人/跨国高管已婚名媛（独居港区洋馆·极品NTR）'
+  { key: 'exchange_hs', minAge: 18, maxAge: 20, label: '国际交换生（入读圣樱院高中部）', jobMode: 'hs' },
+  { key: 'exchange_uni', minAge: 21, maxAge: 24, label: '国际联合培养留学生（圣樱院大学部）', jobMode: 'uni' },
+  { key: 'returnee_hs', minAge: 18, maxAge: 20, label: '外籍定居家庭归国子女（圣樱院高中部）', jobMode: 'hs' },
+  { key: 'exec_model', minAge: 23, maxAge: 34, label: '跨国魔导财团驻日高管 / 国际超模（常驻港区·银座）', jobMode: 'adult', fixedJobs: ['跨国高定真丝设计师/超模', '跨国魔导财阀研发总监', '国民写真偶像（国际版）'] },
+  { key: 'faculty', minAge: 25, maxAge: 40, label: '圣樱院外籍特聘实战教官 / 客座魔导医务专家', jobMode: 'adult', fixedJobs: ['圣樱院外籍特聘魔导教官', '学院专职外籍魔导校医/心理顾问'] },
+  { key: 'diplomat_wife', minAge: 28, maxAge: 45, label: '外籍驻日外交官夫人 / 跨国高管已婚名媛（独居港区洋馆）', jobMode: 'adult', fixedJobs: ['驻日外交官夫人/名门沙龙主理人', '跨国财团驻日女顾问（已婚名媛）'] }
+];
+
+const COMBAT_CLASSES = [
+  '广域炮台（元素轰炸）',
+  '突击前卫（魔装近战）',
+  '领域控场与风纪束缚',
+  '侦察与隐匿斥候',
+  '魔导医疗与净化',
+  '魔导技师兼炼金支援'
+];
+
+const HS_CLUBS = [
+  '圣樱院学生会干事', '风纪委员会巡查员', '剑道部主力', '弓道部王牌', '魔导演武社副社长',
+  '水泳部特待生', '圣樱偶像部练习生', '茶道与和装礼仪部', '医疗救护社成员', '图书记事兼自习委员'
 ];
 
 const FALLBACK_POOLS = {
@@ -177,7 +192,11 @@ const FALLBACK_POOLS = {
   surY: ['藤原', '神崎', '白川', '桐岛', '如月', '柊木', '仓桥', '御堂', '月咲', '九条'],
   surC: ['西园寺', '鹰司', '近卫', '一条', '二条', '花山院', '绫小路', '橘', '樱庭', '北条'],
   given: ['优香', '千鹤', '织绘', '静江', '沙罗', '咲依', '怜奈', '凉音', '亚美', '弥生', '夏姬', '奈奈美', '枫', '宁宁子', '雅子', '优桃', '真白', '雪乃'],
-  body: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'],
+  body: [
+    '健美型(E/2)', '妖娆型(E/3)', '矫健型(F/2)', '矫健肥臀型(F/3)', '丰满型(G/3)',
+    '丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)',
+    '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'
+  ],
   faceShape: ['鹅蛋百搭脸', '圆润纯欲脸', '高级微方御姐脸', '娇俏心形脸', '深邃立体欧式棱角脸'],
   temper: ['清冽型', '柔和型', '冶艳型', '英气型', '幼态型', '熟艳型', '端肃型', '病弱型'],
   memo: ['眼尾天生上挑', '下唇比上唇厚一倍', '嘴角天生微翘', '唇色天生深红', '一边虎牙比另一边略尖', '瞳孔边缘一圈金环', '下眼睑卧蚕极饱满', '双眼完全异色', '后腰一对极深腰窝', '锁骨深窝可兜液'],
@@ -215,7 +234,20 @@ const FALLBACK_POOLS = {
   mqi: ['粒砂型', '梯田型', '章鱼型', '海葵型', '绵褶型', '紧咬型', '吸盘型', '前垂型', '闭蚌型'],
   mqiOral: ['深喉吞锁类·吞天型', '软舌缠绕类·灵蛇型', '温热吸啜类·蜜罐型'],
   mqiAnal: ['紧锁环箍类·金钱眼型', '双环绞榨类·玉环型'],
-  mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型']
+  mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型'],
+  jobHS: [
+    '校园偶像(圣樱偶像部)', '魔导偶像组合(女团)', '地下偶像(地偶)', '人气Coser平模',
+    '私房私拍写真模特', '美妆与CAD博主', '和风女仆茶屋侍应', '膝枕掏耳店兼职少女',
+    '温泉旅馆见习仲居', '高定丝袜专柜导购', '调校工房学徒家教', 'JK伴游密室陪聊',
+    '暗网视频情色主播', '暗网喘息ASMR主播', '原味丝袜盲盒卖家', '丝足高跟解压女王',
+    '地下擂台兔女荷官'
+  ],
+  jobAdult: [
+    '国民魔导歌姬明星', '国民写真偶像', '电视台王牌女解说', '高定极薄半透真丝设计师',
+    '财阀高管研发总监', '精英律师魔导官员', '学院专职魔导校医', '华族本家女仆长',
+    '银座头牌陪酒女', '顶级俱乐部妈妈桑', '高级料亭艺伎女将', '日式回春精油SPA',
+    '18禁色情声优女优', '暗网顶流情色偶像'
+  ]
 };
 
 function extractYamlSectionLines(txt, headingPrefix) {
@@ -416,6 +448,7 @@ export async function refreshParsedWorldbook(force = false) {
     const wiBody = byName['世界观/抽签库_体型'] || '';
     const wiMqi = byName['世界观/抽签库_名器'] || '';
     const wiWear = byName['世界观/抽签库_着装'] || '';
+    const wiJob = byName['世界观/抽签库_社会职业与副职'] || '';
     const trySet = (key, arr) => { if (arr && arr.length >= 3) { pools[key] = arr; parsedEntriesCount++; } };
 
     // 1. 姓名池 (世界观/抽签库_姓名)
@@ -484,6 +517,12 @@ export async function refreshParsedWorldbook(force = false) {
     if (wiBody) {
       const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+([E-L]\s*\/\s*\d[^\n]*)/gm)].map(m => `${m[1].trim()}(${m[2].replace(/\s+/g, '').split('/').slice(0, 2).join('/')})`);
       if (bMatches.length >= 6) { pools.body = [...new Set(bMatches)]; parsedEntriesCount++; }
+    }
+    if (wiJob) {
+      const hsJobs = parseBlockItems(wiJob, '高中生课余兼职池').filter(x => x.length >= 3 && x.length <= 18);
+      const adJobs = parseBlockItems(wiJob, '成年与大学全职池').filter(x => x.length >= 3 && x.length <= 18);
+      if (hsJobs.length >= 6) { pools.jobHS = hsJobs; parsedEntriesCount++; }
+      if (adJobs.length >= 6) { pools.jobAdult = adJobs; parsedEntriesCount++; }
     }
   }
 
@@ -653,21 +692,125 @@ export function rollFullSkeleton(pools, opts = {}) {
   const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (cryptoRandomFloat() < 0.25));
   let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = 'japanese anime woman, voluptuous body';
 
+  // Step 1: Resolve Age, Academy Stage (高一/高二/高三/大学部/成年), Department & Origin
+  const trackId = opts.trackId || '';
+  const tier = opts.tier || '';
+  let stageBucket = 'hs'; // 'hs' | 'uni' | 'adult'
+  let ageNum = 19;
+  let hsGrade = 2; // 1=高一, 2=高二, 3=高三
+  let origin = opts.origin || pick(['庶民', '庶民', '财阀官僚', '华族名门']);
+  let foreignResObj = null;
+
+  if (isForeign) {
+    let resPool = FOREIGN_RESIDENCIES;
+    if (trackId === 'campus') resPool = FOREIGN_RESIDENCIES.filter(x => x.jobMode !== 'adult');
+    else if (trackId === 'milf') resPool = FOREIGN_RESIDENCIES.filter(x => x.key === 'diplomat_wife' || x.key === 'faculty' || x.key === 'exec_model');
+    else if (tier === 'C') resPool = FOREIGN_RESIDENCIES.filter(x => x.jobMode === 'hs' || x.jobMode === 'uni');
+    else if (tier === 'S') resPool = FOREIGN_RESIDENCIES.filter(x => x.jobMode === 'adult' || x.jobMode === 'uni');
+    foreignResObj = pick(resPool.length ? resPool : FOREIGN_RESIDENCIES);
+    residency = foreignResObj.label;
+    stageBucket = foreignResObj.jobMode;
+    ageNum = foreignResObj.minAge + Math.floor(cryptoRandomFloat() * (foreignResObj.maxAge - foreignResObj.minAge + 1));
+    if (stageBucket === 'hs') hsGrade = ageNum === 18 ? 1 : (ageNum === 19 ? 2 : 3);
+  } else {
+    if (trackId === 'campus') {
+      const r = cryptoRandomFloat();
+      if (r < 0.75) { stageBucket = 'hs'; hsGrade = pick([1, 2, 3]); ageNum = 17 + hsGrade; }
+      else { stageBucket = 'uni'; ageNum = 21 + Math.floor(cryptoRandomFloat() * 3); }
+    } else if (trackId === 'milf') {
+      stageBucket = 'adult';
+      ageNum = 34 + Math.floor(cryptoRandomFloat() * 13);
+    } else if (trackId === 'career') {
+      stageBucket = cryptoRandomFloat() < 0.3 ? 'uni' : 'adult';
+      ageNum = stageBucket === 'uni' ? (21 + Math.floor(cryptoRandomFloat() * 4)) : (24 + Math.floor(cryptoRandomFloat() * 14));
+    } else if (tier === 'C') {
+      stageBucket = cryptoRandomFloat() < 0.8 ? 'hs' : 'uni';
+      if (stageBucket === 'hs') { hsGrade = pick([1, 1, 2, 3]); ageNum = 17 + hsGrade; }
+      else ageNum = 21 + Math.floor(cryptoRandomFloat() * 2);
+    } else if (tier === 'S') {
+      stageBucket = cryptoRandomFloat() < 0.35 ? 'uni' : 'adult';
+      ageNum = stageBucket === 'uni' ? (22 + Math.floor(cryptoRandomFloat() * 3)) : (26 + Math.floor(cryptoRandomFloat() * 15));
+    } else {
+      const r = cryptoRandomFloat();
+      if (r < 0.52) { stageBucket = 'hs'; hsGrade = pick([1, 2, 3]); ageNum = 17 + hsGrade; }
+      else if (r < 0.78) { stageBucket = 'uni'; ageNum = 21 + Math.floor(cryptoRandomFloat() * 4); }
+      else { stageBucket = 'adult'; ageNum = 25 + Math.floor(cryptoRandomFloat() * 14); }
+    }
+  }
+
+  const age = `${ageNum}岁`;
+  const gradeNames = { 1: '高一', 2: '高二', 3: '高三' };
+  let dept = '';
+  if (stageBucket === 'hs') {
+    if (origin === '华族名门' || tier === 'A' || tier === 'S') dept = '一科生（银樱花冠）';
+    else if (origin === '财阀官僚' || tier === 'B') dept = pick(['一科生（银樱花冠）', '二科生（普通实技班）']);
+    else dept = pick(['二科生（普通实技班）', '三科生（杂草班）']);
+  } else if (stageBucket === 'uni') {
+    dept = pick(['圣樱院大学部（白金真理塔）', '圣樱院大学部（联合魔导研究所）', '圣樱院大学部（实技专修院）']);
+  } else {
+    dept = isForeign ? foreignResObj.label.split('（')[0] : pick(['新东京成年魔导精英', '圣樱院成年教职/校医圈', '首都圈政商名流圈']);
+  }
+
+  const gradeLabel = stageBucket === 'hs'
+    ? (isForeign ? `圣樱院${gradeNames[hsGrade]}·${dept}（${foreignResObj.key === 'returnee_hs' ? '外籍归国子女' : '国际交换生'}）` : `圣樱院${gradeNames[hsGrade]}·${dept}（${origin}）`)
+    : (stageBucket === 'uni'
+      ? (isForeign ? `${dept}（外籍联合培养留学生）` : `${dept}（${origin}）`)
+      : (isForeign ? `${foreignResObj.label.split('（')[0]}` : `${dept}（${origin}）`));
+
+  // Step 2: Combat Class & Social Job / Part-Time / Side-Hustle
+  const combatClass = pick(COMBAT_CLASSES);
+  const hsPool = (pools.jobHS && pools.jobHS.length) ? pools.jobHS : FALLBACK_POOLS.jobHS;
+  const adPool = (pools.jobAdult && pools.jobAdult.length) ? pools.jobAdult : FALLBACK_POOLS.jobAdult;
+
+  let jobType = '', socialJob = '';
+  if (stageBucket === 'hs') {
+    // High schoolers MUST NEVER hold full-time adult posts!
+    if (cryptoRandomFloat() < 0.28) {
+      jobType = '专心学业与社团';
+      socialJob = `${pick(HS_CLUBS)}（无校外打工）`;
+    } else {
+      const pickedJob = pick(hsPool);
+      const isSide = /Coser|写真|博主|暗网|盲盒|陪伴|女王|荷官|地偶|伴游/.test(pickedJob);
+      jobType = isSide ? '副职(在校生)' : '兼职(在校生)';
+      socialJob = `${pickedJob}（兼${pick(HS_CLUBS)}）`;
+    }
+  } else if (stageBucket === 'uni') {
+    if (cryptoRandomFloat() < 0.5) {
+      const pickedJob = pick(hsPool);
+      jobType = '副职/兼职(大学部)';
+      socialJob = pickedJob;
+    } else {
+      jobType = '正式/特聘职业(大学部)';
+      socialJob = pick(adPool);
+    }
+  } else {
+    jobType = '正式全职';
+    if (isForeign && foreignResObj && foreignResObj.fixedJobs && cryptoRandomFloat() < 0.65) {
+      socialJob = pick(foreignResObj.fixedJobs);
+    } else {
+      socialJob = pick(adPool);
+    }
+  }
+
+  // Step 3: Race, Name, Skin, Body (Foreign H/3+ floor strictly preserved)
   if (isForeign) {
     const r = pick(RACE_PROFILES);
     raceLabel = r.label;
     lang = r.lang;
-    residency = pick(FOREIGN_RESIDENCIES);
     skin = pick(r.skins);
     body = pick(r.bodies);
     raceImg = r.img;
     nm = r.id === 'hafu' ? `${pick(r.ln)}·${pick(r.fn)}` : `${pick(r.fn)}·${pick(r.ln)}`;
   } else {
-    const origin = opts.origin || pick(['庶民', '财阀官僚', '华族名门']);
     const sur = origin === '华族名门' ? pick(pools.surC) : (origin === '财阀官僚' ? pick(pools.surY) : pick(pools.surF));
     nm = sur + pick(pools.given);
-    const hiBody = pools.body.length >= 6 ? pools.body.slice(Math.floor(pools.body.length / 2)) : pools.body;
-    body = pick(hiBody);
+    let bodyPool = pools.body;
+    if (stageBucket === 'hs') {
+      bodyPool = hsGrade <= 2 ? pools.body.slice(1, Math.min(pools.body.length, 8)) : pools.body.slice(3, Math.min(pools.body.length, 10));
+    } else if (pools.body.length >= 6) {
+      bodyPool = pools.body.slice(Math.floor(pools.body.length / 2));
+    }
+    body = pick(bodyPool.length ? bodyPool : pools.body);
     skin = pick(['冷雪白', '冷粉白', '象牙白', '自然嫩黄皮', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色']);
   }
 
@@ -683,9 +826,18 @@ export function rollFullSkeleton(pools, opts = {}) {
   const faceShape = pick(pools.faceShape || ['鹅蛋百搭脸']);
   const hCol = pick(pools.hairCol);
   const eCol = pick(pools.eyeCol);
+  const identitySummary = `${gradeLabel}｜战斗:${combatClass}｜${jobType}:${socialJob}`;
 
   const sk = {
     name: nm,
+    age,
+    stageBucket,
+    gradeLabel,
+    dept,
+    combatClass,
+    jobType,
+    socialJob,
+    identitySummary,
     isForeign,
     raceLabel,
     raceImg,
@@ -695,7 +847,7 @@ export function rollFullSkeleton(pools, opts = {}) {
     hairColor: hCol,
     eyeColor: eCol,
     stockingColor: skCol,
-    origin: isForeign ? raceLabel : (opts.origin || '本土居民'),
+    origin: isForeign ? raceLabel : origin,
     body,
     will,
     hairName: hairObj.name,

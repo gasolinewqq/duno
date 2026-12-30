@@ -874,7 +874,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.4.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.5.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1122,7 +1122,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.4.1] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.5.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) renderScreen(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

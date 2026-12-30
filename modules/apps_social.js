@@ -153,13 +153,14 @@ export async function refreshLiveRooms() {
     const forceForeign = (i === 3 || i === 5);
     const sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
     const rank = pick(ranks);
-    const age = `${19 + Math.floor(Math.random() * 13)}岁`;
+    const age = sk.age;
     const naiPrompt = buildNai45Prompt(sk, theme.scene);
     const room = {
       id: 'live_' + Date.now() + '_' + i,
       streamer: sk.name,
       age,
       rank,
+      role: sk.identitySummary,
       raceLabel: sk.raceLabel,
       body: sk.body,
       will: sk.will,
@@ -170,7 +171,7 @@ export async function refreshLiveRooms() {
       themeTag: theme.tag,
       title: theme.title,
       naiPrompt,
-      scene: `${sk.name}（${sk.body} · ${sk.raceLabel}）正在「${theme.title}」直播间内整理${sk.stockingColor || ''}丝袜，微红着脸颊凝视镜头等待贵宾指令。`,
+      scene: `${sk.name}（${sk.age} · ${sk.identitySummary} · ${sk.body}）正在「${theme.title}」直播间内整理${sk.stockingColor || ''}丝袜，微红着脸颊凝视镜头等待贵宾指令。`,
       danmaku: [{ 用户: '暗网VIP07', 内容: '这身段配丝袜绝了，今晚准备砸暗网点看破防！', 打赏: '' }],
       progress: 10,
       coverImgId: '',
@@ -184,7 +185,7 @@ export async function refreshLiveRooms() {
       source: '夜场直播主播(EJS)',
       rank,
       age,
-      role: `暗网夜场主播 · ${theme.tag}`,
+      role: `${sk.identitySummary} · 暗网主播(${theme.tag})`,
       raceLabel: sk.raceLabel,
       body: sk.body,
       will: sk.will,

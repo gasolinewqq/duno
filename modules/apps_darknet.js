@@ -165,6 +165,7 @@ export function renderBountyApp(ui) {
           ${p && (p.身材体型 || p.性格 || p.五官肌发) ? `
             <div class="dp-kv">
               <div><b>核心目标设定：</b>${esc(t.目标)}（${esc(p.年龄 || '')} · ${esc(p.身材体型 || '')} · 意志:${esc(p.意志等级 || '普通')}）</div>
+              ${p.身份职业 ? `<div><b>身份与职业：</b>${esc(p.身份职业)}</div>` : ''}
               ${p.性格 ? `<div><b>性格：</b>${esc(p.性格)}</div>` : ''}
               ${p.五官肌发 ? `<div><b>五官肌发：</b>${esc(p.五官肌发)}</div>` : ''}
               ${p.日常穿搭 ? `<div><b>日常穿搭：</b>${esc(p.日常穿搭)}</div>` : ''}
@@ -202,12 +203,18 @@ export function renderBountyApp(ui) {
 
 function makeBuiltinSkeleton(b, pools) {
   const fallback = rollFullSkeleton(pools, { forceLocal: true });
+  const idStr = b.fullIdentity || b.identity || '圣樱院在籍人员';
   const sk = {
     name: b.name,
     isForeign: /异域|混血|北欧|斯拉夫|拉美|黑皮/.test(b.raceLabel || ''),
     age: b.age || '18岁',
+    gradeLabel: idStr,
+    combatClass: fallback.combatClass,
+    jobType: '内置设定身份',
+    socialJob: idStr,
+    identitySummary: `${idStr}｜战斗:${fallback.combatClass}`,
     raceLabel: b.raceLabel || '世界书内置角色',
-    residency: b.fullIdentity || b.identity || '圣樱院在籍人员',
+    residency: idStr,
     body: b.body || fallback.body,
     will: /四阶|五阶|圣域/.test(b.rank) ? '坚固' : '普通',
     personality: b.personality || fallback.personality,
@@ -248,9 +255,8 @@ export async function apiRefreshBountyBatch() {
       }
     }
     if (!sk) {
-      sk = rollFullSkeleton(pools, { forceForeign: i === 3 && cryptoRandomFloat() < 0.5 });
+      sk = rollFullSkeleton(pools, { tier, forceForeign: i === 3 && cryptoRandomFloat() < 0.5 });
       name = sk.name;
-      sk.age = sk.isForeign ? `${21 + Math.floor(cryptoRandomFloat() * 8)}岁` : `${18 + Math.floor(cryptoRandomFloat() * 10)}岁`;
     }
     usedNames.add(name);
 
@@ -260,7 +266,6 @@ export async function apiRefreshBountyBatch() {
       let rSk = rollFullSkeleton(pools, { forceForeign: sk.isForeign && cryptoRandomFloat() < 0.6 });
       if (usedNames.has(rSk.name)) rSk = rollFullSkeleton(pools);
       usedNames.add(rSk.name);
-      rSk.age = `${18 + Math.floor(cryptoRandomFloat() * 18)}岁`;
       relSkels.push(rSk);
     }
 
@@ -270,12 +275,12 @@ export async function apiRefreshBountyBatch() {
   const cfg = loadConfig();
   const skelText = batchSkels.map(b => {
     const relLine = b.relSkels.map((rs, k) =>
-      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜血统:${rs.raceLabel}｜体型:${rs.body}｜性格:${rs.personality}｜五官:${rs.faceHair}｜穿搭:${rs.outfit}`
+      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜身份:${rs.identitySummary}｜血统:${rs.raceLabel}｜体型:${rs.body}｜性格:${rs.personality}｜五官:${rs.faceHair}｜穿搭:${rs.outfit}`
     ).join('\n');
-    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age || '20岁'}｜血统:${b.sk.raceLabel}｜体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
+    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age}｜学段身份:${b.sk.identitySummary}｜血统:${b.sk.raceLabel}｜体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
   }).join('\n\n');
 
-  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、体型、五官、性格；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
+  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、高几/大学/成年身份与兼职/副职/全职职业、体型、五官、性格；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
   const raw = await callDarknetLLM(cfg.prompts.bounty, userPrompt, { jsonMode: true, maxTokens: 3800 });
   const parsed = extractJsonBlock(raw);
   const list = Array.isArray(parsed?.任务列表) ? parsed.任务列表 : (Array.isArray(parsed) ? parsed : [parsed]);
@@ -303,8 +308,9 @@ export async function apiRefreshBountyBatch() {
 
       const relNames = [targetName + '（核心目标）', ...relProfiles.map(x => `${x.姓名}（${x.关系}）`)];
       const profile = {
-        年龄: b.sk.age || (b.sk.isForeign ? '24岁' : '20岁'),
+        年龄: b.sk.age || '20岁',
         魔导阶级: item.魔导阶级 || b.rank,
+        身份职业: b.sk.identitySummary || '',
         血统人种: b.sk.raceLabel,
         身材体型: b.sk.body,
         意志等级: b.sk.will,
@@ -342,6 +348,7 @@ export async function apiRefreshBountyBatch() {
       upsertCharacterArchive({
         name: targetName,
         source: `悬赏目标(${item.等级 || b.tier}级)`,
+        role: profile.身份职业 || '',
         rank: profile.魔导阶级,
         age: profile.年龄,
         raceLabel: b.sk.raceLabel,
@@ -486,22 +493,20 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     sourceLabel = `世界书内置角色(${b.name})`;
   } else {
     sk = rollFullSkeleton(pools, {
+      trackId: track.id,
+      tier: pickedRank.tier,
       forceForeign: track.id === 'foreign',
       origin: track.id === 'noble' ? '华族名门' : (track.id === 'career' ? '财阀官僚' : undefined)
     });
-    age = track.id === 'milf' ? `${35 + Math.floor(cryptoRandomFloat() * 11)}岁` : (track.id === 'campus' ? `${19 + Math.floor(cryptoRandomFloat() * 3)}岁` : `${21 + Math.floor(cryptoRandomFloat() * 10)}岁`);
+    age = sk.age;
   }
 
   // Also roll 2 independent related-person skeletons so related people come from true crypto-random pools too!
-  const relSkels = [0, 1].map(() => {
-    const r = rollFullSkeleton(pools, { forceForeign: track.id === 'foreign' && cryptoRandomFloat() < 0.6 });
-    r.age = `${18 + Math.floor(cryptoRandomFloat() * 18)}岁`;
-    return r;
-  });
-  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜血统:${r.raceLabel}｜体型:${r.body}｜性格:${r.personality}｜五官:${r.faceHair}｜穿搭:${r.outfit}`).join('\n');
+  const relSkels = [0, 1].map(() => rollFullSkeleton(pools, { forceForeign: track.id === 'foreign' && cryptoRandomFloat() < 0.6 }));
+  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜身份:${r.identitySummary}｜血统:${r.raceLabel}｜体型:${r.body}｜性格:${r.personality}｜五官:${r.faceHair}｜穿搭:${r.outfit}`).join('\n');
 
   const cfg = loadConfig();
-  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身材:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
+  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜学段身份:${sk.identitySummary}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身材:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】（含各自高几/大学/成年与兼职/副职/全职身份）补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
   const raw = await callDarknetLLM(cfg.prompts.intel, userPrompt, { jsonMode: true });
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
@@ -511,8 +516,10 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     年龄: age,
     魔导阶级: pickedRank.full,
     赛道标签: data.赛道标签 || track.label,
-    职业类别: track.cat,
-    具体职业: data.具体职业 || track.label,
+    职业类别: sk.jobType || track.cat,
+    具体职业: sk.identitySummary || data.具体职业 || track.label,
+    学段科别: sk.gradeLabel || '',
+    战斗职业: sk.combatClass || '',
     血统人种: sk.raceLabel,
     身材体型: sk.body,
     意志等级: sk.will,
