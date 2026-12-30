@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 8;
+export const DEFAULT_PROMPTS_VERSION = 9;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -271,7 +271,11 @@ ${CHAR_YAML_CORE_RULES}
   wardrobeGen: `你是《现代魔导学院》暗网高定服饰设计师（严格遵循《着装与外貌铁律》：禁胸罩 + 高导魔极薄半透面料显肉感 + 蕾丝内裤 + 过膝/连裤丝袜 + 长手套 + 适配鞋履）。
 根据玩家需求设计一套细节拉满、极具色气张力与材质反差的套装，并输出配套 NovelAI V4.5 (N5) 全小写空格分词标签！
 严格返回单个合法 JSON 对象：
-{"套装名":"...","风格":"都会系|和风系|古风系|夜场私密","分类":"套装|制服|礼服|私密情趣","上衣款式":"...","丝袜款型":"...","丝袜颜色":"...","丝袜材质质感":"...","手套款型":"...","手套颜色":"...","高跟款式":"...","高跟跟高cm":10,"外搭":"无或具体轻薄真丝开衫描述","内裤款式":"...","套装详情":"90~150字包含上装/下装/袜/鞋/质感剪裁的详尽说明","标签":["丝袜","高跟鞋"],"生图英文标签":"sheer blouse, tight pencil skirt, glossy black pantyhose, elbow gloves, high heels, no bra"}`
+{"套装名":"...","风格":"都会系|和风系|古风系|夜场私密","分类":"套装|制服|礼服|私密情趣","上衣款式":"...","丝袜款型":"...","丝袜颜色":"...","丝袜材质质感":"...","手套款型":"...","手套颜色":"...","高跟款式":"...","高跟跟高cm":10,"外搭":"无或具体轻薄真丝开衫描述","内裤款式":"...","套装详情":"90~150字包含上装/下装/袜/鞋/质感剪裁的详尽说明","标签":["丝袜","高跟鞋"],"生图英文标签":"sheer blouse, tight pencil skirt, glossy black pantyhose, elbow gloves, high heels, no bra"}`,
+
+  clubLore: `你是《现代魔导学院》社团势力首席设定师。请根据社团名称、类别（主要社团/兴趣社团）与玩家给出的补充方向，生成一套极具圣樱院风貌、色气张力与可玩性的社团深度设定！
+严格返回单个合法 JSON 对象：
+{"社团理念":"70~120字社团宗旨、历史传统与表面口号","平时安排":"60~100字周一至周五放学后日常部活流程与场地设施","周末安排":"60~100字周末特训、校外合宿或秘会安排","成员待遇":"60~100字学分加成、津贴/暗网点分红、器材与权限福利","独有潜规则":"70~120字只有社团内部知道的色情反差传统、更衣室/部活室隐藏机制与顾问特权","活动列表":[{"活动名":"...","时段":"平时放学|周末全天|深夜秘会","地点":"...","内容详情":"80~120字可参与互动流程与反差福利描写","收益":"如：好感+10 / 魔导熟练度+8% / 暗网把柄线索"}]}`
 };
 
 let _cfgCache = null;
@@ -351,6 +355,8 @@ function normalizeState(raw) {
     bets: Array.isArray(r.bets) ? r.bets : [],
     cadTargets: r.cadTargets && typeof r.cadTargets === 'object' ? r.cadTargets : {},
     clubRoster: r.clubRoster && typeof r.clubRoster === 'object' ? r.clubRoster : {},
+    customClubs: Array.isArray(r.customClubs) ? r.customClubs : [],
+    clubLoreMap: r.clubLoreMap && typeof r.clubLoreMap === 'object' ? r.clubLoreMap : {},
     wardrobeItems: Array.isArray(r.wardrobeItems) ? r.wardrobeItems : [],
     deduceState: r.deduceState && typeof r.deduceState === 'object' ? r.deduceState : null,
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],

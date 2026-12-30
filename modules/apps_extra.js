@@ -8,7 +8,7 @@ import { readMvuVars, writeMvuVars, getSTContext } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { cryptoRandomFloat } from './worldbook.js';
-import { collectUnifiedCharacters, avatarHtml } from './apps_archive.js';
+import { collectUnifiedCharacters, filterCharactersByBucket, avatarHtml } from './apps_archive.js';
 
 function appendHistory(text, tag = '系统') {
   const st = loadPhoneState();
@@ -406,11 +406,24 @@ export function renderCadApp(ui) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const allChars = collectUnifiedCharacters();
-  const candidates = allChars.filter(c => c.isMvuLive || /CAD|遥控|后门|直播|情报|悬赏|世界书/.test(c.sources.join(' '))).slice(0, 50);
-  const selectedName = ui.cadTarget || (candidates[0]?.name || '');
+  const cadBucket = ui.cadCharBucket || 'all';
+  const cadQuery = String(ui.cadCharSearch || '').trim();
+  const candidates = filterCharactersByBucket(allChars, cadBucket, cadQuery);
+  const selectedName = (ui.cadTarget && allChars.some(c => c.name === ui.cadTarget))
+    ? ui.cadTarget
+    : (candidates[0]?.name || allChars[0]?.name || '');
   const curMvu = sd.魔导士 && selectedName ? sd.魔导士[selectedName] : null;
   const curChar = allChars.find(c => c.name === selectedName) || null;
   const lastLog = st.cadTargets?.[selectedName] || null;
+  const cadBuckets = [
+    ['all', `全部(${allChars.length})`],
+    ['mvu', `MVU(${filterCharactersByBucket(allChars, 'mvu').length})`],
+    ['crossover', `同人(${filterCharactersByBucket(allChars, 'crossover').length})`],
+    ['hs', `高中(${filterCharactersByBucket(allChars, 'hs').length})`],
+    ['uni', `大学(${filterCharactersByBucket(allChars, 'uni').length})`],
+    ['adult', `成年(${filterCharactersByBucket(allChars, 'adult').length})`],
+    ['api', `API(${filterCharactersByBucket(allChars, 'api').length})`]
+  ];
 
   return `
     <div class="dp-card accent">
@@ -421,13 +434,17 @@ export function renderCadApp(ui) {
         </div>
         <span class="dp-badge rose" style="flex:0 0 auto">暗频加密</span>
       </div>
-      ${candidates.length === 0 ? `<div class="dp-empty">暂无可选目标，请先从档案库/悬赏/直播生成角色</div>` : `
-        <div class="dp-field" style="margin-top:8px">
-          <span class="dp-label">选择遥控目标（共 ${candidates.length} 名待调校对象）</span>
-          <select class="dp-select" id="dp-cad-target-sel">
-            ${candidates.map(c => `<option value="${esc(c.name)}" ${c.name === selectedName ? 'selected' : ''}>${esc(c.name)}${c.isMvuLive ? ' [MVU在册]' : ''} · ${esc(c.rank || c.role || '')}</option>`).join('')}
-          </select>
-        </div>`}
+      <div class="dp-chip-group" style="margin-top:6px">
+        ${cadBuckets.map(([id, lb]) => `<button class="dp-chip ${cadBucket === id ? 'active' : ''}" data-act="cad-char-bucket" data-val="${id}">${lb}</button>`).join('')}
+      </div>
+      <div class="dp-grid-2" style="margin-top:8px">
+        <input class="dp-input" id="dp-cad-char-q" value="${esc(ui.cadCharSearch || '')}" placeholder="搜索目标姓名/身份...">
+        <select class="dp-select" id="dp-cad-target-sel">
+          ${candidates.length === 0
+            ? `<option value="">当前筛选无匹配目标</option>`
+            : candidates.map(c => `<option value="${esc(c.name)}" ${c.name === selectedName ? 'selected' : ''}>${esc(c.name)}${c.isMvuLive ? ' [MVU]' : ''}${c.isCrossover ? ' [同人]' : ''} · ${esc((c.rank || c.role || '').slice(0, 14))}</option>`).join('')}
+        </select>
+      </div>
     </div>
 
     ${selectedName ? `
@@ -538,12 +555,23 @@ function buildDeduceContextPayload() {
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const recentChat = getRecentChatExcerpt(count);
   const lwb = readLittleWhiteBoxMemory();
+  const lwbEvents = Array.isArray(lwb)
+    ? lwb.slice(0, 6)
+    : (Array.isArray(lwb?.events) ? lwb.events.slice(0, 6) : []);
+  const lwbFacts = Array.isArray(lwb?.facts) ? lwb.facts.slice(0, 6) : [];
+  const lwbArcs = Array.isArray(lwb?.arcs) ? lwb.arcs.slice(0, 4) : [];
   return {
     contextCount: count,
     payload: {
       读取条数设定: count,
       最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
-      小白X正文记忆摘要: lwb.slice(0, 4),
+      小白X正文记忆摘要: {
+        已连接: !!lwb?.connected,
+        总览: lwb?.summaryText || '',
+        事件摘要: lwbEvents,
+        核心事实: lwbFacts,
+        剧情弧线: lwbArcs
+      },
       主角状态: { 境界: sd.主角?.境界, 身份: sd.主角?.身份, 暗网点数: sd.主角?.暗网点数, 暗网声望: sd.主角?.暗网声望, 信用点: sd.主角?.魔导信用点 },
       学园与社团: {
         日期: sd.学园?.当前日期, 时段: sd.学园?.当前时段, 地点: sd.学园?.当前地点, 危机程度: sd.学园?.危机程度,

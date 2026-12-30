@@ -5,7 +5,7 @@ import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive } fr
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, findCrossoverCharTag, buildCharacterNaiFromWorldbook } from './worldbook.js';
 
 export const MARKET_CATALOG = [
   { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
@@ -139,12 +139,24 @@ export function renderBountyApp(ui) {
       ${tabs.map(([id, lb]) => `<button class="dp-tab ${filter === id ? 'active' : ''}" data-act="bounty-filter" data-val="${id}">${lb}</button>`).join('')}
     </div>
 
+    ${filtered.length > 0 ? `
+      <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
+        <span class="dp-sub">共 ${filtered.length} 单 · 点击卡片右侧「展开/收起」可折叠任务</span>
+        <div class="dp-row" style="gap:5px">
+          <button class="dp-btn sm" data-act="bounty-expand-all" data-val="1">全部展开</button>
+          <button class="dp-btn sm" data-act="bounty-expand-all" data-val="0">全部收起</button>
+        </div>
+      </div>
+    ` : ''}
+
     ${filtered.length === 0 ? `<div class="dp-empty">暂无此分类悬赏委托<br>点击上方按钮，一次性由 API 生成 4 单完整任务与全员档案</div>` : filtered.map(([title, t]) => {
       const p = t.目标档案 || (sd.暗网情报库 && sd.暗网情报库[t.目标]) || {};
       const relProfiles = Array.isArray(t.相关人员档案) ? t.相关人员档案 : [];
       const isOpen = t.状态 === '可接取';
       const isAct = t.状态 === '进行中';
       const stCls = isAct ? 'rose' : (isOpen ? 'cyan' : (t.状态 === '已完成' ? 'emerald' : 'danger'));
+      const expMap = ui.bountyExpanded && typeof ui.bountyExpanded === 'object' ? ui.bountyExpanded : {};
+      const isExpanded = title in expMap ? !!expMap[title] : (filtered.length <= 2 || isAct);
       return `
         <div class="dp-card ${isAct ? 'accent' : ''}">
           <div class="dp-card-head" style="align-items:flex-start">
@@ -157,37 +169,43 @@ export function renderBountyApp(ui) {
               </div>
               <div class="dp-card-title">${esc(title)}</div>
             </div>
-            <div class="dp-shop-price" style="flex:0 1 auto">${esc(t.报酬 || '15暗网点')}</div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:0 0 auto">
+              <div class="dp-shop-price">${esc(t.报酬 || '15暗网点')}</div>
+              <button class="dp-btn sm" data-act="bounty-toggle" data-title="${esc(title)}">${isExpanded ? '收起详情 ▲' : '展开详情 ▼'}</button>
+            </div>
           </div>
           <div class="dp-sub">核心目标：<b style="color:#fdf2f8">${esc(t.目标 || '未知')}</b> · 委托人：${esc(t.委托人 || '匿名')} · 期限：${esc(t.期限 || '7天')} · 风险：${esc(t.风险 || '中')}</div>
-          <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
 
-          ${p && (p.身材体型 || p.性格 || p.五官肌发) ? `
-            <div class="dp-kv">
-              <div><b>核心目标设定：</b>${esc(t.目标)}（${esc(p.年龄 || '')} · ${esc(p.身材体型 || '')} · 意志:${esc(p.意志等级 || '普通')}）</div>
-              ${p.身份职业 ? `<div><b>身份与职业：</b>${esc(p.身份职业)}</div>` : ''}
-              ${p.性格 ? `<div><b>性格：</b>${esc(p.性格)}</div>` : ''}
-              ${p.五官肌发 ? `<div><b>五官肌发：</b>${esc(p.五官肌发)}</div>` : ''}
-              ${p.日常穿搭 ? `<div><b>日常穿搭：</b>${esc(p.日常穿搭)}</div>` : ''}
-              ${p.偶遇地点 ? `<div><b>偶遇地点：</b>${esc(p.偶遇地点)}（${esc(p.常去原因 || '')}）</div>` : ''}
-              ${p.隐秘弱点与背景 ? `<div><b>隐秘弱点：</b>${esc(p.隐秘弱点与背景)}</div>` : ''}
-            </div>` : ''}
+          ${isExpanded ? `
+            <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
 
-          ${relProfiles.length ? `
-            <div class="dp-kv" style="border-color:rgba(167,139,250,0.3)">
-              <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员完整档案（共 ${relProfiles.length} 人 · 已自动存入人物档案库）</div>
-              ${relProfiles.map(rp => `
-                <div style="padding:6px 0;border-top:1px solid rgba(255,255,255,0.06)">
-                  <div><b>${esc(rp.姓名 || '关联人物')}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
-                  ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
-                  ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
-                  ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
-                  <div class="dp-row" style="margin-top:4px">
-                    <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rp.姓名 || '')}">${ico('archive')}档案</button>
-                    <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rp.姓名 || '')}">${ico('userPlus')}加好友</button>
-                  </div>
-                </div>`).join('')}
-            </div>` : ''}
+            ${p && (p.身材体型 || p.性格 || p.五官肌发) ? `
+              <div class="dp-kv">
+                <div><b>核心目标设定：</b>${esc(t.目标)}（${esc(p.年龄 || '')} · ${esc(p.身材体型 || '')} · 意志:${esc(p.意志等级 || '普通')}）</div>
+                ${p.身份职业 ? `<div><b>身份与职业：</b>${esc(p.身份职业)}</div>` : ''}
+                ${p.性格 ? `<div><b>性格：</b>${esc(p.性格)}</div>` : ''}
+                ${p.五官肌发 ? `<div><b>五官肌发：</b>${esc(p.五官肌发)}</div>` : ''}
+                ${p.日常穿搭 ? `<div><b>日常穿搭：</b>${esc(p.日常穿搭)}</div>` : ''}
+                ${p.偶遇地点 ? `<div><b>偶遇地点：</b>${esc(p.偶遇地点)}（${esc(p.常去原因 || '')}）</div>` : ''}
+                ${p.隐秘弱点与背景 ? `<div><b>隐秘弱点：</b>${esc(p.隐秘弱点与背景)}</div>` : ''}
+              </div>` : ''}
+
+            ${relProfiles.length ? `
+              <div class="dp-kv" style="border-color:rgba(167,139,250,0.3)">
+                <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员完整档案（共 ${relProfiles.length} 人 · 已自动存入人物档案库）</div>
+                ${relProfiles.map(rp => `
+                  <div style="padding:6px 0;border-top:1px solid rgba(255,255,255,0.06)">
+                    <div><b>${esc(rp.姓名 || '关联人物')}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
+                    ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
+                    ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
+                    ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
+                    <div class="dp-row" style="margin-top:4px">
+                      <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rp.姓名 || '')}">${ico('archive')}档案</button>
+                      <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rp.姓名 || '')}">${ico('userPlus')}加好友</button>
+                    </div>
+                  </div>`).join('')}
+              </div>` : ''}
+          ` : ''}
 
           <div class="dp-row" style="margin-top:10px">
             ${isOpen ? `<button class="dp-btn primary sm" data-act="bounty-accept" data-title="${esc(title)}">${ico('check')}接受任务</button>` : ''}
@@ -223,7 +241,13 @@ function makeBuiltinSkeleton(b, pools) {
     meiki5d: fallback.meiki5d,
     background: b.background || ''
   };
-  sk.imgPromptHint = sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${b.name}, anime woman, ${sk.isForeign ? 'voluptuous curvy body' : 'japanese school uniform or elegant outfit'}, stockings, detailed eyes`);
+  sk.imgPromptHint = buildCharacterNaiFromWorldbook({
+    name: b.name,
+    raceLabel: b.raceLabel,
+    body: b.body,
+    faceHair: b.faceHair,
+    outfit: b.outfit
+  });
   return sk;
 }
 
@@ -843,43 +867,49 @@ export function renderAuctionApp() {
   const st = loadPhoneState();
   const items = st.auctionItems || [];
   return `
-    <div class="dp-card gold">
-      <div class="dp-card-head">
-        <div style="min-width:0;flex:1">
-          <div class="dp-card-title" style="color:#fde68a">里·樱华深夜绝密拍卖场</div>
-          <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 限量孤品/把柄/名门私密契约竞拍</div>
-        </div>
-        <span class="dp-badge gold" style="flex:0 0 auto">${items.filter(i => !i.sold).length} 件在拍</span>
-      </div>
-      <button class="dp-btn gold full" data-act="auction-refresh">${ico('spark')}开启新一轮深夜拍品目录</button>
-    </div>
-    ${items.length === 0 ? `
-      <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">深夜暗拍场尚未开槌</div>
-        <div class="dp-sub" style="line-height:1.6">
-          • 点击上方「开启新一轮深夜拍品目录」将从当前世界观与在籍角色中抽取 3 件绝密拍品（名门私密影像原盘、CAD后门奴役契约、异域高定丝袜套盒等）。<br>
-          • 支持逐轮加价（+3 点）抢拍或直接一口价拿下，拍品成交后立即写入 MVU <code>主角.物品栏</code>。
-        </div>
-      </div>` : items.map(it => {
-      const descTxt = String(it.desc || '').trim() || '暗网匿名席位寄售的高张力绝密孤品，成交即刻归入主角物品栏并可直接带入正文剧情兑现。';
-      return `
-      <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}">
-        <div class="dp-card-title" style="margin-bottom:6px">${esc(it.name)}</div>
-        <div class="dp-row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:6px">
-          <div class="dp-row" style="gap:6px;min-width:0;flex:1;flex-wrap:nowrap">
-            <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}" style="flex:0 0 auto">${it.sold ? '已落槌' : '竞价中'}</span>
-            <span class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">叫价：${esc(it.bidder || '暗网匿名席位')}</span>
+    <div class="dp-home-wrap">
+      <div class="dp-card gold" style="margin-bottom:0">
+        <div class="dp-card-head">
+          <div style="min-width:0;flex:1">
+            <div class="dp-card-title" style="color:#fde68a">里·樱华深夜绝密拍卖场</div>
+            <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 限量孤品/把柄/名门私密契约竞拍</div>
           </div>
-          <span class="dp-shop-price" style="flex:0 0 auto;white-space:nowrap">${it.price} 暗网点</span>
+          <span class="dp-badge gold" style="flex:0 0 auto">${items.filter(i => !i.sold).length} 件在拍</span>
         </div>
-        <div class="dp-shop-desc" style="white-space:pre-line;border:1px solid rgba(255,255,255,0.06)">${esc(descTxt)}</div>
-        ${it.sold ? `<div class="dp-sub" style="margin-top:8px;color:#6ee7b7;font-weight:700">✓ 已归入主角物品栏</div>` : `
-          <div class="dp-grid-2" style="margin-top:10px">
-            <button class="dp-btn sm full" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 点</button>
-            <button class="dp-btn gold sm full" data-act="auction-buyout" data-id="${it.id}">一口价 ${it.price + 6} 点</button>
-          </div>`}
-      </div>`;
-    }).join('')}
+        <button class="dp-btn gold full" data-act="auction-refresh">${ico('spark')}开启新一轮深夜拍品目录</button>
+      </div>
+      ${items.length === 0 ? `
+        <div class="dp-card" style="margin-bottom:0">
+          <div class="dp-card-title" style="margin-bottom:6px">深夜暗拍场尚未开槌</div>
+          <div class="dp-sub" style="line-height:1.6">
+            • 点击上方「开启新一轮深夜拍品目录」将从当前世界观与在籍角色中抽取 3 件绝密拍品（名门私密影像原盘、CAD后门奴役契约、异域高定丝袜套盒等）。<br>
+            • 支持逐轮加价（+3 点）抢拍或直接一口价拿下，拍品成交后立即写入 MVU <code>主角.物品栏</code>。
+          </div>
+        </div>` : items.map(it => {
+        const descTxt = String(it.desc || '').trim() || '暗网匿名席位寄售的高张力绝密孤品，成交即刻归入主角物品栏并可直接带入正文剧情兑现。';
+        return `
+        <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}" style="margin-bottom:0">
+          <div class="dp-shop-top">
+            <div style="min-width:0;flex:1 1 170px">
+              <div class="dp-row" style="gap:5px;margin-bottom:4px">
+                <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}">${it.sold ? '已落槌' : '竞价中'}</span>
+                <span class="dp-badge">叫价：${esc(it.bidder || '暗网匿名席位')}</span>
+              </div>
+              <div class="dp-card-title">${esc(it.name)}</div>
+            </div>
+            <div class="dp-shop-price">${it.price} 暗网点</div>
+          </div>
+          <div class="dp-shop-desc" style="white-space:normal;overflow:visible;height:auto;max-height:none">${esc(descTxt)}</div>
+          <div class="dp-shop-foot">
+            ${it.sold ? `<span class="dp-sub" style="color:#6ee7b7;font-weight:700">✓ 已归入主角物品栏</span>` : `
+              <div class="dp-grid-2" style="width:100%">
+                <button class="dp-btn sm full" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 点</button>
+                <button class="dp-btn gold sm full" data-act="auction-buyout" data-id="${it.id}">一口价 ${it.price + 6} 点</button>
+              </div>`}
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
   `;
 }
 
@@ -889,7 +919,7 @@ export async function apiRefreshAuction() {
   const raw = await callDarknetLLM(
     '你是里·樱华深夜地下拍卖官。请生成 3 件高张力拍卖孤品（如名门大小姐加密私照原盘、三阶魔导士暗频奴役契约、异域超模定制高定丝袜套盒），严格返回JSON，每件拍品必须包含完整70~120字的「描述」字段：{"拍品":[{"名称":"...","起拍点数":14,"描述":"70~120字下流肉欲细节与把柄/调教价值详情"}]}',
     `本场可关联参考目标：${s1.name}（${s1.body}）、${s2.name}（${s2.raceLabel}，${s2.body}）`,
-    { jsonMode: true }
+    { jsonMode: true, maxTokens: 1800 }
   );
   const parsed = extractJsonBlock(raw);
   const arr = Array.isArray(parsed?.拍品) ? parsed.拍品 : (Array.isArray(parsed?.items) ? parsed.items : []);

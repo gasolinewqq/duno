@@ -25,9 +25,16 @@ export async function getWorldInfoApi() {
 
 export async function listWorldbooks() {
   const mod = await getWorldInfoApi();
-  if (!mod) return [];
-  if (Array.isArray(mod.world_names)) return [...mod.world_names];
-  if (typeof window.world_names !== 'undefined' && Array.isArray(window.world_names)) return [...window.world_names];
+  if (mod) {
+    if (Array.isArray(mod.world_names)) return [...mod.world_names];
+    if (typeof window.world_names !== 'undefined' && Array.isArray(window.world_names)) return [...window.world_names];
+  }
+  try {
+    if (window.TavernHelper && typeof window.TavernHelper.getWorldbookNames === 'function') {
+      const names = await window.TavernHelper.getWorldbookNames();
+      if (Array.isArray(names)) return [...names];
+    }
+  } catch {}
   return [];
 }
 
@@ -49,8 +56,9 @@ export async function resolveActiveBookNames() {
     if (charWi && all.includes(charWi)) discovered.add(charWi);
   } catch {}
   if (!discovered.size) {
-    const pref = all.find(n => /现代魔导学院/.test(n)) || all[0];
-    if (pref) discovered.add(pref);
+    const prefs = all.filter(n => /现代魔导学院|魔导/.test(n));
+    if (prefs.length) prefs.forEach(n => discovered.add(n));
+    else if (all[0]) discovered.add(all[0]);
   }
   books = [...discovered];
   if (books.length) {
@@ -65,14 +73,25 @@ export async function resolveActiveBookNames() {
 export async function loadBookData(bookName) {
   if (!bookName) return null;
   const mod = await getWorldInfoApi();
-  if (!mod) return null;
-  try {
-    const data = await mod.loadWorldInfo(bookName);
-    return data && data.entries ? data : null;
-  } catch (e) {
-    console.warn('[DarkPhone] loadWorldInfo failed:', bookName, e);
-    return null;
+  if (mod) {
+    try {
+      const data = await mod.loadWorldInfo(bookName);
+      if (data && data.entries) return data;
+    } catch (e) {
+      console.warn('[DarkPhone] loadWorldInfo failed:', bookName, e);
+    }
   }
+  try {
+    if (window.TavernHelper && typeof window.TavernHelper.getWorldbook === 'function') {
+      const arr = await window.TavernHelper.getWorldbook(bookName);
+      if (Array.isArray(arr)) {
+        const entries = {};
+        arr.forEach((e, i) => { entries[String(e?.uid ?? i)] = e; });
+        return { entries };
+      }
+    }
+  } catch {}
+  return null;
 }
 
 export function estimateTokens(text) {
@@ -576,10 +595,11 @@ export async function scanWorldbookCharacters(force = false) {
         const figure = figM ? figM[1].replace(/\n\s+/g, ' ').trim() : '';
         const style1 = (ct.match(/Style_1:\s*"([^"]+)"/) || [])[1] || '';
         const rkM = (ident + ' ' + ct.slice(0, 800)).match(/((?:未入阶|无等级\(F级\)|一阶|二阶|三阶|四阶|五阶)[^\s\/|]*)/);
-        upsert(nm, {
+        const charBase = {
           source: `世界书条目(${bookName})`,
           bookName,
           uid: e.uid,
+          name: nm,
           age: age ? (/\d$/.test(age) ? age + '岁' : age) : '',
           role: ident,
           rank: rkM ? rkM[1] : '',
@@ -589,7 +609,10 @@ export async function scanWorldbookCharacters(force = false) {
           faceHair,
           outfit: style1,
           rawYaml: ct
-        });
+        };
+        charBase.isCrossover = !!findCrossoverCharTag(nm);
+        charBase.naiPrompt = buildCharacterNaiFromWorldbook(charBase);
+        upsert(nm, charBase);
       }
 
       // Pattern B: 在籍预设角色名录 (- 姓名: 描述)
@@ -608,7 +631,9 @@ export async function scanWorldbookCharacters(force = false) {
               bookName,
               role: desc,
               rank: rkM ? rkM[1].trim() : '',
-              body: bodyM ? bodyM[1].trim() : ''
+              body: bodyM ? bodyM[1].trim() : '',
+              isCrossover: !!findCrossoverCharTag(nm),
+              naiPrompt: buildCharacterNaiFromWorldbook({ name: nm, role: desc, body: bodyM ? bodyM[1].trim() : '' })
             });
           }
         }
@@ -619,6 +644,133 @@ export async function scanWorldbookCharacters(force = false) {
   const list = [...out.values()];
   _cachedWbChars = { key, list };
   return list;
+}
+
+export const CROSSOVER_CHAR_NAI_MAP = {
+  // 蔚蓝档案 Blue Archive
+  '调月莉音': 'rio (blue archive)', '生盐诺亚': 'noa (blue archive)', '尾刃康纳': 'kanna (blue archive)',
+  '伊洛玛丽': 'mari (blue archive)', '飞鸟马时': 'toki (blue archive)', '空崎日奈': 'hina (blue archive)',
+  '早濑优香': 'yuuka (blue archive)', '浦和花子': 'hanako (blue archive)', '一之濑明日奈': 'asuna (blue archive)',
+  // 绝区零 Zenless Zone Zero
+  '星见雅': 'hoshimi miyabi (zenless zone zero), fox ears', '月城柳': 'tsukishiro yanagi (zenless zone zero), glasses',
+  '薇薇安·班希': 'vivian banshee (zenless zone zero)', '波可娜·费雷尼': 'pulchra fellini (zenless zone zero)',
+  '伊芙琳·舒瓦利耶': 'evelyn chevalier (zenless zone zero)', '亚历山德丽娜·莎芭丝缇安': 'alexandrina sebastiane (zenless zone zero)',
+  '朱鸢': 'zhu yuan (zenless zone zero)', '耀嘉音': 'astra yao (zenless zone zero)',
+  '叶瞬光': 'ye shunguang (zenless zone zero)', '伊德海莉·墨菲': 'yidhari murphy (zenless zone zero)', '仪玄': 'yixuan (zenless zone zero)',
+  // 胜利女神 NIKKE
+  '吉尔提': 'guilty (nikke)', '坎西': 'quency (nikke)', '尼希利斯塔': 'nihilister (nikke)',
+  '布兰儿': 'blanc (nikke), bunny ears', '普丽瓦蒂': 'privaty (nikke)', '桃乐丝': 'dorothy (nikke)',
+  '梅登': 'maiden (nikke)', '毒蛇': 'viper (nikke)', '沃纶姆': 'volume (nikke)',
+  '海伦': 'helm (nikke)', '灰姑娘': 'cinderella (nikke)', '神罚': 'modernia (nikke)',
+  '玛律恰那': 'marciana (nikke)', '米哈拉': 'mihara (nikke)', '索达': 'soda (nikke)',
+  '艾玛': 'emma (nikke)', '诺亚尔': 'noir (nikke), bunny ears', '诺伊斯': 'noise (nikke)',
+  '迪塞尔': 'diesel (nikke)', '长发公主': 'rapunzel (nikke)', '阿妮斯': 'anis (nikke)',
+  '露菲': 'rupee (nikke)', '梅里': 'mary (nikke)', '特蕾娜': 'trina (nikke)',
+  // 碧蓝航线 Azur Lane
+  '吾妻': 'azuma (azur lane)', '云仙': 'unzen (azur lane)', '大凤': 'taihou (azur lane)',
+  '土佐': 'tosa (azur lane)', '樫野': 'kashino (azur lane), cow ears', '高雄': 'takao (azur lane)',
+  '鸟海': 'choukai (azur lane)', '爱宕': 'atago (azur lane), dog ears', '金刚': 'kongou (azur lane)',
+  '罗德尼': 'rodney (azur lane)', '普林斯顿': 'princeton (azur lane)', '企业': 'enterprise (azur lane)',
+  '光辉': 'illustrious (azur lane)', '兴登堡': 'hindenburg (azur lane), horns', '可畏': 'formidable (azur lane)',
+  '特伦托': 'trento (azur lane)', '不挠': 'indomitable (azur lane)', '埃吉尔': 'agir (azur lane), horns',
+  '镇海': 'chen hai (azur lane)', '凯尔圣': 'kersaint (azur lane)', '北卡罗来纳': 'north carolina (azur lane)',
+  '新泽西': 'new jersey (azur lane)', '腓特烈大帝': 'friedrich der grosse (azur lane)', '贝尔法斯特': 'belfast (azur lane)',
+  '圣女贞德': 'jeanne d arc (azur lane)', '圣路易斯': 'st. louis (azur lane)', '埃尔宾': 'elbing (azur lane)',
+  '天鹰': 'aquila (azur lane)', '定安': 'ting an (azur lane)', '扎拉': 'zara (azur lane)',
+  '新奥尔良': 'new orleans (azur lane)', '赫敏': 'hermione (azur lane)', '马赛曲': 'marseillaise (azur lane)',
+  '波拉': 'pola (azur lane)', '博尔扎诺': 'bolzano (azur lane)', '海因里希亲王': 'prinz heinrich (azur lane)',
+  '的里雅斯特': 'trieste (azur lane)', '苏维埃贝拉罗斯': 'sovetskaya belorussiya (azur lane)', '豪': 'howe (azur lane)',
+  '伏尔加': 'volga (azur lane)', '基洛夫': 'kirov (azur lane)', '古比雪夫': 'kuybyshev (azur lane)',
+  '恰巴耶夫': 'chapayev (azur lane)', '提康德罗加': 'ticonderoga (azur lane)', '吕佐夫': 'lutzow (azur lane)',
+  '甘古特': 'gangut (azur lane)', '福煦': 'foch (azur lane)', '雷根斯堡': 'regensburg (azur lane)',
+  '里诺': 'reno (azur lane)', '喀琅施塔得': 'kronstadt (azur lane)', '阿尔及利亚': 'algerie (azur lane)',
+  '敦刻尔克': 'dunkerque (azur lane)', '阿布鲁齐公爵': 'duca degli abruzzi (azur lane)', '柴郡': 'cheshire (azur lane), cat ears',
+  '哈尔滨': 'harbin (azur lane)', '黎塞留': 'richelieu (azur lane)', '阿尔汉格尔斯克': 'arkhangelsk (azur lane)',
+  '黛朵': 'dido (azur lane)', '利托里奥': 'littorio (azur lane)', '天狼星': 'sirius (azur lane)',
+  '特拉法尔加': 'trafalgar (azur lane)', '葛兹·冯·伯利欣根': 'gotz von berlichingen (azur lane)',
+  // 原神 & 崩铁 Genshin & HSR
+  '雷电将军': 'raiden shogun (genshin impact)', '千织': 'chiori (genshin impact)', '甘雨': 'ganyu (genshin impact), horns',
+  '丽莎': 'lisa (genshin impact)', '优菈': 'eula (genshin impact)', '克洛琳德': 'clorinde (genshin impact)',
+  '丝柯克': 'skirk (genshin impact)', '娜维娅': 'navia (genshin impact)', '爱可菲': 'escoffier (genshin impact)',
+  '琴': 'jean (genshin impact)', '申鹤': 'shenhe (genshin impact)', '罗莎莉亚': 'rosaria (genshin impact)',
+  '姬子': 'himeko (honkai: star rail)', '花火': 'sparkle (honkai: star rail)', '阿格莱雅': 'aglaea (honkai: star rail)',
+  '飞霄': 'feixiao (honkai: star rail)', '翡翠': 'jade (honkai: star rail)', '黄泉': 'acheron (honkai: star rail)',
+  '黑天鹅': 'black swan (honkai: star rail)', '阮·梅': 'ruan mei (honkai: star rail)', '镜流': 'jingliu (honkai: star rail)',
+  '卡芙卡（Kafka）': 'kafka (honkai: star rail)', '停云': 'tingyun (honkai: star rail), fox ears', '娜塔莎': 'natasha (honkai: star rail)',
+  '希露瓦·朗道': 'serval (honkai: star rail)', '大丽花（康士坦丝）': 'constance (honkai: star rail)',
+  // 约会大作战 / 刀剑神域 / 实教 / 其他经典同人
+  '樱岛麻衣': 'sakurajima mai (seishun buta yarou)', '霞之丘诗羽': 'kasumigaoka utaha (saekano)',
+  '喜多川海梦': 'kitagawa marin (sono bisque doll wa koi wo suru)',
+  '一之濑帆波': 'ichinose honami (youkoso jitsuryoku)', '伊吹澪': 'ibuki mio (youkoso jitsuryoku)',
+  '堀北铃音': 'horikita suzune (youkoso jitsuryoku)', '栉田桔梗': 'kushida kikyou (youkoso jitsuryoku)',
+  '姬岛朱乃': 'himejima akeno (high school dxd)', '古蕾菲亚·路西菲格斯': 'grayfia lucifuge (high school dxd)',
+  '五河琴里': 'itsuka kotori (date a live)', '八舞夕弦': 'yamai yuzuru (date a live)', '八舞耶俱矢': 'yamai kaguya (date a live)',
+  '夜刀神十香': 'yatogami tohka (date a live)', '崇宫澪': 'takamiya mio (date a live)', '时崎狂三': 'tokisaki kurumi (date a live)',
+  '星宫六喰': 'hoshimiya mukuro (date a live)', '本条二亚': 'honjou nia (date a live)', '诱宵美九': 'izayoi miku (date a live)',
+  '镜野七罪': 'natsumi (date a live)', '鸢一折纸': 'tobiichi origami (date a live)',
+  '结城明日奈': 'asuna (sword art online)', '绀野木绵季': 'yuuki (sword art online)', '桐谷直叶': 'kirigaya suguha (sword art online)',
+  '更识楯无': 'sarashiki tatenashi (infinite stratos)', '塞西莉娅·奥尔卡特': 'cecilia alcott (infinite stratos)',
+  '食蜂操祈': 'shokuhou misaki (toaru kagaku no railgun)', '入间美兔': 'iruma miu (danganronpa)',
+  '舞园沙耶香': 'maizono sayaka (danganronpa)', '罪木蜜柑': 'tsumiki mikan (danganronpa)',
+  '千斗五十铃': 'sento isuzu (amagi brilliant park)', '约尔福杰': 'yor forger (spy x family)',
+  '菲伦': 'fern (sousou no frieren)', '春丽': 'chun-li (street fighter)',
+  '凯特琳': 'caitlyn (league of legends)', '卡莎': 'kaisa (league of legends)', '艾瑞莉娅': 'irelia (league of legends)',
+  '斑鸠': 'ikaruga (senran kagura)', '雪泉': 'yumi (senran kagura)',
+  '山城恋': 'yamashiro ren (mato seihei no slave)', '优衣': 'yui (princess connect!)',
+  '佐佐木咲恋': 'saren (princess connect!)', '姬宫真步': 'maho (princess connect!)', '星野静流': 'shizuru (princess connect!)',
+  '花海咲季': 'hanami saki (idolmaster)', '花海佑芽': 'hanami ume (idolmaster)', '雨夜燕': 'amaya tsubame (idolmaster)', '姬崎莉波': 'himesaki rinami (idolmaster)'
+};
+
+export function findCrossoverCharTag(name = '') {
+  const n = String(name || '').trim();
+  if (!n) return '';
+  if (CROSSOVER_CHAR_NAI_MAP[n]) return CROSSOVER_CHAR_NAI_MAP[n];
+  const base = n.replace(/[（(][^）)]*[）)]/g, '').trim();
+  if (CROSSOVER_CHAR_NAI_MAP[base]) return CROSSOVER_CHAR_NAI_MAP[base];
+  for (const [k, v] of Object.entries(CROSSOVER_CHAR_NAI_MAP)) {
+    if (k.startsWith(base) && base.length >= 2) return v;
+  }
+  return '';
+}
+
+export function buildCharacterNaiFromWorldbook(ch) {
+  const crossoverTag = findCrossoverCharTag(ch.name);
+  const fh = `${ch.faceHair || ''} ${ch.body || ''} ${ch.outfit || ''} ${ch.raceLabel || ''}`;
+  const hairCol = Object.entries(HAIR_COLOR_EN).find(([k]) => fh.includes(k))?.[1]
+    || (/黑发|乌黑|黑长直/.test(fh) ? 'black hair' : (/银发|白发/.test(fh) ? 'silver hair' : (/金发|金色/.test(fh) ? 'blonde hair' : (/紫发|淡紫|紫/.test(fh) ? 'purple hair' : (/粉发|樱/.test(fh) ? 'pink hair' : (/红发|绯/.test(fh) ? 'red hair' : (/蓝发|绀/.test(fh) ? 'blue hair' : (/棕|栗/.test(fh) ? 'brown hair' : ''))))))));
+  const eyeCol = Object.entries(EYE_COLOR_EN).find(([k]) => fh.includes(k))?.[1]
+    || (/红瞳|赤瞳|酒红|绯红/.test(fh) ? 'red eyes' : (/金瞳|鎏金/.test(fh) ? 'golden eyes' : (/紫瞳/.test(fh) ? 'purple eyes' : (/蓝瞳|海蓝/.test(fh) ? 'blue eyes' : (/绿瞳|翠/.test(fh) ? 'green eyes' : (/橘红|橙/.test(fh) ? 'amber eyes' : ''))))));
+  const hairStyle = /双马尾/.test(fh) ? 'twintails' : (/高马尾|马尾/.test(fh) ? 'high ponytail' : (/盘髻|发髻/.test(fh) ? 'hair bun, updo' : (/波浪|大卷|卷发/.test(fh) ? 'long wavy hair' : (/齐脖|短发/.test(fh) ? 'short bob hair' : (/长直|超长发|及腰/.test(fh) ? 'very long straight hair' : '')))));
+  const extraTraits = [];
+  if (/眼镜/.test(fh)) extraTraits.push('glasses');
+  if (/虎牙/.test(fh)) extraTraits.push('fang');
+  if (/竖瞳/.test(fh)) extraTraits.push('slit pupils');
+  if (/兔耳/.test(fh)) extraTraits.push('bunny ears');
+  if (/狐耳/.test(fh)) extraTraits.push('fox ears');
+  if (/猫耳/.test(fh)) extraTraits.push('cat ears');
+  if (/龙角|犄角|魔角/.test(fh)) extraTraits.push('horns');
+  if (/黑丝/.test(fh)) extraTraits.push('sheer black pantyhose');
+  else if (/白丝/.test(fh)) extraTraits.push('sheer white stockings');
+  else if (/肉丝/.test(fh)) extraTraits.push('glossy nude pantyhose');
+  if (/长手套|手套/.test(fh)) extraTraits.push('elbow gloves');
+  if (/旗袍/.test(fh)) extraTraits.push('cheongsam');
+  else if (/和服|振袖|巫女/.test(fh)) extraTraits.push('japanese clothes');
+  else if (/水手服|制服|百褶裙/.test(fh)) extraTraits.push('school uniform, pleated miniskirt');
+  else if (/女仆/.test(fh)) extraTraits.push('maid outfit');
+  const bodyTag = /泰坦|巨人|极臀|压迫|K罩杯|L罩杯|J罩杯/.test(fh)
+    ? '1.25::gigantic breasts, huge ass, wide hips, thick thighs::'
+    : '1.2::huge breasts, wide hips, curvy volumetric figure::';
+  const raceWeight = resolveRaceWeightTag(`${ch.raceLabel || ''} ${fh}`);
+  const parts = [
+    '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
+    crossoverTag,
+    raceWeight,
+    hairCol, hairStyle, eyeCol,
+    ...extraTraits,
+    bodyTag,
+    'no bra', 'detailed face, indoor lighting'
+  ].filter(Boolean);
+  return sanitizeNai45Tags(parts.join(', '));
 }
 
 export function cryptoRandomFloat() {

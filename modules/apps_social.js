@@ -11,7 +11,7 @@ import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
 import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
-import { avatarHtml, collectUnifiedCharacters } from './apps_archive.js';
+import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket } from './apps_archive.js';
 
 const LIVE_THEMES = [
   { tag: '丝袜足控专场', scene: 'dim neon pink bedroom, sitting on velvet sofa, close up legs in glossy pantyhose, seductive teasing pose, livestream camera angle', title: '深夜油亮丝袜足尖挑逗私播' },
@@ -537,7 +537,8 @@ export function renderChatApp(ui) {
             </div>
           </div>
           <div class="dp-row" style="gap:5px">
-            <label class="dp-icon-btn" title="更换对方头像" style="cursor:pointer">${ico('camera')}<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(target)}"></label>
+            <label class="dp-icon-btn" title="本地传对方头像" style="cursor:pointer">${ico('camera')}<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(target)}"></label>
+            <button class="dp-icon-btn" data-act="vault-pick" data-pick-mode="char-avatar" data-name="${esc(target)}" title="从私密相册选对方头像">${ico('vault')}</button>
             <button class="dp-icon-btn" data-act="archive-open-char" data-name="${esc(target)}" title="查看人物档案">${ico('archive')}</button>
           </div>
         </div>
@@ -568,6 +569,7 @@ export function renderChatApp(ui) {
           </div>
           <div class="dp-wc-input-row">
             <label class="dp-icon-btn" title="发送本地照片" style="cursor:pointer">${ico('image')}<input type="file" accept="image/*" style="display:none" data-act="chat-send-photo" data-target="${esc(target)}"></label>
+            <button class="dp-icon-btn" data-act="vault-pick" data-pick-mode="chat-photo" data-name="${esc(target)}" title="从私密相册选图发送">${ico('vault')}</button>
             <input class="dp-input" id="dp-chat-input" placeholder="发微信消息给 ${esc(target)}..." style="flex:1">
             <button class="dp-btn emerald sm" data-act="chat-send-dm" data-target="${esc(target)}">${ico('send')}发送</button>
           </div>
@@ -580,12 +582,10 @@ export function renderChatApp(ui) {
   const candidates = collectUnifiedCharacters();
   const candidateMap = new Map(candidates.map(c => [c.name, c]));
   const addFilter = ui.addFriendSource || 'all';
-  const filteredCandidates = candidates.filter(c => {
-    if (addFilter === 'mvu') return c.sources.some(s => /MVU|情报|悬赏/.test(s));
-    if (addFilter === 'lwb') return !c.isMvuLive && c.sources.some(s => /小白X/.test(s));
-    if (addFilter === 'live') return c.sources.some(s => /直播|主播/.test(s));
-    return true;
-  });
+  const addQuery = String(ui.addFriendSearch || '').trim();
+  const filteredCandidates = filterCharactersByBucket(candidates, addFilter, addQuery);
+  const addLimit = addQuery ? filteredCandidates.length : (Number(ui.addFriendLimit) || 60);
+  const shownCandidates = filteredCandidates.slice(0, addLimit);
 
   return `
     <div style="padding:12px 13px 16px;overflow-y:auto;flex:1;min-height:0">
@@ -629,10 +629,13 @@ export function renderChatApp(ui) {
               ${avatarHtml('我', cfg.userAvatarId)}
               <div>
                 <div class="dp-card-title">我的加密名片</div>
-                <div class="dp-sub">可自定义主角聊天头像（本地导入）</div>
+                <div class="dp-sub">可自定义主角聊天头像（本地导入或相册选取）</div>
               </div>
             </div>
-            <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}换我的头像<input type="file" accept="image/*" style="display:none" data-act="upload-my-avatar"></label>
+            <div class="dp-row" style="gap:5px">
+              <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}本地换头像<input type="file" accept="image/*" style="display:none" data-act="upload-my-avatar"></label>
+              <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="my-avatar">${ico('vault')}相册选</button>
+            </div>
           </div>
         </div>
         ${friends.length === 0 ? `<div class="dp-empty">通讯录为空，切到「+ 添加好友」挑选你想加的角色</div>` : friends.map(f => {
@@ -655,7 +658,8 @@ export function renderChatApp(ui) {
                 </div>
                 <div class="dp-row" style="gap:5px;flex:0 0 auto;flex-wrap:nowrap">
                   <button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(f.name)}">聊天</button>
-                  <label class="dp-btn sm" style="cursor:pointer" title="导入头像">${ico('camera')}<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(f.name)}"></label>
+                  <label class="dp-btn sm" style="cursor:pointer" title="本地传头像">${ico('camera')}<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(f.name)}"></label>
+                  <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="char-avatar" data-name="${esc(f.name)}" title="从相册选头像">${ico('vault')}</button>
                   <button class="dp-btn danger sm" data-act="chat-remove-friend" data-name="${esc(f.name)}" title="删除好友">${ico('trash')}</button>
                 </div>
               </div>
@@ -665,19 +669,20 @@ export function renderChatApp(ui) {
 
       ${tab === 'add' ? `
         <div class="dp-card accent">
-          <div class="dp-card-title" style="margin-bottom:5px">选择性添加微信好友（不自动乱塞）</div>
-          <div class="dp-sub" style="margin-bottom:8px">点击任意角色姓名或头像即可先看完整人设与身份详情；可从 MVU、小白X、世界书、悬赏/情报/主播档案库挑选加好友，也可手动输入姓名添加。</div>
-          <div class="dp-wc-input-row" style="margin-bottom:9px">
+          <div class="dp-card-title" style="margin-bottom:5px">分类筛选添加微信好友（全库共 ${candidates.length} 人）</div>
+          <div class="dp-sub" style="margin-bottom:8px">点击任意角色姓名或头像即可先看完整人设与身份详情；可按类别筛选加好友，也可手动输入姓名添加。</div>
+          <div class="dp-wc-input-row" style="margin-bottom:7px">
             <input class="dp-input" id="dp-manual-friend-name" placeholder="手动输入角色姓名添加好友...">
             <button class="dp-btn primary sm" data-act="chat-manual-add">${ico('userPlus')}添加</button>
           </div>
+          <input class="dp-input" id="dp-add-friend-q" value="${esc(ui.addFriendSearch || '')}" placeholder="搜索候选人姓名/身份/血统..." style="margin-bottom:8px">
           <div class="dp-chip-group">
-            ${[['all', '全部来源'], ['mvu', 'MVU/悬赏/情报'], ['lwb', '小白X记忆'], ['live', '夜场主播']].map(([id, lb]) => `
+            ${[['all', '全部'], ['mvu', 'MVU在线'], ['crossover', '同人原著'], ['hs', '高中部'], ['uni', '大学部'], ['adult', '成年/师'], ['api', 'API生成'], ['live', '夜场主播'], ['lwb', '小白X记忆']].map(([id, lb]) => `
               <button class="dp-chip ${addFilter === id ? 'active' : ''}" data-act="chat-add-filter" data-val="${id}">${lb}</button>`).join('')}
           </div>
         </div>
 
-        ${filteredCandidates.length === 0 ? `<div class="dp-empty">当前来源下暂无可选角色<br>在正文互动、刷悬赏、买情报或刷 6 位主播后即可在此勾选添加</div>` : filteredCandidates.map(c => {
+        ${shownCandidates.length === 0 ? `<div class="dp-empty">当前筛选下暂无可选角色</div>` : shownCandidates.map(c => {
           const added = friendSet.has(c.name);
           return `
             <div class="dp-card">
@@ -685,7 +690,7 @@ export function renderChatApp(ui) {
                 <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap;cursor:pointer" data-act="archive-open-char" data-from="chat" data-name="${esc(c.name)}">
                   ${avatarHtml(c.name, c.avatarId)}
                   <div style="min-width:0;flex:1">
-                    <div class="dp-card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</div>
+                    <div class="dp-card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)} ${c.isCrossover ? '<span class="dp-badge gold">同人</span>' : ''}</div>
                     <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.sources.slice(0, 2).join(' · '))}${c.rank ? ` · ${esc(c.rank)}` : ''}</div>
                     ${c.role ? `<div class="dp-sub" style="font-size:10px;color:var(--dp-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.role)}</div>` : ''}
                   </div>
@@ -699,6 +704,7 @@ export function renderChatApp(ui) {
               </div>
             </div>`;
         }).join('')}
+        ${filteredCandidates.length > shownCandidates.length ? `<button class="dp-btn sm full" style="margin-top:4px" data-act="chat-add-more">展开更多候选角色 (${shownCandidates.length}/${filteredCandidates.length})</button>` : ''}
       ` : ''}
     </div>
   `;

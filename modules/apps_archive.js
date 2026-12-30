@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt } from './worldbook.js';
+import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 
 let _wbCharListCache = [];
@@ -185,9 +185,43 @@ export function collectUnifiedCharacters() {
     merge(c.name, { source: '小白X记忆', isLwbOnly: true, role: c.role || c.summary || '' }, 5);
   }
 
-  return [...map.values()].sort((a, b) => {
+  return [...map.values()].map(ch => ({
+    ...ch,
+    isCrossover: !!(ch.isCrossover || findCrossoverCharTag(ch.name)),
+    naiPrompt: ch.naiPrompt || buildCharacterNaiFromWorldbook(ch)
+  })).sort((a, b) => {
     if (a.priority !== b.priority) return a.priority - b.priority;
     return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+export function classifyCharacter(ch) {
+  const hay = `${ch.role || ''} ${ch.age || ''} ${ch.routine || ''}`;
+  const ageNum = parseInt(String(ch.age || ''), 10) || 0;
+  const isHs = /高中部|高一|高二|高三|三科生|二科生|一科生/.test(hay) && !/班主任|教师|教官/.test(hay);
+  const isUni = /大学部|研究生/.test(hay) && !/讲师|教授/.test(hay);
+  const isAdult = /成年|人妻|熟女|老师|教师|教官|讲师|教授|校医|高管|贵妇|财阀|妈妈桑|女优|技师|女将/.test(hay) || ageNum >= 25;
+  return {
+    mvu: !!ch.isMvuLive || ch.sources.some(s => /MVU状态栏/.test(s)),
+    crossover: !!ch.isCrossover,
+    hs: isHs,
+    uni: isUni,
+    adult: isAdult,
+    api: !!ch.isApiGenerated || ch.sources.some(s => /悬赏|情报|暗网情报库|错位|论坛/.test(s)),
+    intel: ch.sources.some(s => /情报/.test(s)),
+    live: ch.sources.some(s => /直播|主播/.test(s)),
+    wb: ch.sources.some(s => /世界书/.test(s)),
+    lwb: !ch.isMvuLive && ch.sources.some(s => /小白X/.test(s))
+  };
+}
+
+export function filterCharactersByBucket(list, bucket = 'all', q = '') {
+  const query = String(q || '').trim().toLowerCase();
+  return list.filter(ch => {
+    if (query && !`${ch.name} ${ch.role || ''} ${ch.rank || ''} ${ch.raceLabel || ''} ${ch.sources.join(' ')}`.toLowerCase().includes(query)) return false;
+    if (!bucket || bucket === 'all') return true;
+    const cls = classifyCharacter(ch);
+    return !!cls[bucket];
   });
 }
 
@@ -268,8 +302,10 @@ ${esc(ch.rawYaml)}
         </div>
 
         <div class="dp-row" style="margin-top:10px">
-          <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}导入头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
-          <label class="dp-btn sm" style="cursor:pointer">${ico('image')}导入相册照<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
+          <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}本地传头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
+          <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="char-avatar" data-name="${esc(ch.name)}">${ico('vault')}相册选头像</button>
+          <label class="dp-btn sm" style="cursor:pointer">${ico('image')}本地传照片<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
+          <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="char-photo" data-name="${esc(ch.name)}">${ico('vault')}相册添照片</button>
           <button class="dp-btn primary sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI4.5 生图</button>
           <button class="dp-btn sm" data-act="wd-jump" data-name="${esc(ch.name)}">${ico('wardrobe')}衣柜更衣</button>
           <button class="dp-btn gold sm" data-act="archive-rewrite-yaml" data-name="${esc(ch.name)}">${ico('spark')}母猪化YAML扩写写世界书</button>
@@ -292,28 +328,20 @@ ${esc(ch.rawYaml)}
 
   const q = String(ui.archiveSearch || '').trim().toLowerCase();
   const filter = ui.archiveFilter || 'all';
-  const matchFilter = (ch, f) => {
-    if (f === 'mvu') return !!ch.isMvuLive || ch.sources.some(s => /MVU状态栏/.test(s));
-    if (f === 'api') return !!ch.isApiGenerated || ch.sources.some(s => /悬赏|情报|暗网情报库|错位|论坛/.test(s));
-    if (f === 'intel') return ch.sources.some(s => /情报/.test(s));
-    if (f === 'live') return ch.sources.some(s => /直播|主播/.test(s));
-    if (f === 'wb') return ch.sources.some(s => /世界书/.test(s));
-    if (f === 'lwb') return !ch.isMvuLive && ch.sources.some(s => /小白X/.test(s));
-    return true;
-  };
-  const filtered = list.filter(ch => {
-    if (q && !`${ch.name} ${ch.role || ''} ${ch.rank || ''} ${ch.raceLabel || ''} ${ch.sources.join(' ')}`.toLowerCase().includes(q)) return false;
-    return matchFilter(ch, filter);
-  });
+  const filtered = filterCharactersByBucket(list, filter, q);
+  const limit = q ? filtered.length : (Number(ui.archiveLimit) || 60);
+  const shown = filtered.slice(0, limit);
 
   const tabs = [
     ['all', `全部 (${list.length})`],
-    ['mvu', `MVU在线 (${list.filter(c => matchFilter(c, 'mvu')).length})`],
-    ['api', `插件API生成 (${list.filter(c => matchFilter(c, 'api')).length})`],
-    ['intel', `情报错位 (${list.filter(c => matchFilter(c, 'intel')).length})`],
-    ['live', `夜场主播 (${list.filter(c => matchFilter(c, 'live')).length})`],
-    ['wb', `世界书 (${list.filter(c => matchFilter(c, 'wb')).length})`],
-    ['lwb', `小白X记忆 (${list.filter(c => matchFilter(c, 'lwb')).length})`]
+    ['mvu', `MVU在线 (${filterCharactersByBucket(list, 'mvu').length})`],
+    ['crossover', `原著同人 (${filterCharactersByBucket(list, 'crossover').length})`],
+    ['hs', `高中部 (${filterCharactersByBucket(list, 'hs').length})`],
+    ['uni', `大学部 (${filterCharactersByBucket(list, 'uni').length})`],
+    ['adult', `成年/教师/人妻 (${filterCharactersByBucket(list, 'adult').length})`],
+    ['api', `API生成 (${filterCharactersByBucket(list, 'api').length})`],
+    ['wb', `世界书 (${filterCharactersByBucket(list, 'wb').length})`],
+    ['lwb', `小白X记忆 (${filterCharactersByBucket(list, 'lwb').length})`]
   ];
 
   return `
@@ -322,7 +350,7 @@ ${esc(ch.rawYaml)}
         <div>
           <div class="dp-card-title">统一人物档案库（共 ${list.length} 人）</div>
           <div class="dp-sub" style="margin-top:3px">
-            优先读取 <b>MVU 状态栏</b>（建档后自动替代小白X记忆），其次为 <b>插件API生成</b>（悬赏/情报）、<b>夜场主播</b>、<b>世界书角色</b> 与 <b>小白X</b>（当前：${lwbGlobal.connected ? `已连接 · ${lwbGlobal.characters.length}人/${lwbGlobal.events.length}事件` : '未检测到小白X总结'}）。
+            优先读取 <b>MVU 状态栏</b>（建档后自动替代小白X记忆），已完整收录同人原著标签、世界书角色（${filterCharactersByBucket(list, 'wb').length} 人）、API 生成与夜场主播（小白X：${lwbGlobal.connected ? `已连接 · ${lwbGlobal.characters.length}人/${lwbGlobal.events.length}事件` : '未检测到总结'}）。
           </div>
         </div>
         <button class="dp-btn sm" data-act="archive-rescan-wb">${ico('refresh')}重扫世界书</button>
@@ -334,25 +362,29 @@ ${esc(ch.rawYaml)}
       ${tabs.map(([id, lb]) => `<button class="dp-tab ${filter === id ? 'active' : ''}" data-act="archive-filter" data-val="${id}">${lb}</button>`).join('')}
     </div>
 
-    ${filtered.length === 0 ? `<div class="dp-empty">「${esc(tabs.find(t => t[0] === filter)?.[1] || filter)}」分类下暂无匹配人物<br>点右上角「重扫世界书」或生成悬赏/情报/主播，或待正文触发小白X总结</div>` : filtered.slice(0, 120).map(ch => `
-      <div class="dp-card" style="cursor:pointer" data-act="archive-open-char" data-name="${esc(ch.name)}">
-        <div class="dp-row" style="justify-content:space-between;gap:10px;flex-wrap:nowrap">
-          <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap">
-            ${avatarHtml(ch.name, ch.avatarId)}
-            <div style="min-width:0;flex:1">
-              <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
-                <span>${esc(ch.name)}</span>
-                ${ch.isMvuLive ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
-                ${ch.isApiGenerated ? `<span class="dp-badge violet">API生成</span>` : ''}
-                ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
+    ${filtered.length === 0 ? `<div class="dp-empty">「${esc(tabs.find(t => t[0] === filter)?.[1] || filter)}」分类下暂无匹配人物<br>点右上角「重扫世界书」或生成悬赏/情报/主播，或待正文触发小白X总结</div>` : `
+      ${shown.map(ch => `
+        <div class="dp-card" style="cursor:pointer" data-act="archive-open-char" data-name="${esc(ch.name)}">
+          <div class="dp-row" style="justify-content:space-between;gap:10px;flex-wrap:nowrap">
+            <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap">
+              ${avatarHtml(ch.name, ch.avatarId)}
+              <div style="min-width:0;flex:1">
+                <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+                  <span>${esc(ch.name)}</span>
+                  ${ch.isMvuLive ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
+                  ${ch.isCrossover ? `<span class="dp-badge gold">同人原著</span>` : ''}
+                  ${ch.isApiGenerated ? `<span class="dp-badge violet">API生成</span>` : ''}
+                  ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
+                </div>
+                <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.role || ch.relation || ch.body || ch.sources.join(' · '))}</div>
+                <div class="dp-sub" style="font-size:10px;color:var(--dp-gold)">${esc(ch.sources.slice(0, 2).join(' · '))}${ch.favor ? ' · ' + esc(ch.favor) : ''}</div>
               </div>
-              <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.role || ch.relation || ch.body || ch.sources.join(' · '))}</div>
-              <div class="dp-sub" style="font-size:10px;color:var(--dp-gold)">${esc(ch.sources.slice(0, 2).join(' · '))}${ch.favor ? ' · ' + esc(ch.favor) : ''}</div>
             </div>
+            <span class="dp-badge">详情</span>
           </div>
-          <span class="dp-badge">详情</span>
-        </div>
-      </div>`).join('')}
+        </div>`).join('')}
+      ${filtered.length > shown.length ? `<button class="dp-btn sm full" style="margin-top:4px" data-act="archive-show-more">展开更多角色（当前显示 ${shown.length}/${filtered.length} 人）</button>` : ''}
+    `}
   `;
 }
 
