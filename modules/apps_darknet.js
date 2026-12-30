@@ -1,7 +1,7 @@
 // Darknet Core Apps: Bounty Board (4-task batch + related person dossiers), Intel Broker (parallel rank range + 6 tracks), Luxury Black Market (auto-sorted + strict inventory sell caps), Secret Auction
 
 import { ico, esc } from './icons.js';
-import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive } from './storage.js';
+import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl } from './storage.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
@@ -149,9 +149,19 @@ export function renderBountyApp(ui) {
       </div>
     ` : ''}
 
-    ${filtered.length === 0 ? `<div class="dp-empty">暂无此分类悬赏委托<br>点击上方按钮，一次性由 API 生成 4 单完整任务与全员档案</div>` : filtered.map(([title, t]) => {
+    ${filtered.length === 0 ? `<div class="dp-empty">暂无此分类悬赏委托<br>点击上方按钮，一次性由 API 生成 4 单完整任务与全员档案</div>` : filtered.map(([title, t], bIdx) => {
+      const stPhone = loadPhoneState();
+      const arc = stPhone.characterArchive?.[t.目标] || null;
+      const thumbUrl = arc?.avatarId ? getCachedImageUrl(arc.avatarId) : '';
       const p = t.目标档案 || (sd.暗网情报库 && sd.暗网情报库[t.目标]) || {};
       const relProfiles = Array.isArray(t.相关人员档案) ? t.相关人员档案 : [];
+      const targetNai = p.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
+        name: t.目标 || '',
+        raceLabel: p.血统人种 || '',
+        body: p.身材体型 || '',
+        faceHair: p.五官肌发 || '',
+        outfit: p.日常穿搭 || ''
+      });
       const isOpen = t.状态 === '可接取';
       const isAct = t.状态 === '进行中';
       const stCls = isAct ? 'rose' : (isOpen ? 'cyan' : (t.状态 === '已完成' ? 'emerald' : 'danger'));
@@ -160,7 +170,8 @@ export function renderBountyApp(ui) {
       return `
         <div class="dp-card ${isAct ? 'accent' : ''}">
           <div class="dp-card-head" style="align-items:flex-start">
-            <div style="min-width:0;flex:1 1 170px">
+            ${thumbUrl ? `<img class="dp-avatar" src="${esc(thumbUrl)}" data-act="open-lightbox" data-img-id="${esc(arc.avatarId)}" data-cap="${esc(t.目标 || title)}" style="width:46px;height:46px;cursor:pointer;flex:0 0 auto;border-radius:10px;object-fit:cover">` : ''}
+            <div style="min-width:0;flex:1 1 160px">
               <div class="dp-row" style="gap:5px;margin-bottom:5px">
                 <span class="dp-badge ${tierBadge(t.等级 || 'C')}">${esc(t.等级 || 'C')}级</span>
                 <span class="dp-badge ${stCls}">${esc(t.状态 || '可接取')}</span>
@@ -190,16 +201,30 @@ export function renderBountyApp(ui) {
                 ${p.隐秘弱点与背景 ? `<div><b>隐秘弱点：</b>${esc(p.隐秘弱点与背景)}</div>` : ''}
               </div>` : ''}
 
+            <div class="dp-kv" style="margin-top:7px;border-color:rgba(244,114,182,0.32)">
+              <div class="dp-row" style="justify-content:space-between;margin-bottom:5px">
+                <b style="color:#f9a8d4">核心目标生图提示词 (NAI v4.5)</b>
+                <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="bounty-weight-nai" data-idx="${bIdx}" data-race="${esc(p.血统人种 || '')}">+人种加权</button>
+              </div>
+              <textarea class="dp-textarea" id="dp-bounty-nai-${bIdx}" style="min-height:66px;font-size:11px;font-family:monospace">${esc(targetNai)}</textarea>
+              <div class="dp-row" style="margin-top:6px;gap:6px">
+                <button class="dp-btn primary sm" data-act="bounty-gen-img" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('image')}生成核心人物图片</button>
+                <button class="dp-btn sm" data-act="bounty-save-nai" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">保存词条</button>
+              </div>
+            </div>
+
             ${relProfiles.length ? `
               <div class="dp-kv" style="border-color:rgba(167,139,250,0.3)">
                 <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员完整档案（共 ${relProfiles.length} 人 · 已自动存入人物档案库）</div>
-                ${relProfiles.map(rp => `
+                ${relProfiles.map((rp, ri) => `
                   <div style="padding:6px 0;border-top:1px solid rgba(255,255,255,0.06)">
                     <div><b>${esc(rp.姓名 || '关联人物')}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
                     ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
                     ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
                     ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
+                    ${rp.生图提示词 ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rp.生图提示词.slice(0, 120))}${rp.生图提示词.length > 120 ? '...' : ''}</div>` : ''}
                     <div class="dp-row" style="margin-top:4px">
+                      <button class="dp-btn sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rp.姓名 || '')}">${ico('image')}生图</button>
                       <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rp.姓名 || '')}">${ico('archive')}档案</button>
                       <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rp.姓名 || '')}">${ico('userPlus')}加好友</button>
                     </div>
@@ -210,6 +235,7 @@ export function renderBountyApp(ui) {
           <div class="dp-row" style="margin-top:10px">
             ${isOpen ? `<button class="dp-btn primary sm" data-act="bounty-accept" data-title="${esc(title)}">${ico('check')}接受任务</button>` : ''}
             ${isAct ? `<button class="dp-btn emerald sm" data-act="bounty-complete" data-title="${esc(title)}">${ico('check')}交付验货领奖</button>` : ''}
+            <button class="dp-btn violet sm" data-act="bounty-gen-img" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('image')}生图</button>
             <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(t.目标 || '')}">${ico('archive')}目标档案</button>
             <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(t.目标 || '')}">${ico('userPlus')}加好友</button>
             ${!isAct ? `<button class="dp-btn danger sm" data-act="bounty-delete" data-title="${esc(title)}">${ico('trash')}移除</button>` : `<button class="dp-btn danger sm" data-act="bounty-abandon" data-title="${esc(title)}">放弃</button>`}
@@ -462,14 +488,26 @@ export function renderIntelApp(ui) {
     </div>
 
     <div class="dp-sub" style="margin:6px 2px 8px">已购机密情报（共 ${intels.length} 份 · 已同步写入统一人物档案库）</div>
-    ${intels.length === 0 ? `<div class="dp-empty">暂无已购情报档案<br>选择赛道与阶级范围即可定制全套人物档案</div>` : intels.map(([nm, d]) => `
+    ${intels.length === 0 ? `<div class="dp-empty">暂无已购情报档案<br>选择赛道与阶级范围即可定制全套人物档案</div>` : intels.map(([nm, d], iIdx) => {
+      const stPhone = loadPhoneState();
+      const arc = stPhone.characterArchive?.[nm] || null;
+      const thumbUrl = arc?.avatarId ? getCachedImageUrl(arc.avatarId) : '';
+      const intelNai = d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
+        name: nm,
+        raceLabel: d.血统人种 || '',
+        body: d.身材体型 || '',
+        faceHair: d.五官肌发 || '',
+        outfit: d.日常穿搭 || ''
+      });
+      return `
       <div class="dp-card">
         <div class="dp-card-head">
-          <div>
+          ${thumbUrl ? `<img class="dp-avatar" src="${esc(thumbUrl)}" data-act="open-lightbox" data-img-id="${esc(arc.avatarId)}" data-cap="${esc(nm)}" style="width:46px;height:46px;cursor:pointer;flex:0 0 auto;border-radius:10px;object-fit:cover">` : ''}
+          <div style="flex:1;min-width:0">
             <div class="dp-card-title">${esc(nm)} <span class="dp-badge rose">${esc(d.魔导阶级 || '一阶魔导士')}</span></div>
             <div class="dp-sub">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(d.具体职业 || '')} · ${esc(d.身材体型 || '')}</div>
           </div>
-          <span class="dp-badge ${d.同步正文 === false ? '' : 'emerald'}">${d.同步正文 === false ? '未同步正文' : '正文同步中'}</span>
+          <span class="dp-badge ${d.同步正文 === false ? '' : 'emerald'}" style="flex:0 0 auto">${d.同步正文 === false ? '未同步正文' : '正文同步中'}</span>
         </div>
         <div class="dp-kv">
           ${d.性格 ? `<div><b>性格：</b>${esc(d.性格)}</div>` : ''}
@@ -480,15 +518,26 @@ export function renderIntelApp(ui) {
           ${d.偶遇地点 ? `<div><b>偶遇地点：</b>${esc(d.偶遇地点)}（${esc(d.常去原因 || '')}）</div>` : ''}
           ${d.隐秘弱点与背景 ? `<div><b>背景与弱点：</b>${esc(d.隐秘弱点与背景)}</div>` : ''}
         </div>
+        <div class="dp-kv" style="margin-top:7px;border-color:rgba(167,139,250,0.34)">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:5px">
+            <b style="color:#ddd6fe">NAI v4.5 生图提示词（可直接微调后生图）</b>
+            <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="intel-weight-nai" data-idx="${iIdx}" data-race="${esc(d.血统人种 || '')}">+人种加权</button>
+          </div>
+          <textarea class="dp-textarea" id="dp-intel-nai-${iIdx}" style="min-height:66px;font-size:11px;font-family:monospace">${esc(intelNai)}</textarea>
+          <div class="dp-row" style="margin-top:6px;gap:6px">
+            <button class="dp-btn primary sm" data-act="intel-gen-img" data-idx="${iIdx}" data-name="${esc(nm)}">${ico('image')}生成图片</button>
+            <button class="dp-btn sm" data-act="intel-save-nai" data-idx="${iIdx}" data-name="${esc(nm)}">保存词条</button>
+          </div>
+        </div>
         <div class="dp-row" style="margin-top:9px">
           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(nm)}">${ico('archive')}档案库</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(nm)}">${ico('userPlus')}加微信好友</button>
           <button class="dp-btn sm" data-act="intel-toggle-sync" data-name="${esc(nm)}">${d.同步正文 === false ? '开启正文同步' : '暂停同步'}</button>
-          <button class="dp-btn sm" data-act="intel-gen-img" data-name="${esc(nm)}">${ico('image')}生图</button>
           <button class="dp-btn sm" data-act="intel-write-wb" data-name="${esc(nm)}">${ico('lorebook')}写世界书</button>
           <button class="dp-btn danger sm" data-act="intel-delete" data-name="${esc(nm)}">${ico('trash')}</button>
         </div>
-      </div>`).join('')}
+      </div>`;
+    }).join('')}
   `;
 }
 
@@ -955,11 +1004,30 @@ export async function generateIntelPortrait(name, customPrompt = '') {
   const info = sd.暗网情报库 && sd.暗网情报库[name];
   const st = loadPhoneState();
   const arc = st.characterArchive[name];
+
+  let bountyPrompt = '';
+  let bountyRace = '';
+  for (const t of Object.values(sd.暗网委托 || {})) {
+    if (!t) continue;
+    if (t.目标 === name && t.目标档案?.生图英文提示词) {
+      bountyPrompt = t.目标档案.生图英文提示词;
+      bountyRace = t.目标档案.血统人种 || '';
+      break;
+    }
+    const rel = Array.isArray(t.相关人员档案) ? t.相关人员档案.find(rp => rp && rp.姓名 === name) : null;
+    if (rel && rel.生图提示词) {
+      bountyPrompt = rel.生图提示词;
+      bountyRace = rel.外貌身材 || '';
+      break;
+    }
+  }
+
   const rawPrompt = (customPrompt && String(customPrompt).trim())
     || (arc && arc.naiPrompt)
     || (info && info.生图英文提示词)
-    || '1girl, solo, very aesthetic, masterpiece, no text, anime style, stockings, long gloves';
-  const prompt = applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || ''}`);
+    || bountyPrompt
+    || buildCharacterNaiFromWorldbook({ name });
+  const prompt = applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || bountyRace || ''}`);
   const res = await generateViaChatu8(prompt, { target: name, tag: '人物档案立绘' });
   if (res && res.id) {
     upsertCharacterArchive({ name, avatarId: res.id, photoIds: [res.id], naiPrompt: prompt });

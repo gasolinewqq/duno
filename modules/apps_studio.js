@@ -28,12 +28,9 @@ export async function renderLorebookApp(ui) {
   const st = loadPhoneState();
   const books = await listWorldbooks();
   const activeBooks = await resolveActiveBookNames();
-  let editBook = cfg.editBook || cfg.selectedBook || activeBooks[0] || books[0] || '';
-  if (editBook && cfg.editBook !== editBook) {
-    cfg.editBook = editBook;
-    cfg.selectedBook = editBook;
-    saveConfig(cfg);
-  }
+  let editBook = (cfg.editBook && books.includes(cfg.editBook))
+    ? cfg.editBook
+    : (activeBooks[0] || books[0] || '');
 
   const tab = ui.loreTab || 'ai';
   const ctxSummary = await getSelectedContextForAPI();
@@ -104,11 +101,20 @@ export async function renderLorebookApp(ui) {
   }
 
   const search = String(ui.loreSearch || '').trim().toLowerCase();
-  const filteredEntries = entries.filter(e => !search || e.comment.toLowerCase().includes(search) || e.key.join(' ').toLowerCase().includes(search));
   const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[editBook]) ? cfg.selectedEntryMap[editBook] : null;
   const uidSet = mapArr
     ? new Set(mapArr.map(Number))
     : new Set(entries.filter(e => isRecommendedCoreComment(e.comment, e.disable)).map(e => e.uid));
+  const entryFilter = ui.loreEntryFilter || 'all';
+  const filteredEntries = entries.filter(e => {
+    if (entryFilter === 'checked' && !uidSet.has(e.uid)) return false;
+    if (entryFilter === 'core' && !isRecommendedCoreComment(e.comment, e.disable)) return false;
+    if (search && !e.comment.toLowerCase().includes(search) && !e.key.join(' ').toLowerCase().includes(search)) return false;
+    return true;
+  });
+  const entryLimit = Number(ui.loreEntryLimit) || 200;
+  const visibleEntries = filteredEntries.slice(0, entryLimit);
+  const isEditMounted = !!editBook && activeBooks.includes(editBook);
 
   return `
     <div style="padding:12px 13px 16px;overflow-y:auto;flex:1;min-height:0">
@@ -151,22 +157,25 @@ export async function renderLorebookApp(ui) {
         </div>
 
         <div class="dp-card">
-          <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理</div>
-          <div class="dp-sub" style="margin-bottom:9px">勾选的所有世界书将同时作为 API 背景、EJS 抽签库与人物档案库来源并存生效；点「设为编辑目标」决定 AI 对话写入哪一本。</div>
+          <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理（取消勾选即彻底卸载）</div>
+          <div class="dp-sub" style="margin-bottom:9px">只有勾选的世界书才会作为 API 背景、EJS 抽签库与档案库来源生效；点「设为编辑目标」或「只用此书」可随时切换。</div>
           ${books.length === 0 ? `<div class="dp-empty">未检测到酒馆世界书，可点击上方「导入新世界书 JSON」直接创建</div>` : `
             <div class="dp-entry-list" style="max-height:380px">
               ${books.map(b => {
                 const checked = activeBooks.includes(b);
                 const isEdit = b === editBook;
                 return `
-                  <div class="dp-entry-row" style="justify-content:space-between">
+                  <div class="dp-entry-row" style="justify-content:space-between;gap:6px">
                     <label style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer">
                       <input type="checkbox" data-act="wb-toggle-book" data-book="${esc(b)}" ${checked ? 'checked' : ''}>
                       <span style="font-weight:600;color:${checked ? '#fff' : 'var(--dp-text-2)'};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b)}</span>
                     </label>
-                    ${isEdit
-                      ? `<span class="dp-badge rose">当前编辑目标</span>`
-                      : `<button class="dp-btn sm" data-act="wb-set-edit-book" data-book="${esc(b)}">设为编辑目标</button>`}
+                    <div class="dp-row" style="gap:4px;flex:0 0 auto">
+                      <button class="dp-btn sm ${checked && activeBooks.length === 1 ? 'emerald' : ''}" data-act="wb-only-book" data-book="${esc(b)}">只用此书</button>
+                      ${isEdit
+                        ? `<span class="dp-badge rose">编辑目标</span>`
+                        : `<button class="dp-btn sm" data-act="wb-set-edit-book" data-book="${esc(b)}">选条目/编辑</button>`}
+                    </div>
                   </div>`;
               }).join('')}
             </div>`}
@@ -176,17 +185,35 @@ export async function renderLorebookApp(ui) {
       ${tab === 'entries' ? `
         <div class="dp-card">
           <div class="dp-card-head" style="margin-bottom:8px">
-            <div class="dp-card-title">《${esc(editBook || '未选择')}》条目勾选</div>
-            <div class="dp-row" style="gap:5px">
-              <button class="dp-btn primary sm" data-act="wb-select-preset">推荐核心(防爆Token)</button>
-              <button class="dp-btn sm" data-act="wb-select-all">全选</button>
-              <button class="dp-btn sm" data-act="wb-select-none">清空</button>
+            <div style="min-width:0;flex:1">
+              <div class="dp-card-title">条目勾选与查看（当前已选 ${uidSet.size} / ${entries.length} 条）</div>
+              <div class="dp-sub">${isEditMounted ? `<b style="color:#6ee7b7">✓ 该书已挂载生效</b>` : `<b style="color:#fda4af">! 该书目前未勾选挂载，请点右侧挂载此书</b>`}</div>
             </div>
+            ${editBook ? `
+              <button class="dp-btn sm ${isEditMounted ? 'danger' : 'emerald'}" style="flex:0 0 auto" data-act="wb-toggle-edit-mount" data-book="${esc(editBook)}">
+                ${isEditMounted ? '取消挂载此书' : '+ 挂载此书生效'}
+              </button>` : ''}
           </div>
-          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」已默认勾选《世界观/总纲》《身体法则与着装》《学院结构》《里·樱华暗网》《五阶战力与六大职业》等核心世界观（约 2~2.5 万 Token）；而 <b>EJS_世界动态控制器（~11.8万 Token 纯JS模板代码）</b> 与 <b>在籍角色名录</b> 已由本地引擎直读解析，不默认勾选以防 API 爆 Token 或干扰输出（如有需要也可手动勾选）。</div>
+          <div class="dp-field" style="margin-bottom:8px">
+            <span class="dp-label">切换要勾选条目的世界书：</span>
+            <select class="dp-select" id="dp-wb-entries-book-sel">
+              ${books.length === 0 ? `<option value="">未检测到世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>${esc(b)}${activeBooks.includes(b) ? ' [已挂载]' : ' [未挂载]'}</option>`).join('')}
+            </select>
+          </div>
+          <div class="dp-row" style="gap:5px;margin-bottom:8px">
+            <button class="dp-btn primary sm" data-act="wb-select-preset">推荐核心(防爆Token)</button>
+            <button class="dp-btn sm" data-act="wb-select-all">全选</button>
+            <button class="dp-btn sm" data-act="wb-select-none">清空</button>
+          </div>
+          <div class="dp-chips" style="margin-bottom:8px">
+            <button class="dp-chip ${entryFilter === 'all' ? 'on' : ''}" data-act="wb-entry-filter" data-val="all">全部 (${entries.length})</button>
+            <button class="dp-chip ${entryFilter === 'checked' ? 'on' : ''}" data-act="wb-entry-filter" data-val="checked">已勾选 (${uidSet.size})</button>
+            <button class="dp-chip ${entryFilter === 'core' ? 'on' : ''}" data-act="wb-entry-filter" data-val="core">推荐核心</button>
+          </div>
+          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」默认勾选核心世界观（约 2~2.5 万 Token）；而 <b>EJS_世界动态控制器</b> 与 <b>在籍角色名录</b> 已由本地引擎直读，默认不勾以防爆 Token（需要时可自行搜索勾选）。</div>
           <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
-          <div class="dp-entry-list" style="max-height:360px">
-            ${filteredEntries.slice(0, 140).map(e => `
+          <div class="dp-entry-list" style="max-height:420px">
+            ${visibleEntries.map(e => `
               <label class="dp-entry-row" style="cursor:pointer">
                 <input type="checkbox" data-act="wb-toggle-uid" data-uid="${e.uid}" ${uidSet.has(e.uid) ? 'checked' : ''}>
                 <div style="flex:1;min-width:0">
@@ -195,6 +222,14 @@ export async function renderLorebookApp(ui) {
                 </div>
               </label>`).join('')}
           </div>
+          ${filteredEntries.length > visibleEntries.length ? `
+            <div class="dp-row" style="margin-top:8px;justify-content:space-between">
+              <span class="dp-sub">当前显示 ${visibleEntries.length} / ${filteredEntries.length} 条</span>
+              <div class="dp-row" style="gap:5px">
+                <button class="dp-btn sm" data-act="wb-entry-more" data-limit="${entryLimit + 200}">加载 +200 条</button>
+                <button class="dp-btn primary sm" data-act="wb-entry-more" data-limit="9999">显示全部 (${filteredEntries.length})</button>
+              </div>
+            </div>` : ''}
         </div>
       ` : ''}
     </div>

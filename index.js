@@ -13,7 +13,7 @@ import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, 
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './modules/worldbook.js';
+import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt, clearWorldbookCaches } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
@@ -797,6 +797,64 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'bounty-weight-nai') {
+    const idx = el.dataset.idx;
+    const inp = document.getElementById(`dp-bounty-nai-${idx}`);
+    if (inp) {
+      inp.value = applyRaceWeightsToPrompt(inp.value, el.dataset.race || '');
+      showToast('已按人种注入 NAI4.5 权重词');
+    }
+    return;
+  }
+  if (act === 'bounty-save-nai') {
+    const idx = el.dataset.idx;
+    const title = el.dataset.title;
+    const nm = el.dataset.name;
+    const raw = (document.getElementById(`dp-bounty-nai-${idx}`)?.value || '').trim();
+    if (!raw) { showToast('提示词不能为空'); return; }
+    const clean = sanitizeNai45Tags(raw);
+    await writeMvuVars((d) => {
+      if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = clean;
+    });
+    if (nm) upsertCharacterArchive({ name: nm, naiPrompt: clean });
+    showToast(`已保存【${nm || title}】的生图提示词`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'bounty-gen-img') {
+    const idx = el.dataset.idx;
+    const title = el.dataset.title;
+    const nm = el.dataset.name;
+    const raw = (document.getElementById(`dp-bounty-nai-${idx}`)?.value || '').trim();
+    const clean = raw ? sanitizeNai45Tags(raw) : '';
+    if (clean) {
+      await writeMvuVars((d) => {
+        if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = clean;
+      });
+      if (nm) upsertCharacterArchive({ name: nm, naiPrompt: clean });
+    }
+    queueImageTask({
+      label: `${nm || title}·悬赏立绘`,
+      toastMsg: `【${nm || title}】悬赏立绘`,
+      run: () => generateIntelPortrait(nm, clean)
+    });
+    return;
+  }
+  if (act === 'bounty-gen-rel-img') {
+    const title = el.dataset.title;
+    const ridx = Number(el.dataset.ridx);
+    const nm = el.dataset.name;
+    const sd = readMvuVars().stat_data;
+    const rel = sd.暗网委托?.[title]?.相关人员档案?.[ridx];
+    const prompt = (rel && rel.生图提示词) ? sanitizeNai45Tags(rel.生图提示词) : '';
+    if (prompt && nm) upsertCharacterArchive({ name: nm, naiPrompt: prompt });
+    queueImageTask({
+      label: `${nm}·关联人物`,
+      toastMsg: `【${nm}】立绘`,
+      run: () => generateIntelPortrait(nm, prompt)
+    });
+    return;
+  }
 
   /* --- Intel Actions (Parallel Rank Range + 6 Tracks) --- */
   if (act === 'intel-set-track') { ui.intelTrack = el.dataset.val; await renderScreen(); return; }
@@ -839,14 +897,48 @@ async function handleAction(el) {
     showToast(n ? `已取消 ${n} 张排队生图任务` : '当前没有等待中的排队任务');
     return;
   }
+  if (act === 'intel-weight-nai') {
+    const idx = el.dataset.idx;
+    const inp = document.getElementById(`dp-intel-nai-${idx}`);
+    if (inp) {
+      inp.value = applyRaceWeightsToPrompt(inp.value, el.dataset.race || '');
+      showToast('已按人种注入 NAI4.5 权重词');
+    }
+    return;
+  }
+  if (act === 'intel-save-nai') {
+    const idx = el.dataset.idx;
+    const nm = el.dataset.name;
+    const raw = (document.getElementById(`dp-intel-nai-${idx}`)?.value || '').trim();
+    if (!raw) { showToast('提示词不能为空'); return; }
+    const clean = sanitizeNai45Tags(raw);
+    await writeMvuVars((d) => {
+      if (d.暗网情报库?.[nm]) d.暗网情报库[nm].生图英文提示词 = clean;
+    });
+    upsertCharacterArchive({ name: nm, naiPrompt: clean });
+    showToast(`已保存【${nm}】的生图提示词`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'intel-gen-img' || act === 'archive-gen-img') {
     const nm = el.dataset.name;
-    const edited = act === 'archive-gen-img' ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim() : '';
-    if (edited) upsertCharacterArchive({ name: nm, naiPrompt: sanitizeNai45Tags(edited) });
+    const idx = el.dataset.idx;
+    const edited = act === 'archive-gen-img'
+      ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim()
+      : (idx != null ? (document.getElementById(`dp-intel-nai-${idx}`)?.value || '').trim() : '');
+    const clean = edited ? sanitizeNai45Tags(edited) : '';
+    if (clean) {
+      if (act === 'intel-gen-img') {
+        await writeMvuVars((d) => {
+          if (d.暗网情报库?.[nm]) d.暗网情报库[nm].生图英文提示词 = clean;
+        });
+      }
+      upsertCharacterArchive({ name: nm, naiPrompt: clean });
+    }
     queueImageTask({
       label: `${nm}·立绘`,
       toastMsg: `【${nm}】立绘`,
-      run: () => generateIntelPortrait(nm, edited)
+      run: () => generateIntelPortrait(nm, clean)
     });
     return;
   }
@@ -1698,10 +1790,50 @@ async function handleAction(el) {
     const c = loadConfig();
     c.editBook = b;
     c.selectedBook = b;
-    if (!c.selectedBooks.includes(b)) c.selectedBooks.push(b);
     saveConfig(c);
-    showToast(`当前编辑目标世界书已切换为《${b}》`);
-    await renderScreen();
+    clearWorldbookCaches();
+    ui.loreTab = 'entries';
+    ui.loreEntryLimit = 200;
+    showToast(`已切换到《${b}》条目勾选`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wb-only-book') {
+    const b = el.dataset.book;
+    const c = loadConfig();
+    c.hasConfiguredBooks = true;
+    c.selectedBooks = [b];
+    c.editBook = b;
+    c.selectedBook = b;
+    saveConfig(c);
+    clearWorldbookCaches();
+    showToast(`已独享挂载《${b}》，其他世界书已全部卸载`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wb-toggle-edit-mount') {
+    const b = el.dataset.book;
+    const c = loadConfig();
+    c.hasConfiguredBooks = true;
+    const set = new Set(c.selectedBooks || []);
+    const willMount = !set.has(b);
+    if (willMount) set.add(b); else set.delete(b);
+    c.selectedBooks = [...set];
+    saveConfig(c);
+    clearWorldbookCaches();
+    showToast(willMount ? `已挂载《${b}》` : `已取消挂载《${b}》`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wb-entry-filter') {
+    ui.loreEntryFilter = el.dataset.val || 'all';
+    ui.loreEntryLimit = 200;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wb-entry-more') {
+    ui.loreEntryLimit = Number(el.dataset.limit) || 400;
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'wb-select-preset' || act === 'wb-select-all' || act === 'wb-select-none') {
@@ -2035,21 +2167,28 @@ function mountDarkPhone() {
         if (act === 'wb-toggle-book') {
           const book = t.dataset.book;
           const c = loadConfig();
+          c.hasConfiguredBooks = true;
           const set = new Set(c.selectedBooks || []);
           if (t.checked) set.add(book); else set.delete(book);
           c.selectedBooks = [...set];
+          if (!t.checked && c.editBook === book) {
+            c.editBook = c.selectedBooks[0] || '';
+            c.selectedBook = c.editBook;
+          }
           saveConfig(c);
-          showToast(t.checked ? `已挂载并存：《${book}》` : `已取消挂载：《${book}》`);
-          await renderScreen();
+          clearWorldbookCaches();
+          showToast(t.checked ? `已挂载并存：《${book}》` : `已彻底取消挂载：《${book}》`);
+          await renderScreen({ force: true });
           return;
         }
-        if (t.id === 'dp-wb-edit-select') {
+        if (t.id === 'dp-wb-edit-select' || t.id === 'dp-wb-entries-book-sel') {
           const c = loadConfig();
           c.editBook = t.value;
           c.selectedBook = t.value;
-          if (t.value && !c.selectedBooks.includes(t.value)) c.selectedBooks.push(t.value);
           saveConfig(c);
-          await renderScreen();
+          clearWorldbookCaches();
+          ui.loreEntryLimit = 200;
+          await renderScreen({ force: true });
           return;
         }
         if (act === 'wb-toggle-uid') {
@@ -2061,12 +2200,13 @@ function mountDarkPhone() {
           if (!c.selectedEntryMap) c.selectedEntryMap = {};
           const cur = Array.isArray(c.selectedEntryMap[book])
             ? c.selectedEntryMap[book]
-            : list.filter(x => !x.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(x.comment)).map(x => x.uid);
+            : list.filter(x => isRecommendedCoreComment(x.comment, x.disable)).map(x => x.uid);
           const set = new Set(cur.map(Number));
           if (t.checked) set.add(uid); else set.delete(uid);
           c.selectedEntryMap[book] = [...set];
           saveConfig(c);
-          await renderScreen();
+          clearWorldbookCaches();
+          await renderScreen({ force: true });
           return;
         }
         // Import new standalone worldbook JSON (coexists without overwriting!)

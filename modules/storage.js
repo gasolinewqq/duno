@@ -293,10 +293,13 @@ let _stateCache = null;
 
 function normalizeConfig(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
+  const hasConfiguredBooks = Boolean(
+    r.hasConfiguredBooks ||
+    (Array.isArray(r.selectedBooks) && r.selectedBooks.length > 0)
+  );
   let books = Array.isArray(r.selectedBooks) ? r.selectedBooks.filter(Boolean) : [];
-  if (!books.length && r.selectedBook) books = [r.selectedBook];
+  if (!hasConfiguredBooks && !books.length && r.selectedBook) books = [r.selectedBook];
   const editBook = r.editBook || r.selectedBook || books[0] || '';
-  if (editBook && !books.includes(editBook)) books.unshift(editBook);
   const useDefaultPrompts = Number(r.promptsVersion || 0) < DEFAULT_PROMPTS_VERSION;
   const mergedPrompts = useDefaultPrompts ? { ...DEFAULT_PROMPTS } : { ...DEFAULT_PROMPTS, ...(r.prompts || {}) };
   return {
@@ -310,6 +313,7 @@ function normalizeConfig(raw) {
     imgPrefix: r.imgPrefix || NAI45_DEFAULT_PREFIX,
     imgNegative: r.imgNegative || NAI45_DEFAULT_NEGATIVE,
     raceWeights: { ...DEFAULT_RACE_NAI_WEIGHTS, ...(r.raceWeights && typeof r.raceWeights === 'object' ? r.raceWeights : {}) },
+    hasConfiguredBooks,
     selectedBook: editBook,
     editBook,
     selectedBooks: [...new Set(books)],

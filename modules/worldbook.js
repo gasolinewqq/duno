@@ -38,13 +38,28 @@ export async function listWorldbooks() {
   return [];
 }
 
-// Auto-discover active worldbooks if user hasn't ticked any in 世界书工坊 yet
+export function clearWorldbookCaches() {
+  _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
+  _cachedWbChars = { key: '', list: [] };
+}
+
+// Auto-discover active worldbooks ONLY if user hasn't configured worldbook selection yet
 export async function resolveActiveBookNames() {
   const cfg = loadConfig();
-  let books = (cfg.selectedBooks && cfg.selectedBooks.length) ? cfg.selectedBooks : (cfg.selectedBook ? [cfg.selectedBook] : []);
-  if (books.length) return books;
-
   const all = await listWorldbooks();
+  let books = Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.filter(Boolean) : [];
+  if (all.length) books = books.filter(b => all.includes(b));
+
+  // If user already manually configured (including unchecking books), respect their choice strictly!
+  if (cfg.hasConfiguredBooks) {
+    if (books.length !== (cfg.selectedBooks || []).length) {
+      cfg.selectedBooks = books;
+      saveConfig(cfg);
+    }
+    return books;
+  }
+
+  if (books.length) return books;
   if (!all.length) return [];
   const discovered = new Set();
   try {
@@ -57,11 +72,12 @@ export async function resolveActiveBookNames() {
   } catch {}
   if (!discovered.size) {
     const prefs = all.filter(n => /现代魔导学院|魔导/.test(n));
-    if (prefs.length) prefs.forEach(n => discovered.add(n));
+    if (prefs.length) discovered.add(prefs[0]);
     else if (all[0]) discovered.add(all[0]);
   }
   books = [...discovered];
   if (books.length) {
+    cfg.hasConfiguredBooks = true;
     cfg.selectedBooks = books;
     cfg.editBook = cfg.editBook || books[0];
     cfg.selectedBook = cfg.editBook;
@@ -161,14 +177,14 @@ export async function importJsonAsNewBook(bookName, jsonObj) {
     if (typeof mod.updateWorldInfoList === 'function') await mod.updateWorldInfoList();
     if (typeof mod.reloadEditor === 'function') mod.reloadEditor(cleanName);
   } catch {}
-  _cachedParsed.book = '';
-  _cachedWbChars.key = '';
+  clearWorldbookCaches();
   const cfg = loadConfig();
   const books = new Set(cfg.selectedBooks || []);
   books.add(cleanName);
+  cfg.hasConfiguredBooks = true;
   cfg.selectedBooks = [...books];
-  if (!cfg.editBook) cfg.editBook = cleanName;
-  cfg.selectedBook = cfg.editBook;
+  cfg.editBook = cleanName;
+  cfg.selectedBook = cleanName;
   saveConfig(cfg);
   return { bookName: cleanName, count: Object.keys(jsonObj.entries).length };
 }
