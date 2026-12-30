@@ -84,19 +84,20 @@ function showToast(msg) {
 let _lbState = { items: [], idx: 0, rot: 0, scale: 1 };
 
 function renderLightbox() {
+  ensureDarkPhoneStyles();
   let lb = document.getElementById('dp-lightbox');
   if (!lb) {
     lb = document.createElement('div');
     lb.id = 'dp-lightbox';
     lb.innerHTML = `
       <div class="dp-lb-top">
-        <span id="dp-lb-count" style="font-weight:700;color:#fbcfe8">1 / 1</span>
+        <span id="dp-lb-count" style="font-weight:700;color:#fbcfe8;white-space:nowrap">1 / 1</span>
         <div class="dp-lb-tools">
-          <button type="button" class="dp-lb-btn" id="dp-lb-rot">侧转全屏</button>
-          <button type="button" class="dp-lb-btn" id="dp-lb-zoom">缩放 1×</button>
-          <button type="button" class="dp-lb-btn" id="dp-lb-fs">真全屏</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-rot">侧转</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-zoom">1×</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-fs">全屏</button>
           <a class="dp-lb-btn" id="dp-lb-dl" download="darkphone.png" style="text-decoration:none">下载</a>
-          <button type="button" class="dp-lb-btn" id="dp-lb-close">关闭 ×</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-close">✕</button>
         </div>
       </div>
       <div class="dp-lb-stage" id="dp-lb-stage">
@@ -117,22 +118,29 @@ function renderLightbox() {
       if (!e.changedTouches || !e.changedTouches[0]) return;
       const dx = e.changedTouches[0].clientX - sx;
       const dy = e.changedTouches[0].clientY - sy;
-      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.05) {
         stepLightbox(dx < 0 ? 1 : -1);
+      } else if ((_lbState.rot === 90 || _lbState.rot === 270) && Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+        stepLightbox(dy < 0 ? 1 : -1);
       }
     }, { passive: true });
 
     stage.addEventListener('click', (e) => {
-      if (e.target === stage) closeLightbox();
+      if (e.target === stage || e.target === lb.querySelector('#dp-lb-wrap')) closeLightbox();
     });
-    lb.querySelector('#dp-lb-img').addEventListener('dblclick', () => {
+    lb.querySelector('#dp-lb-img').addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+    lb.querySelector('#dp-lb-img').addEventListener('dblclick', (e) => {
+      e.stopPropagation();
       _lbState.scale = _lbState.scale > 1.1 ? 1 : 1.75;
       updateLightboxView();
     });
-    lb.querySelector('#dp-lb-prev').addEventListener('click', () => stepLightbox(-1));
-    lb.querySelector('#dp-lb-next').addEventListener('click', () => stepLightbox(1));
-    lb.querySelector('#dp-lb-close').addEventListener('click', closeLightbox);
-    lb.querySelector('#dp-lb-rot').addEventListener('click', async () => {
+    lb.querySelector('#dp-lb-prev').addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(-1); });
+    lb.querySelector('#dp-lb-next').addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(1); });
+    lb.querySelector('#dp-lb-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+    lb.querySelector('#dp-lb-rot').addEventListener('click', async (e) => {
+      e.stopPropagation();
       _lbState.rot = (_lbState.rot + 90) % 360;
       updateLightboxView();
       try {
@@ -141,16 +149,18 @@ function renderLightbox() {
         }
       } catch {}
     });
-    lb.querySelector('#dp-lb-zoom').addEventListener('click', () => {
+    lb.querySelector('#dp-lb-zoom').addEventListener('click', (e) => {
+      e.stopPropagation();
       _lbState.scale = _lbState.scale === 1 ? 1.5 : (_lbState.scale === 1.5 ? 2 : 1);
       updateLightboxView();
     });
-    lb.querySelector('#dp-lb-fs').addEventListener('click', async () => {
+    lb.querySelector('#dp-lb-fs').addEventListener('click', async (e) => {
+      e.stopPropagation();
       try {
         if (!document.fullscreenElement) await lb.requestFullscreen();
         else await document.exitFullscreen();
       } catch {
-        showToast('当前浏览器不支持原生全屏，已使用满屏灯箱');
+        showToast('当前手机浏览器已启用满屏灯箱预览');
       }
     });
     window.addEventListener('keydown', (e) => {
@@ -160,6 +170,15 @@ function renderLightbox() {
       else if (e.key === 'ArrowRight') stepLightbox(1);
     });
   }
+  lb.style.position = 'fixed';
+  lb.style.left = '0';
+  lb.style.top = '0';
+  lb.style.width = '100vw';
+  lb.style.height = '100dvh';
+  lb.style.zIndex = '2147483647';
+  lb.style.display = 'flex';
+  lb.style.flexDirection = 'column';
+  lb.style.background = 'rgba(4,5,9,0.97)';
   lb.classList.add('open');
   updateLightboxView();
 }
@@ -177,14 +196,20 @@ function updateLightboxView() {
   const isSide = (_lbState.rot === 90 || _lbState.rot === 270);
   lb.classList.toggle('rotated', isSide);
   img.src = cur.url;
+  img.style.display = 'block';
+  img.style.opacity = '1';
+  img.style.visibility = 'visible';
+  img.style.maxWidth = isSide ? 'calc(100dvh - 108px)' : 'calc(100vw - 16px)';
+  img.style.maxHeight = isSide ? 'calc(100vw - 16px)' : 'calc(100dvh - 108px)';
+  img.style.objectFit = 'contain';
   wrap.style.transform = `rotate(${_lbState.rot}deg) scale(${_lbState.scale})`;
   lb.querySelector('#dp-lb-count').textContent = `${_lbState.idx + 1} / ${_lbState.items.length}`;
   lb.querySelector('#dp-lb-cap').textContent = cur.caption || '暗网机密影像 · 左右滑动切图 · 双击缩放';
   lb.querySelector('#dp-lb-dl').href = cur.url;
   lb.querySelector('#dp-lb-dl').download = `${(cur.target || 'darkphone').replace(/[^\w\u4e00-\u9fff-]+/g, '_')}_${_lbState.idx + 1}.png`;
   rotBtn.classList.toggle('active', _lbState.rot !== 0);
-  rotBtn.textContent = _lbState.rot === 0 ? '侧转全屏' : `已旋转 ${_lbState.rot}°`;
-  zoomBtn.textContent = `缩放 ${_lbState.scale}×`;
+  rotBtn.textContent = _lbState.rot === 0 ? '侧转' : `${_lbState.rot}°`;
+  zoomBtn.textContent = `${_lbState.scale}×`;
   prevBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
   nextBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
 }
@@ -198,7 +223,10 @@ function stepLightbox(delta) {
 
 function closeLightbox() {
   const lb = document.getElementById('dp-lightbox');
-  if (lb) lb.classList.remove('open', 'rotated');
+  if (lb) {
+    lb.classList.remove('open', 'rotated');
+    lb.style.display = 'none';
+  }
   _lbState.rot = 0;
   _lbState.scale = 1;
   if (document.fullscreenElement) {
@@ -1079,7 +1107,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.6.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.6.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
