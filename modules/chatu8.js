@@ -1,7 +1,104 @@
-// Cross-plugin integration with st-chatu8 (智绘姬) via SillyTavern's eventSource bus
+// Cross-plugin integration with st-chatu8 (智绘姬) via SillyTavern's eventSource bus + non-blocking FIFO queue
 
 import { getSTContext } from './mvu.js';
 import { loadConfig, saveGalleryImage } from './storage.js';
+
+const _imgQueue = [];
+let _activeJob = null;
+let _doneCount = 0;
+let _failCount = 0;
+const _queueListeners = new Set();
+
+function notifyQueueListeners(ev = {}) {
+  const snap = getImageQueueState();
+  for (const fn of _queueListeners) {
+    try { fn(snap, ev); } catch {}
+  }
+}
+
+export function subscribeImageQueue(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _queueListeners.add(fn);
+  return () => _queueListeners.delete(fn);
+}
+
+export function getImageQueueState() {
+  return {
+    active: _activeJob ? 1 : 0,
+    pending: _imgQueue.length,
+    totalRemaining: (_activeJob ? 1 : 0) + _imgQueue.length,
+    done: _doneCount,
+    failed: _failCount,
+    currentLabel: _activeJob ? _activeJob.label : '',
+    pendingLabels: _imgQueue.map(j => j.label)
+  };
+}
+
+export function clearPendingImageQueue() {
+  const dropped = _imgQueue.length;
+  while (_imgQueue.length) {
+    const j = _imgQueue.shift();
+    try { j.reject(new Error('已取消排队生图')); } catch {}
+  }
+  notifyQueueListeners({ type: 'cleared', dropped });
+  return dropped;
+}
+
+async function pumpImageQueue() {
+  if (_activeJob || !_imgQueue.length) return;
+  const job = _imgQueue.shift();
+  _activeJob = job;
+  notifyQueueListeners({ type: 'start', job });
+  try {
+    const rec = await job.run();
+    _doneCount++;
+    if (typeof job.onDone === 'function') {
+      try { await job.onDone(rec); } catch (cbErr) { console.warn('[DarkPhone] imgQueue onDone err:', cbErr); }
+    }
+    job.resolve(rec);
+    notifyQueueListeners({ type: 'done', job, rec });
+  } catch (err) {
+    _failCount++;
+    if (typeof job.onError === 'function') {
+      try { await job.onError(err); } catch {}
+    }
+    job.reject(err);
+    notifyQueueListeners({ type: 'error', job, error: err });
+  } finally {
+    _activeJob = null;
+    if (_imgQueue.length > 0) {
+      Promise.resolve().then(pumpImageQueue);
+    } else {
+      notifyQueueListeners({ type: 'idle' });
+    }
+  }
+}
+
+/**
+ * Enqueue an image-generation task without locking the UI.
+ * Each job runs sequentially against st-chatu8 so per-job 120s timeout only counts active generation time.
+ */
+export function enqueueChatu8Job({ label = '智绘姬生图', run, onDone, onError }) {
+  const cfg = loadConfig();
+  if (!cfg.chatu8Enabled) return Promise.reject(new Error('已在终端设置中关闭智绘姬生图联动'));
+  const status = detectChatu8Status();
+  if (!status.ready) return Promise.reject(new Error(status.reason));
+
+  return new Promise((resolve, reject) => {
+    const job = {
+      id: 'iq_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      label: String(label || '智绘姬生图'),
+      run,
+      onDone,
+      onError,
+      resolve,
+      reject
+    };
+    _imgQueue.push(job);
+    notifyQueueListeners({ type: 'enqueued', job });
+    pumpImageQueue();
+  });
+}
 
 export function detectChatu8Status() {
   const ctx = getSTContext();

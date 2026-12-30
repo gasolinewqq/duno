@@ -2,7 +2,7 @@
 
 import { ico, esc } from './icons.js';
 import {
-  loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent,
+  loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent, DEFAULT_PROMPTS,
   listGalleryImages, deleteGalleryImage, getGalleryStats, pruneOrphanGalleryImages, clearAllGalleryImages,
   getCachedImageUrl, upsertCharacterArchive, addWeChatFriend
 } from './storage.js';
@@ -758,32 +758,275 @@ export async function apiSendChatMessage(target, text, opts = {}) {
 }
 
 /* ==================== 7. 暗网匿名论坛 (Forum) ==================== */
-export function renderForumApp() {
+function normalizeForumFloor(f, idx) {
+  if (typeof f === 'string') {
+    const m = f.match(/^(\d+)\s*[L楼]\s*[:：]?\s*(.*)$/);
+    return {
+      楼层号: m ? Number(m[1]) : (idx + 2),
+      发言人: '匿名用户#' + String(1000 + ((idx * 317) % 8999)),
+      身份标签: idx === 0 ? '热评神贴' : '吃瓜老哥',
+      回复楼层: 1,
+      时间: '不久前',
+      赞: 5 + idx * 3,
+      内容: m ? m[2] : f
+    };
+  }
+  const obj = (f && typeof f === 'object') ? f : {};
+  return {
+    楼层号: Number(obj.楼层号) || (idx + 2),
+    发言人: obj.发言人 || ('匿名代号#' + String(1000 + idx)),
+    身份标签: obj.身份标签 || '匿名水友',
+    回复楼层: obj.回复楼层 ? Number(obj.回复楼层) : 0,
+    时间: obj.时间 || '刚刚',
+    赞: Number(obj.赞) || 0,
+    内容: String(obj.内容 || obj.text || '').trim()
+  };
+}
+
+export function normalizeForumPosts(posts) {
+  if (!Array.isArray(posts)) return [];
+  let dirty = false;
+  const out = posts.map((p, idx) => {
+    const item = (p && typeof p === 'object') ? { ...p } : {};
+    if (!item.id) { item.id = 'fp_' + (item.ts || idx) + '_' + Math.abs(Array.from(String(item.标题 || idx)).reduce((a, c) => a * 31 + c.charCodeAt(0), 7)); dirty = true; }
+    if (!item.发帖时间) { item.发帖时间 = '刚刚'; dirty = true; }
+    if (typeof item.点赞数 !== 'number') { item.点赞数 = Number(item.点赞数) || (12 + idx * 7); dirty = true; }
+    if (!Array.isArray(item.楼层)) {
+      const legacy = Array.isArray(item.热评) ? item.热评 : [];
+      item.楼层 = legacy.map((c, ci) => normalizeForumFloor(c, ci));
+      dirty = true;
+    } else {
+      item.楼层 = item.楼层.map((c, ci) => normalizeForumFloor(c, ci));
+    }
+    return item;
+  });
+  return { list: out, dirty };
+}
+
+export function renderForumApp(ui = {}) {
   const st = loadPhoneState();
-  const posts = st.forumPosts || [];
+  const { list: posts, dirty } = normalizeForumPosts(st.forumPosts || []);
+  if (dirty) { st.forumPosts = posts; savePhoneState(st); }
+
+  const activeId = ui.activeForumPostId || '';
+  if (activeId) {
+    const idx = posts.findIndex(p => p.id === activeId);
+    const p = idx >= 0 ? posts[idx] : null;
+    if (p) {
+      const floors = Array.isArray(p.楼层) ? p.楼层 : [];
+      return `
+        <div class="dp-card accent">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
+            <button class="dp-btn sm" data-act="forum-back">‹ 返回樱华里板</button>
+            <div class="dp-row" style="gap:5px">
+              <span class="dp-badge rose">${esc(p.板块 || '暗网秘闻')}</span>
+              <span class="dp-badge">${floors.length + 1} 层</span>
+            </div>
+          </div>
+          <div class="dp-card-title" style="font-size:15px;line-height:1.4;margin-bottom:6px">${esc(p.标题 || '无题')}</div>
+          <div class="dp-row" style="gap:6px;margin-bottom:8px">
+            <span class="dp-badge cyan">1L 楼主 · ${esc(p.发帖人 || '匿名')}</span>
+            <span class="dp-sub">${esc(p.发帖时间 || '刚刚')}</span>
+            ${p.关联人物 ? `<span class="dp-badge gold" style="cursor:pointer" data-act="archive-open-char" data-from="forum" data-name="${esc(p.关联人物)}">${esc(p.关联人物)} 档案 ›</span>` : ''}
+          </div>
+          <div class="dp-body-txt" style="font-size:13px;line-height:1.72;padding:10px;border-radius:10px;background:rgba(15,23,42,0.52);border:1px solid rgba(255,255,255,0.08)">${esc(p.正文 || '')}</div>
+          <div class="dp-row" style="margin-top:9px;justify-content:space-between">
+            <div class="dp-row" style="gap:6px">
+              <button class="dp-btn sm ${p._liked ? 'rose' : ''}" data-act="forum-like-post" data-id="${esc(p.id)}">👍 赞 ${p.点赞数 || 0}</button>
+              ${p.可转悬赏 ? `<button class="dp-btn gold sm" data-act="forum-to-bounty" data-idx="${idx}">转为悬赏委托</button>` : ''}
+              ${p.关联人物 ? `<button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(p.关联人物)}">${ico('userPlus')}加好友</button>` : ''}
+            </div>
+            <button class="dp-btn violet sm" data-act="forum-ai-bump" data-id="${esc(p.id)}">${ico('spark')}AI 召唤网友跟帖</button>
+          </div>
+        </div>
+
+        <div class="dp-card">
+          <div class="dp-card-head" style="margin-bottom:8px">
+            <div class="dp-card-title">全部评论楼层（${floors.length} 条回复）</div>
+            <span class="dp-sub">可点击任意楼层「引用」或直接发帖</span>
+          </div>
+          ${floors.length === 0 ? `<div class="dp-empty">暂无水友回复，抢占 2 楼沙发或召唤 AI 跟帖！</div>` : floors.map((fl, fi) => `
+            <div class="dp-kv" style="margin-top:7px;padding:9px 10px;border-left:2px solid ${fl.身份标签 === '我(匿名)' ? '#34d399' : (String(fl.身份标签 || '').includes('本人') ? '#f472b6' : 'rgba(148,163,184,0.35)')}">
+              <div class="dp-row" style="justify-content:space-between;margin-bottom:4px">
+                <div class="dp-row" style="gap:5px">
+                  <span class="dp-badge ${fl.身份标签 === '我(匿名)' ? 'emerald' : (String(fl.身份标签 || '').includes('本人') ? 'rose' : '')}">${fl.楼层号 || (fi + 2)}L</span>
+                  <b style="font-size:12px;color:var(--dp-text-0)">${esc(fl.发言人 || '匿名水友')}</b>
+                  ${fl.身份标签 ? `<span class="dp-badge gold">${esc(fl.身份标签)}</span>` : ''}
+                </div>
+                <span class="dp-sub" style="font-size:10px">${esc(fl.时间 || '刚刚')}</span>
+              </div>
+              ${fl.回复楼层 ? `<div class="dp-sub" style="font-size:10.5px;color:#93c5fd;margin-bottom:4px">↳ 回复 ${fl.回复楼层}L</div>` : ''}
+              <div class="dp-body-txt" style="font-size:12.5px;line-height:1.6">${esc(fl.内容 || '')}</div>
+              <div class="dp-row" style="margin-top:6px;gap:6px">
+                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="forum-like-floor" data-id="${esc(p.id)}" data-fidx="${fi}">👍 ${fl.赞 || 0}</button>
+                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="forum-quote-floor" data-floor="${fl.楼层号 || (fi + 2)}">引用回复</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="dp-card accent">
+          <div class="dp-card-title" style="margin-bottom:6px">发表匿名评论（生成新楼层）</div>
+          <div class="dp-row" style="gap:6px;margin-bottom:6px">
+            <span class="dp-sub">引用楼层：</span>
+            <input class="dp-input" id="dp-forum-reply-to" type="number" min="1" style="width:76px;padding:4px 8px" value="1">
+            <input class="dp-input" id="dp-forum-reply-nick" style="flex:1;padding:4px 8px" placeholder="可选马甲名（默认：匿名三科生）">
+          </div>
+          <textarea class="dp-textarea" id="dp-forum-reply-input" style="min-height:68px" placeholder="输入匿名吐槽、私密爆料、求图开盒或挑衅评论..."></textarea>
+          <div class="dp-grid-2" style="margin-top:7px">
+            <button class="dp-btn emerald sm" data-act="forum-reply-send" data-id="${esc(p.id)}">${ico('send')}发表评论 (${floors.length + 2}L)</button>
+            <button class="dp-btn primary sm" data-act="forum-ai-bump" data-id="${esc(p.id)}">${ico('spark')}发表后召唤水友跟帖</button>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  const board = ui.forumBoard || '全部';
+  const boards = ['全部', '偷拍泄密', '悬赏竞标', '暗网八卦', '名门秘闻', '玩家发帖'];
+  const shown = board === '全部' ? posts : posts.filter(p => (p.板块 || '') === board);
+
   return `
     <div class="dp-card accent">
-      <div class="dp-card-title">樱华里板 · 暗网匿名社区</div>
-      <div class="dp-sub" style="margin:3px 0 9px">结合主角战绩、档案库角色与世界书动态生成偷拍贴、八卦贴与悬赏竞标贴</div>
-      <button class="dp-btn primary full" data-act="forum-refresh">${ico('refresh')}API 刷新暗网热帖</button>
+      <div class="dp-card-head">
+        <div>
+          <div class="dp-card-title">樱华里板 · 暗网匿名社区</div>
+          <div class="dp-sub">点击任意帖子进入真实盖楼讨论区，支持发新帖、楼层评论与 AI 网友实时跟帖</div>
+        </div>
+        <button class="dp-btn sm" data-act="forum-toggle-compose">${ui.forumComposeOpen ? '收起发帖' : '+ 发新帖'}</button>
+      </div>
+      <div class="dp-chips" style="margin:8px 0">
+        ${boards.map(b => `<button class="dp-chip ${board === b ? 'on' : ''}" data-act="forum-board" data-val="${esc(b)}">${esc(b)}</button>`).join('')}
+      </div>
+      <button class="dp-btn primary full" data-act="forum-refresh">${ico('refresh')}API 刷新 4 条带楼层暗网热帖</button>
     </div>
-    ${posts.length === 0 ? `<div class="dp-empty">里板暂无帖子，点击上方按钮刷出最新暗网热帖</div>` : posts.map((p, idx) => `
-      <div class="dp-card">
-        <div class="dp-row" style="gap:5px;margin-bottom:5px">
-          <span class="dp-badge rose">${esc(p.板块 || '暗网秘闻')}</span>
-          <span class="dp-badge">${esc(p.发帖人 || '匿名')}</span>
-          ${p.关联人物 ? `<span class="dp-badge gold">${esc(p.关联人物)}</span>` : ''}
+
+    ${ui.forumComposeOpen ? `
+      <div class="dp-card gold">
+        <div class="dp-card-title" style="margin-bottom:6px">发布暗网匿名新帖</div>
+        <div class="dp-grid-2">
+          <div class="dp-field"><span class="dp-label">帖子标题</span><input class="dp-input" id="dp-forum-new-title" placeholder="如：【实拍】刚才在旧馆更衣室门口捡到的..."></div>
+          <div class="dp-field"><span class="dp-label">板块</span>
+            <select class="dp-select" id="dp-forum-new-board">
+              <option value="暗网八卦">暗网八卦</option>
+              <option value="偷拍泄密">偷拍泄密</option>
+              <option value="名门秘闻">名门秘闻</option>
+              <option value="悬赏竞标">悬赏竞标</option>
+              <option value="玩家发帖">玩家发帖</option>
+            </select>
+          </div>
+        </div>
+        <div class="dp-field"><span class="dp-label">关联人物（可选）</span><input class="dp-input" id="dp-forum-new-char" placeholder="如：调月莉音 / 朱鸢"></div>
+        <div class="dp-field"><span class="dp-label">主贴内容（1楼）</span><textarea class="dp-textarea" id="dp-forum-new-body" style="min-height:80px" placeholder="写下你想在里板投放的暗网瓜、匿名悬赏或炫耀贴..."></textarea></div>
+        <button class="dp-btn emerald full" data-act="forum-create-post">正式匿名发布到樱华里板</button>
+      </div>
+    ` : ''}
+
+    ${shown.length === 0 ? `<div class="dp-empty">当前板块暂无帖子，点击上方按钮刷出热帖或自己发一帖</div>` : shown.map((p) => {
+      const idx = posts.indexOf(p);
+      const floors = Array.isArray(p.楼层) ? p.楼层 : [];
+      const preview = String(p.正文 || '').length > 110 ? String(p.正文 || '').slice(0, 110) + '...' : (p.正文 || '');
+      return `
+      <div class="dp-card" style="cursor:pointer" data-act="forum-open-post" data-id="${esc(p.id)}">
+        <div class="dp-row" style="justify-content:space-between;margin-bottom:5px">
+          <div class="dp-row" style="gap:5px">
+            <span class="dp-badge rose">${esc(p.板块 || '暗网秘闻')}</span>
+            <span class="dp-badge">${esc(p.发帖人 || '匿名')}</span>
+            ${p.关联人物 ? `<span class="dp-badge gold">${esc(p.关联人物)}</span>` : ''}
+          </div>
+          <span class="dp-badge cyan">${floors.length + 1}楼 · 👍${p.点赞数 || 0}</span>
         </div>
         <div class="dp-card-title" style="margin-bottom:5px">${esc(p.标题 || '无题')}</div>
-        <div class="dp-body-txt">${esc(p.正文 || '')}</div>
-        ${Array.isArray(p.热评) && p.热评.length ? `
-          <div class="dp-kv">${p.热评.map(c => `<div>${esc(c)}</div>`).join('')}</div>` : ''}
-        <div class="dp-row" style="margin-top:8px">
-          ${p.可转悬赏 ? `<button class="dp-btn gold sm" data-act="forum-to-bounty" data-idx="${idx}">转为悬赏委托</button>` : ''}
-          ${p.关联人物 ? `<button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(p.关联人物)}">${ico('userPlus')}加好友</button>` : ''}
+        <div class="dp-body-txt" style="opacity:0.9">${esc(preview)}</div>
+        ${floors.length ? `
+          <div class="dp-kv" style="margin-top:7px">
+            <div><span class="dp-badge">${floors[floors.length - 1].楼层号 || (floors.length + 1)}L</span> <b>${esc(floors[floors.length - 1].发言人)}：</b>${esc(String(floors[floors.length - 1].内容 || '').slice(0, 68))}</div>
+          </div>` : ''}
+        <div class="dp-row" style="margin-top:8px;justify-content:space-between">
+          <span class="dp-sub" style="color:#93c5fd">点击查看全部 ${floors.length + 1} 层楼 & 评论 ›</span>
+          <div class="dp-row" style="gap:5px">
+            ${p.可转悬赏 ? `<button class="dp-btn gold sm" data-act="forum-to-bounty" data-idx="${idx}">转悬赏</button>` : ''}
+            ${p.关联人物 ? `<button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(p.关联人物)}">${ico('userPlus')}加好友</button>` : ''}
+          </div>
         </div>
-      </div>`).join('')}
+      </div>`;
+    }).join('')}
   `;
+}
+
+export function addForumPost({ title, board, charName, body }) {
+  const cleanTitle = String(title || '').trim();
+  const cleanBody = String(body || '').trim();
+  if (!cleanTitle || !cleanBody) throw new Error('请填写帖子标题与正文内容');
+  const st = loadPhoneState();
+  const { list } = normalizeForumPosts(st.forumPosts || []);
+  const post = {
+    id: 'fp_' + Date.now(),
+    ts: Date.now(),
+    标题: cleanTitle,
+    板块: board || '玩家发帖',
+    发帖人: '匿名代号#' + Math.random().toString(16).slice(2, 6).toUpperCase(),
+    发帖时间: '刚刚',
+    点赞数: 1,
+    关联人物: String(charName || '').trim(),
+    正文: cleanBody,
+    楼层: []
+  };
+  list.unshift(post);
+  st.forumPosts = list;
+  savePhoneState(st);
+  return post;
+}
+
+export function addForumReply(postId, text, replyTo = 1, nick = '') {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) throw new Error('请输入评论内容');
+  const st = loadPhoneState();
+  const { list } = normalizeForumPosts(st.forumPosts || []);
+  const post = list.find(p => p.id === postId);
+  if (!post) throw new Error('未找到该帖子');
+  const nextFloor = (post.楼层?.length || 0) + 2;
+  post.楼层.push({
+    楼层号: nextFloor,
+    发言人: String(nick || '').trim() || ('匿名三科生#' + Math.random().toString(16).slice(2, 5).toUpperCase()),
+    身份标签: '我(匿名)',
+    回复楼层: Number(replyTo) || 1,
+    时间: '刚刚',
+    赞: 0,
+    内容: cleanText
+  });
+  st.forumPosts = list;
+  savePhoneState(st);
+  return post;
+}
+
+export async function apiBumpForumPost(postId) {
+  const st = loadPhoneState();
+  const { list } = normalizeForumPosts(st.forumPosts || []);
+  const post = list.find(p => p.id === postId);
+  if (!post) throw new Error('未找到该帖子');
+  const cfg = loadConfig();
+  const existingFloors = (post.楼层 || []).slice(-8).map(fl => `${fl.楼层号}L ${fl.发言人}(${fl.身份标签}): ${fl.内容}`).join('\n');
+  const userPrompt = `帖子板块：${post.板块}\n标题：${post.标题}\n关联人物：${post.关联人物 || '无'}\n1楼楼主(${post.发帖人})：\n${post.正文}\n\n已有后续楼层：\n${existingFloors || '（暂无后续楼层）'}\n\n请接续生成 2~4 条最新跟帖楼层！`;
+  const raw = await callDarknetLLM(cfg.prompts.forumBump || DEFAULT_PROMPTS.forumBump, userPrompt, { jsonMode: true, maxTokens: 1500 });
+  const parsed = extractJsonBlock(raw);
+  const newFloors = Array.isArray(parsed?.新楼层) ? parsed.新楼层 : [];
+  if (!newFloors.length) throw new Error('API 未能生成有效跟帖楼层');
+  let curFloor = (post.楼层?.length || 0) + 2;
+  for (const nf of newFloors) {
+    post.楼层.push({
+      楼层号: curFloor++,
+      发言人: nf.发言人 || ('匿名水友#' + curFloor),
+      身份标签: nf.身份标签 || '暗网水友',
+      回复楼层: Number(nf.回复楼层) || (curFloor - 2),
+      时间: '刚刚',
+      赞: Number(nf.赞) || 3,
+      内容: String(nf.内容 || '').trim()
+    });
+  }
+  st.forumPosts = list;
+  savePhoneState(st);
+  return newFloors.length;
 }
 
 export async function apiRefreshForum() {
@@ -792,14 +1035,15 @@ export async function apiRefreshForum() {
   const s1 = rollFullSkeleton(pools);
   const cfg = loadConfig();
   const names = [...Object.keys(sd.魔导士 || {}), ...Object.keys(sd.暗网情报库 || {}), s1.name].slice(0, 6);
-  const raw = await callDarknetLLM(cfg.prompts.forum, `主角暗网声望:${sd.主角.暗网声望}，相关热点人物参考：${names.join('、')}`, { jsonMode: true });
+  const raw = await callDarknetLLM(cfg.prompts.forum, `主角暗网声望:${sd.主角.暗网声望}，相关热点人物参考：${names.join('、')}`, { jsonMode: true, maxTokens: 2800 });
   const parsed = extractJsonBlock(raw);
   const arr = Array.isArray(parsed?.帖子) ? parsed.帖子 : [];
   if (!arr.length) throw new Error('未能解析论坛帖子列表');
+  const { list } = normalizeForumPosts(arr);
   const st = loadPhoneState();
-  st.forumPosts = arr;
+  st.forumPosts = list;
   savePhoneState(st);
-  return arr;
+  return list;
 }
 
 /* ==================== 8. 私密相册与媒体库 (Vault) ==================== */

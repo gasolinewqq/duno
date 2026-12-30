@@ -418,6 +418,7 @@ export async function selectClubActivity(clubName, idx) {
       }
       d.社团.主社团.部活安排 = `${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
     }
+    d.社团.近期选定活动 = `${clubName}｜${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
   });
 
   pushPendingMainEvent(`社团活动参与·${clubName}`, `主角选定并参与了【${clubName}】的社团活动——${label}（预期收益：${actItem.收益 || '社团羁绊与能力提升'}）`);

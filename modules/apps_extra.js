@@ -549,8 +549,9 @@ function getRecentChatExcerpt(limitCount) {
     .join('\n');
 }
 
-function buildDeduceContextPayload() {
+export function buildDeduceContextPayload() {
   const sd = readMvuVars().stat_data;
+  const st = loadPhoneState();
   const cfg = loadConfig();
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const recentChat = getRecentChatExcerpt(count);
@@ -560,10 +561,36 @@ function buildDeduceContextPayload() {
     : (Array.isArray(lwb?.events) ? lwb.events.slice(0, 6) : []);
   const lwbFacts = Array.isArray(lwb?.facts) ? lwb.facts.slice(0, 6) : [];
   const lwbArcs = Array.isArray(lwb?.arcs) ? lwb.arcs.slice(0, 4) : [];
+
+  const mvuRoutes = Array.isArray(sd.系统推演?.平行路线) ? sd.系统推演.平行路线 : [];
+  const prevDeduced = Array.isArray(st.deduceState?.routesData?.推演路线) ? st.deduceState.routesData.推演路线 : [];
+  const forbiddenRoutes = [
+    ...mvuRoutes.map(rt => typeof rt === 'string'
+      ? { 来源: 'MVU状态栏已有路线', 摘要: rt.slice(0, 140) }
+      : { 来源: 'MVU状态栏已有路线', 路线名: rt?.路线名 || '', 风格: rt?.风格 || '', 核心行动: String(rt?.具体行动 || '').slice(0, 140) }),
+    ...prevDeduced.map(rt => ({
+      来源: '上轮已生成路线',
+      路线名: rt?.路线名 || '',
+      目标: rt?.目标人物 || '',
+      风格: rt?.风格标签 || '',
+      切入点: String(rt?.切入时机 || '').slice(0, 100)
+    }))
+  ];
+
+  const dedSlim = {
+    局势研判: sd.系统推演?.局势研判 || '',
+    红线警报: sd.系统推演?.红线警报 || '',
+    当前底牌: sd.系统推演?.当前底牌 || '',
+    一步之内: sd.系统推演?.一步之内 || '',
+    数步之内: sd.系统推演?.数步之内 || ''
+  };
+
   return {
     contextCount: count,
+    forbiddenCount: forbiddenRoutes.length,
     payload: {
       读取条数设定: count,
+      严禁重复的已有路线黑名单: forbiddenRoutes.length ? forbiddenRoutes : '无（可自由原创 3 条路线）',
       最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
       小白X正文记忆摘要: {
         已连接: !!lwb?.connected,
@@ -578,7 +605,7 @@ function buildDeduceContextPayload() {
         距大考日: sd.学园?.距下次大考日, 在场魔导士: sd.学园?.在场魔导士, 社团: sd.社团?.主社团
       },
       魔导士详细状态: Object.fromEntries(Object.entries(sd.魔导士 || {}).slice(0, 8)),
-      系统推演与魔核: { 系统推演: sd.系统推演, 异界纯阳魔核: sd.魔核?.异界纯阳魔核 },
+      系统推演与魔核: { 系统推演态势: dedSlim, 异界纯阳魔核: sd.魔核?.异界纯阳魔核 },
       进行中暗网委托: Object.keys(sd.暗网委托 || {}).filter(k => sd.暗网委托[k]?.状态 === '进行中'),
       暗网情报目标: Object.keys(sd.暗网情报库 || {}).slice(0, 8)
     }
@@ -636,8 +663,9 @@ export function renderDeduceApp(ui) {
         <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}% · 已内射 ${core.已内射人数 ?? 0} 人</div>
         <div style="color:#a7f3d0"><b>当前底牌：</b>${esc(ded.当前底牌 || '异界纯阳魔核潜伏期')}</div>
         <div style="color:#fda4af"><b>红线警报：</b>${esc(ded.红线警报 || '暂无高危暴露威胁')}</div>
+        <div style="color:#fde68a"><b>防重样去重：</b>已自动屏蔽 MVU 状态栏现有的 ${mvuRoutes.length} 条平行路线，仅推演全新原创长线</div>
       </div>
-      <button class="dp-btn primary full" style="margin-top:9px" data-act="deduce-analyze">${ico('compass')}第1步：生成 3 条长远剧情战略路线</button>
+      <button class="dp-btn primary full" style="margin-top:9px" data-act="deduce-analyze">${ico('compass')}第1步：生成 3 条全新长远剧情战略路线</button>
     </div>
 
     ${(routesData || adviceText) ? `

@@ -12,6 +12,7 @@ import {
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
+import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
 import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
@@ -26,7 +27,7 @@ import {
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
   renderChatApp, apiSendChatMessage,
-  renderForumApp, apiRefreshForum,
+  renderForumApp, apiRefreshForum, normalizeForumPosts, addForumPost, addForumReply, apiBumpForumPost,
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
 import {
@@ -91,6 +92,9 @@ const ui = {
   addFriendSearch: '',
   addFriendLimit: 60,
   activeChatTarget: '',
+  activeForumPostId: '',
+  forumBoard: '全部',
+  forumComposeOpen: false,
   rankTab: 'fall',
   clubTab: 'my',
   clubCat: '全部',
@@ -368,6 +372,47 @@ function closeVaultPickerModal() {
   }
 }
 
+function updateImageQueueBar() {
+  const bar = document.getElementById('dp-imgq-bar');
+  if (!bar) return;
+  const q = getImageQueueState();
+  if (q.totalRemaining <= 0) {
+    bar.classList.remove('show');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.add('show');
+  bar.innerHTML = `
+    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+      🎨 智绘姬队列：正在生成【${esc(q.currentLabel)}】 · 排队 <b>${q.pending}</b> 张（本轮已完成 ${q.done}）
+    </span>
+    <button class="dp-btn danger sm" style="padding:2px 7px;font-size:10px;flex:0 0 auto" data-act="imgq-clear">清队列</button>
+  `;
+}
+
+function queueImageTask({ label, toastMsg, run, onDone }) {
+  const qBefore = getImageQueueState();
+  enqueueChatu8Job({
+    label,
+    run,
+    onDone: async (res) => {
+      if (typeof onDone === 'function') await onDone(res);
+      showToast(`【${label}】生图完成！`);
+      await renderScreen({ force: true });
+    },
+    onError: async (err) => {
+      showToast(`【${label}】生图失败：${err?.message || '请检查智绘姬'}`, true);
+      updateImageQueueBar();
+    }
+  }).catch((err) => {
+    showToast(err?.message || '无法加入智绘姬生图队列', true);
+  });
+  updateImageQueueBar();
+  showToast(qBefore.totalRemaining > 0
+    ? `${toastMsg || label}已加入智绘姬队列（前面还有 ${qBefore.totalRemaining} 张，可继续点击其他生图！）`
+    : `${toastMsg || label}已后台开始生图，可继续浏览或点下一张！`);
+}
+
 async function runBusy(text, fn) {
   if (ui.busy) { showToast('当前任务仍在运算中，可点「停止」取消'); return; }
   ui.busy = true;
@@ -594,7 +639,7 @@ async function renderScreen(opts = {}) {
     else if (ui.app === 'auction') html = renderAuctionApp();
     else if (ui.app === 'live') html = renderLiveApp();
     else if (ui.app === 'chat') html = renderChatApp(ui);
-    else if (ui.app === 'forum') html = renderForumApp();
+    else if (ui.app === 'forum') html = renderForumApp(ui);
     else if (ui.app === 'vault') html = await renderVaultApp();
     else if (ui.app === 'rankings') html = renderRankingsApp(ui);
     else if (ui.app === 'cad') html = renderCadApp(ui);
@@ -788,13 +833,20 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'imgq-clear') {
+    const n = clearPendingImageQueue();
+    updateImageQueueBar();
+    showToast(n ? `已取消 ${n} 张排队生图任务` : '当前没有等待中的排队任务');
+    return;
+  }
   if (act === 'intel-gen-img' || act === 'archive-gen-img') {
     const nm = el.dataset.name;
     const edited = act === 'archive-gen-img' ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim() : '';
     if (edited) upsertCharacterArchive({ name: nm, naiPrompt: sanitizeNai45Tags(edited) });
-    await runBusy(`正在按 NAI v4.5 为【${nm}】生成立绘...`, async () => {
-      await generateIntelPortrait(nm, edited);
-      showToast(`【${nm}】立绘已生成并自动存入头像与相册！`);
+    queueImageTask({
+      label: `${nm}·立绘`,
+      toastMsg: `【${nm}】立绘`,
+      run: () => generateIntelPortrait(nm, edited)
     });
     return;
   }
@@ -1048,10 +1100,13 @@ async function handleAction(el) {
     return;
   }
   if (act === 'live-gen-img') {
+    const roomId = el.dataset.id;
     const edited = (document.getElementById('dp-live-nai-prompt')?.value || '').trim();
-    await runBusy('正在按 NovelAI V4.5 (N5) 词条生成直播画面...', async () => {
-      await generateLiveRoomImage(el.dataset.id, edited);
-      showToast('直播画面已生成并同步到封面与私密相册！');
+    const roomObj = (loadPhoneState().liveRooms || []).find(r => r.id === roomId);
+    queueImageTask({
+      label: `${roomObj?.streamer || '直播'}·画面`,
+      toastMsg: `直播画面`,
+      run: () => generateLiveRoomImage(roomId, edited)
     });
     return;
   }
@@ -1124,7 +1179,82 @@ async function handleAction(el) {
 
   /* --- Forum & Vault --- */
   if (act === 'forum-refresh') {
-    await runBusy('刷新暗网匿名热帖...', async () => { await apiRefreshForum(); showToast('热帖已更新'); });
+    ui.activeForumPostId = '';
+    await runBusy('刷新暗网匿名热帖...', async () => { await apiRefreshForum(); showToast('热帖已更新（支持点击进楼互动）'); });
+    return;
+  }
+  if (act === 'forum-board') { ui.forumBoard = el.dataset.val || '全部'; await renderScreen({ force: true }); return; }
+  if (act === 'forum-toggle-compose') { ui.forumComposeOpen = !ui.forumComposeOpen; await renderScreen({ force: true }); return; }
+  if (act === 'forum-open-post') { ui.activeForumPostId = el.dataset.id || ''; await renderScreen({ force: true }); return; }
+  if (act === 'forum-back') { ui.activeForumPostId = ''; await renderScreen({ force: true }); return; }
+  if (act === 'forum-create-post') {
+    const title = document.getElementById('dp-forum-new-title')?.value || '';
+    const board = document.getElementById('dp-forum-new-board')?.value || '玩家发帖';
+    const charName = document.getElementById('dp-forum-new-char')?.value || '';
+    const body = document.getElementById('dp-forum-new-body')?.value || '';
+    const post = addForumPost({ title, board, charName, body });
+    ui.forumComposeOpen = false;
+    ui.activeForumPostId = post.id;
+    showToast('匿名新帖已发布到樱华里板！可召唤 AI 网友来盖楼');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'forum-like-post') {
+    const st = loadPhoneState();
+    const { list } = normalizeForumPosts(st.forumPosts || []);
+    const post = list.find(p => p.id === el.dataset.id);
+    if (post) {
+      post._liked = !post._liked;
+      post.点赞数 = Math.max(0, (Number(post.点赞数) || 0) + (post._liked ? 1 : -1));
+      st.forumPosts = list;
+      savePhoneState(st);
+      await renderScreen({ force: true });
+    }
+    return;
+  }
+  if (act === 'forum-like-floor') {
+    const st = loadPhoneState();
+    const { list } = normalizeForumPosts(st.forumPosts || []);
+    const post = list.find(p => p.id === el.dataset.id);
+    const fl = post?.楼层?.[Number(el.dataset.fidx)];
+    if (fl) {
+      fl.赞 = (Number(fl.赞) || 0) + 1;
+      st.forumPosts = list;
+      savePhoneState(st);
+      await renderScreen({ force: true });
+    }
+    return;
+  }
+  if (act === 'forum-quote-floor') {
+    const rInp = document.getElementById('dp-forum-reply-to');
+    const txtInp = document.getElementById('dp-forum-reply-input');
+    if (rInp) rInp.value = String(el.dataset.floor || 1);
+    if (txtInp) txtInp.focus();
+    showToast(`已引用 #${el.dataset.floor || 1}L`);
+    return;
+  }
+  if (act === 'forum-reply-send') {
+    const postId = el.dataset.id;
+    const text = document.getElementById('dp-forum-reply-input')?.value || '';
+    const replyTo = Number(document.getElementById('dp-forum-reply-to')?.value) || 1;
+    const nick = document.getElementById('dp-forum-reply-nick')?.value || '';
+    addForumReply(postId, text, replyTo, nick);
+    showToast('评论已盖楼发布！');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'forum-ai-bump') {
+    const postId = el.dataset.id;
+    const pendingText = (document.getElementById('dp-forum-reply-input')?.value || '').trim();
+    if (pendingText) {
+      const replyTo = Number(document.getElementById('dp-forum-reply-to')?.value) || 1;
+      const nick = document.getElementById('dp-forum-reply-nick')?.value || '';
+      addForumReply(postId, pendingText, replyTo, nick);
+    }
+    await runBusy('正在召唤匿名水友与当事人马甲赶来跟帖...', async () => {
+      const cnt = await apiBumpForumPost(postId);
+      showToast(`已新增 ${cnt} 条真实跟帖楼层！`);
+    });
     return;
   }
   if (act === 'forum-to-bounty') {
@@ -1338,9 +1468,11 @@ async function handleAction(el) {
     return;
   }
   if (act === 'club-gen-img') {
-    await runBusy(`正在为【${el.dataset.name}】生成 NAI v4.5 立绘...`, async () => {
-      await generateClubMemberImage(el.dataset.name);
-      showToast(`【${el.dataset.name}】社团立绘生成完成！`);
+    const nm = el.dataset.name;
+    queueImageTask({
+      label: `${nm}·社团立绘`,
+      toastMsg: `【${nm}】社团立绘`,
+      run: () => generateClubMemberImage(nm)
     });
     return;
   }
@@ -1443,9 +1575,13 @@ async function handleAction(el) {
     return;
   }
   if (act === 'wd-preview-nai') {
-    await runBusy(`正在按【${el.dataset.name || '新服装'}】组装 NAI v4.5 标签生图...`, async () => {
-      await previewOutfitNai(el.dataset.name, el.dataset.id, !!ui.wardrobePreviewWithDamage);
-      showToast('换装 NAI 生图完成，已绑定至该套服装卡片与相册！');
+    const charName = el.dataset.name || '';
+    const itemId = el.dataset.id;
+    const withDamage = !!ui.wardrobePreviewWithDamage;
+    queueImageTask({
+      label: `${charName || '服装'}·换装预览`,
+      toastMsg: `换装 NAI 预览图`,
+      run: () => previewOutfitNai(charName, itemId, withDamage)
     });
     return;
   }
@@ -1793,7 +1929,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.0.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.1.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1868,6 +2004,7 @@ function mountDarkPhone() {
           </div>
         </div>
         <div class="dp-appbar" id="dp-appbar" style="display:none"></div>
+        <div id="dp-imgq-bar"></div>
         <div class="dp-screen" id="dp-screen"></div>
         <div class="dp-dock">
           <button class="dp-dock-btn" data-act="open-app" data-app="home">${ico('home')}<span>桌面</span></button>
@@ -2131,7 +2268,8 @@ function mountDarkPhone() {
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v3.0.0] Mounted successfully!');
+      subscribeImageQueue(() => updateImageQueueBar());
+      console.log('[Sakurain DarkPhone OS v3.1.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

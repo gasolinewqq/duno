@@ -1040,3 +1040,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+#dp-imgq-bar {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 11px;
+  color: #fde68a;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.24), rgba(244, 114, 182, 0.2));
+  border-bottom: 1px solid rgba(244, 114, 182, 0.35);
+}
+#dp-imgq-bar.show {
+  display: flex;
+}

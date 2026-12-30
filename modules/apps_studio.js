@@ -276,7 +276,9 @@ export function renderSettingsApp(ui) {
     deduce: '系统推演 第1步：战略选路大纲',
     deduceExpand: '系统推演 第2/3步：120帧导演细纲与讨论修改',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
-    forum: '暗网匿名论坛热帖',
+    forum: '暗网匿名论坛热帖（含真实盖楼）',
+    forumBump: '暗网论坛AI网友/当事人跟帖',
+    clubLore: '社团理念/待遇/日常周末设定与活动生成',
     customItem: '黑市高定 / 情趣道具锻造',
     wardrobeGen: '私人衣柜 · 高定/情趣服装设计'
   };
