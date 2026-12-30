@@ -266,10 +266,11 @@ const FALLBACK_POOLS = {
   sho: ['尖头细高跟', '漆皮红底细高跟', '绑带凉鞋高跟', '及踝细跟短靴'],
   hei: ['8cm', '10cm', '12cm'],
   bra: ['半透蕾丝情趣内衣', '黑金刺绣法式薄杯', '无痕缎面托高内衣'],
-  mqi: ['粒砂型', '梯田型', '章鱼型', '海葵型', '绵褶型', '紧咬型', '吸盘型', '前垂型', '闭蚌型'],
-  mqiOral: ['深喉吞锁类·吞天型', '软舌缠绕类·灵蛇型', '温热吸啜类·蜜罐型'],
-  mqiAnal: ['紧锁环箍类·金钱眼型', '双环绞榨类·玉环型'],
-  mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型'],
+  mqi: ['刮磨类·粒砂型', '刮磨类·梯田型', '吸裹类·章鱼型', '刮磨类·海葵型', '刮磨类·绵褶型', '吸裹类·紧咬型', '吸裹类·吸盘型', '吸裹类·前垂型', '吸裹类·闭蚌型', '旋涡律动类·盘龙柱型', '旋涡律动类·螺蛳旋型', '温差蜜泉类·玉泉型', '宫口深腔类·玉门关型'],
+  mqiOverlay: ['蚯蚓岭', '满天星', '鱼子酱', '猫舌', '百褶莲', '千重门', '水蛭', '吸星', '马眼扣', '花心锁', '千斤闸', '锁阳关', '印笼', '一线天', '含羞草', '玄贝'],
+  mqiOral: ['深喉吞锁类·吞天型', '软舌缠绕类·灵蛇型', '温热吸啜类·蜜罐型', '暖玉含珠类·玉壶型'],
+  mqiAnal: ['紧锁环箍类·金钱眼型', '双环绞榨类·玉环型', '温润吸吮类·菊蕊型'],
+  mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型', '磨盘压榨类·安产丰臀型'],
   jobHS: [
     '校园偶像(圣樱偶像部)', '魔导偶像组合(女团)', '地下偶像(地偶)', '人气Coser平模',
     '私房私拍写真模特', '美妆与CAD博主', '和风女仆茶屋侍应', '膝枕掏耳店兼职少女',
@@ -541,6 +542,16 @@ export async function refreshParsedWorldbook(force = false) {
     trySet('mqiOral', mOral.length >= 5 ? mOral : parseSecLines(wiMqi, '口腔名器'));
     trySet('mqiAnal', mAnal.length >= 5 ? mAnal : parseSecLines(wiMqi, '后庭名器'));
     trySet('mqiHip', mHip.length >= 5 ? mHip : parseSecLines(wiMqi, '臀部名器'));
+    const wiMqiOverlay = byName['锚点/名器_叠加复合屄扩充']
+      || Object.entries(byName).find(([k]) => /叠加复合|屄扩充/.test(k))?.[1]
+      || wiMqi;
+    if (wiMqiOverlay) {
+      const ovM = wiMqiOverlay.match(/适用词条[:：]\s*([^\n]+)/);
+      if (ovM) {
+        const ovArr = ovM[1].split(/[\/、,，\s]+/).map(x => x.trim()).filter(x => x.length >= 2 && x.length <= 10);
+        if (ovArr.length >= 5) trySet('mqiOverlay', ovArr);
+      }
+    }
 
     // 5. 发妆 & 着装 & 体型
     const hList = parseHairEntries(wiHair);
@@ -630,11 +641,30 @@ export async function scanWorldbookCharacters(force = false) {
         const ident = (ct.match(/Identity:\s*"([^"]+)"/) || [])[1] || '';
         const arch = (ct.match(/Archetype:\s*"([^"]+)"/) || [])[1] || '';
         const race = (ct.match(/Race:\s*"([^"]+)"/) || [])[1] || '';
+        const skin = (ct.match(/Skin:\s*"([^"]+)"/) || [])[1] || '';
         const faceHair = (ct.match(/Face_Hair:\s*"([^"]+)"/) || [])[1] || '';
-        const figM = ct.match(/Figure:\s*\|\s*\n([\s\S]{10,500}?)(?=\n\s*(?:Genitals|Personality_Traits):)/);
+        // Full Figure block without arbitrary 500-char truncation
+        const figM = ct.match(/Figure:\s*\|\s*\n([\s\S]+?)(?=\n\s{0,4}(?:Genitals|Personality_Traits|Fashion|Sex_Parameters|Backstory):|$)/)
+          || ct.match(/Figure:\s*"([^"]+)"/);
         const figure = figM ? figM[1].replace(/\n\s+/g, ' ').trim() : '';
+        const genM = ct.match(/Genitals:\s*\n([\s\S]+?)(?=\n\s{0,2}(?:Personality_Traits|Fashion|Sex_Parameters|Backstory|Body_Features):|$)/);
+        const genBlock = genM ? genM[1] : '';
+        const gType = (genBlock.match(/(?:Type|Main|屄部主型):\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const gOver = (genBlock.match(/(?:Overlay|Sub_Type|Extra|屄扩充|叠加):\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const gOral = (genBlock.match(/(?:Oral|口腔):\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const gAnal = (genBlock.match(/(?:Anal|后庭):\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const gHip = (genBlock.match(/(?:Hip|Butt|臀部):\s*"?([^"\n]+)"?/) || [])[1] || '';
+        const meikiParts = [
+          gType ? `屄主:${gType.trim()}` : '',
+          gOver ? `屄扩:${gOver.trim()}` : '',
+          gOral ? `口:${gOral.trim()}` : '',
+          gAnal ? `肛:${gAnal.trim()}` : '',
+          gHip ? `臀:${gHip.trim()}` : ''
+        ].filter(Boolean);
+        const meiki5d = meikiParts.join(' ｜ ');
+        const bwhInfo = deriveBwhFromBodyText(figure, age);
         const style1 = (ct.match(/Style_1:\s*"([^"]+)"/) || [])[1] || '';
-        const rkM = (ident + ' ' + ct.slice(0, 800)).match(/((?:未入阶|无等级\(F级\)|一阶|二阶|三阶|四阶|五阶)[^\s\/|]*)/);
+        const rkM = (ident + ' ' + ct.slice(0, 800)).match(/((?:未入阶|无等级\(F级\)|一阶|二阶|三阶|四阶|五阶)[^\s\/|，。]*)/);
         const charBase = {
           source: `世界书条目(${bookName})`,
           bookName,
@@ -644,10 +674,23 @@ export async function scanWorldbookCharacters(force = false) {
           role: ident,
           rank: rkM ? rkM[1] : '',
           raceLabel: race,
-          body: figure,
+          skin,
+          heightCm: bwhInfo.heightCm,
+          bwh: bwhInfo.bwh,
+          cup: bwhInfo.cup,
+          hipLv: bwhInfo.hipLv,
+          body: figure || bwhInfo.summary,
           personality: arch,
-          faceHair,
+          faceHair: skin ? `${faceHair} · 肤色:${skin.slice(0, 48)}` : faceHair,
           outfit: style1,
+          meiki5d,
+          meikiObj: meikiParts.length ? {
+            main: gType.trim(),
+            overlay: gOver.trim(),
+            oral: gOral.trim(),
+            anal: gAnal.trim(),
+            hip: gHip.trim()
+          } : null,
           rawYaml: ct
         };
         charBase.isCrossover = !!findCrossoverCharTag(nm);
@@ -881,142 +924,213 @@ export function ensureCrossoverTagInPrompt(rawPrompt, charName = '') {
 }
 
 const HAIR_COLOR_MAP = [
-  [/玄墨黛|乌黑|黑发|黑长直|纯黑发|黑短发|黑卷发/, 'black hair', 'black'],
-  [/霜月银|银白|银发|月银|白银/, 'silver hair', 'silver'],
-  [/白发|雪白发|纯白发/, 'white hair', 'white'],
-  [/铂金|浅金|白金/, 'platinum blonde hair', 'platinum blonde'],
-  [/流霞金|金发|金色发|灿金/, 'blonde hair', 'blonde'],
-  [/暮云紫|淡紫|紫发|堇紫|薰衣草/, 'purple hair', 'purple'],
-  [/绯樱粉|樱粉|粉发|粉红发|桃粉/, 'pink hair', 'pink'],
-  [/酒红|暗红发|绯红发/, 'wine red hair', 'wine red'],
-  [/烈焰红|红发|赤红发|赤发|绯发/, 'red hair', 'red'],
-  [/深海绀蓝|绀蓝|藏蓝|宝蓝|深蓝发/, 'dark blue hair', 'dark blue'],
-  [/水蓝|天蓝|浅蓝发|蓝发/, 'blue hair', 'blue'],
-  [/翡翠碧绿|翠绿|墨绿|绿发|碧绿/, 'green hair', 'green'],
-  [/秋栗暖棕|栗棕|栗发/, 'chestnut brown hair', 'chestnut brown'],
-  [/琥珀棕|茶棕|棕发|咖啡发|褐发/, 'brown hair', 'brown'],
-  [/亚麻|灰棕|银灰发|灰发/, 'grey hair', 'grey'],
-  [/橘发|橙发|蜜橘/, 'orange hair', 'orange']
+  [/玄墨黛|乌黑|墨黑|浓黑|深黑|纯黑|漆黑|黑长直|黑短发|黑卷发|黑发|黑色/, 'black hair', 'black'],
+  [/紫黑|黑紫|夜空.*紫黑/, 'dark purple hair', 'dark purple'],
+  [/蓝黑/, 'dark blue-black hair', 'dark blue-black'],
+  [/银紫|紫银/, 'silver-purple hair', 'silver-purple'],
+  [/蓝白/, 'light blue-white hair', 'light blue-white'],
+  [/霜月银|银白|月银|白银|银发|银色/, 'silver hair', 'silver'],
+  [/雪白|纯白|白发|白色/, 'white hair', 'white'],
+  [/铂金|浅金|淡金|白金|缃叶/, 'platinum blonde hair', 'platinum blonde'],
+  [/橙金|烈阳熔金|金橘|棕橙|棕黄/, 'orange-blonde hair', 'orange-blonde'],
+  [/流霞金|流金|灿金|金黄|金发|金色/, 'blonde hair', 'blonde'],
+  [/暮云紫|深紫|淡紫|堇紫|紫罗兰|薰衣草|紫发|紫色/, 'purple hair', 'purple'],
+  [/绯樱粉|樱吹淡粉|樱粉|桃粉|浅粉|粉发|粉色/, 'pink hair', 'pink'],
+  [/深酒红|酒红|暗红|红棕/, 'wine red hair', 'wine red'],
+  [/朱绯赤|绯赤|烈焰红|深红|绯红|赤红|火红|正红|红发|赤发|绯发|红色/, 'red hair', 'red'],
+  [/橙红|蜜橘|橘红|橘发|橙发|橙色|橘色/, 'orange hair', 'orange'],
+  [/深海绀蓝|深蓝|绀蓝|藏蓝|宝蓝|夜蓝/, 'dark blue hair', 'dark blue'],
+  [/冰蓝|浅蓝|水蓝|天蓝|蔚蓝|蓝发|蓝色/, 'blue hair', 'blue'],
+  [/碧落青|苍青|青碧|青绿|青色/, 'aqua green hair', 'aqua green'],
+  [/翡翠碧绿|墨绿|翠绿|碧绿|浅绿|绿发|绿色/, 'green hair', 'green'],
+  [/秋栗暖棕|深褐|赤褐|栗棕|栗色|栗发/, 'chestnut brown hair', 'chestnut brown'],
+  [/深棕|琥珀棕|暖棕|浅棕|茶棕|咖啡|棕发|褐色|棕色/, 'brown hair', 'brown'],
+  [/烟雨灰|雾灰|浅灰|银灰|亚麻灰|亚麻|灰棕|灰发|灰色/, 'grey hair', 'grey']
 ];
 
 const HIGHLIGHT_COLOR_WORDS = [
-  [/挑染[^，。；\s]*(?:绯红|深红|赤红|酒红|红)|(?:绯红|深红|赤红|酒红|红)色?挑染|挑染红|红挑染/, 'red streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:蓝|绀|蔚蓝)|(?:深蓝|水蓝|天蓝|蓝)色?挑染|蓝挑染/, 'blue streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:紫|堇)|(?:淡紫|暮紫|紫)色?挑染|紫挑染/, 'purple streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:粉|樱)|(?:樱粉|粉)色?挑染|粉挑染/, 'pink streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:金|淡金)|(?:鎏金|金)色?挑染|金挑染/, 'blonde streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:银|白)|(?:银白|白|银)色?挑染|白挑染|银挑染/, 'silver streaks, streaked hair'],
-  [/挑染[^，。；\s]*(?:绿|碧|翠)|(?:翠绿|绿)色?挑染|绿挑染/, 'green streaks, streaked hair']
+  [/烟雨灰|银灰|浅灰|灰色/, 'grey inner hair, grey streaks'],
+  [/深酒红|酒红/, 'wine red inner hair, red streaks'],
+  [/绯红|深红|赤红|朱绯|红色/, 'red inner hair, red streaks'],
+  [/深蓝|水蓝|天蓝|冰蓝|绀蓝|蓝色/, 'blue inner hair, blue streaks'],
+  [/淡紫|暮紫|深紫|紫色/, 'purple inner hair, purple streaks'],
+  [/樱粉|浅粉|桃粉|粉色/, 'pink inner hair, pink streaks'],
+  [/鎏金|淡金|金色/, 'blonde inner hair, blonde streaks'],
+  [/银白|纯白|银色|白色/, 'silver inner hair, white streaks'],
+  [/翠绿|碧绿|青碧|绿色/, 'green inner hair, green streaks']
 ];
 
-function extractHairDetailsFromText(txt = '') {
+function stripHairAccessoriesNoise(seg = '') {
+  return String(seg || '')
+    // Remove parenthetical situational notes (e.g. 发疯交欢时... / 女仆装时...)
+    .replace(/（[^）]{0,120}）/g, ' ')
+    .replace(/\([^)]{0,120}\)/g, ' ')
+    // Remove hairpins / ornaments / headbands / blood-marks that carry metal/gem colors!
+    .replace(/(?:满插|横插|插一枚|别着|戴着|佩戴|并用|箍着|点缀|缀有)[^，。；,.]*(?:发夹|发簪|发钗|主簪|步摇|发带|额带|发箍|额饰|耳珰|发饰|发卡|血纹)/g, ' ')
+    .replace(/(?:冷银|赤金|素银|紫金|鎏金|纯金|银白|红宝石|祖母绿|翡翠|珍珠|黄玉|琥珀|白金)[^，。；,.]{0,10}(?:发夹|发簪|发钗|主簪|步摇|发带|额带|发箍|额饰|耳珰|发饰|发卡|金约|血纹)/g, ' ');
+}
+
+function isolateHairClause(txt = '') {
   const s = String(txt || '');
-  const out = [];
-  // Primary hair color: check dedicated hair segment first to avoid eye/skin words polluting hair
-  const hairSeg = (s.match(/(?:发型|发色|头发|发)[:：]?\s*([^\n｜|·]+(?:[·｜][^\n]*?(?:发|染|鬓|马尾|卷|直|发髻|刘海)[^\n｜|]*)?)/) || [''])[0] || s;
-  for (const [re, tag] of HAIR_COLOR_MAP) {
-    if (re.test(hairSeg)) { out.push(tag); break; }
+  // Pattern 1: Structured EJS format `发:XXX(...)` / `发型:XXX`
+  const ejsHair = s.match(/(?:发型|发色|头发)[:：]\s*([^·｜|\n]+)(?:\s*·\s*发[:：]\s*([^·｜|\n]+))?/);
+  if (ejsHair) {
+    const fCol = s.match(/(?:^|[·｜|\s])发[:：]\s*([^·｜|\n]+)/);
+    return `${ejsHair[0]} ${fCol ? fCol[1] : ''}`;
   }
-  if (!out.length) {
-    for (const [re, tag] of HAIR_COLOR_MAP) {
-      if (re.test(s)) { out.push(tag); break; }
+  // Pattern 2: Worldbook prose `Face_Hair` — hair is always described BEFORE face/eyes/lips clause!
+  const beforeSemi = s.split(/[；;]/)[0] || s;
+  const cutFace = beforeSemi.split(/(?:生着一张|有着一张|标准[^，。]{0,8}脸|艳丽[^，。]{0,8}轮廓|五官|眉眼|黛墨色[^，。]{0,4}眉|一双|配一双|额间)/)[0] || beforeSemi;
+  return cutFace;
+}
+
+function findEarliestColorMatch(seg, table) {
+  let bestIdx = Infinity;
+  let bestTag = '';
+  for (const [re, tag] of table) {
+    const m = seg.match(re);
+    if (m && m.index != null && m.index < bestIdx) {
+      bestIdx = m.index;
+      bestTag = tag;
     }
   }
-  // Highlights / Inner-color / Gradient / Two-tone
+  return bestTag;
+}
+
+function extractHairDetailsFromText(txt = '') {
+  const raw = String(txt || '');
+  const out = [];
+  const hairClauseRaw = isolateHairClause(raw);
+  const hairClean = stripHairAccessoriesNoise(hairClauseRaw);
+
+  // Split base hair vs highlight/inner-dye segment so secondary dye color never overrides primary color!
+  const hlSplit = hairClean.match(/(?:带|夹杂|挑染|内层|发尾(?:挑染|渐变)|挂耳染)([^，。；]{1,22})/);
+  const baseSeg = hlSplit ? hairClean.slice(0, hlSplit.index) : hairClean;
+  const primaryColor = findEarliestColorMatch(baseSeg, HAIR_COLOR_MAP)
+    || findEarliestColorMatch(hairClean, HAIR_COLOR_MAP);
+  if (primaryColor) out.push(primaryColor);
+
+  // Highlights / Inner-color / Gradient / Two-tone (ONLY inspect hairClean, never cheeks/lips!)
   let matchedHighlightCol = false;
-  for (const [re, tag] of HIGHLIGHT_COLOR_WORDS) {
-    if (re.test(s)) { out.push(tag); matchedHighlightCol = true; }
+  if (hlSplit && /挑染|内层|渐变|挂耳染|双色|夹杂/.test(hairClean)) {
+    const hlSeg = hlSplit[1] || '';
+    const hlTag = findEarliestColorMatch(hlSeg, HIGHLIGHT_COLOR_WORDS);
+    if (hlTag) { out.push(hlTag); matchedHighlightCol = true; }
   }
-  if (/内层双色挑染|内层挑染|双色挑染/.test(s)) out.push('two-tone hair, inner hair color, multicolored hair');
-  else if (/挂耳染|耳后隐藏/.test(s)) out.push('peekaboo bangs, inner hair color, hair highlights');
-  else if (/发尾渐变|渐变染|渐变发/.test(s)) out.push('gradient hair, ombre hair');
-  else if (/挑染|双色发|混色/.test(s) && !matchedHighlightCol) out.push('streaked hair, hair highlights, multicolored hair');
+  if (/内层双色挑染|内层微卷挑染|内层挑染|双色挑染/.test(hairClean)) out.push('two-tone hair, inner hair color, multicolored hair');
+  else if (/挂耳染|耳后隐藏/.test(hairClean)) out.push('peekaboo bangs, inner hair color, hair highlights');
+  else if (/发尾渐变|渐变染|渐变发/.test(hairClean)) out.push('gradient hair, ombre hair');
+  else if (/挑染|双色发|混色/.test(hairClean) && !matchedHighlightCol) out.push('streaked hair, hair highlights, multicolored hair');
   else if (matchedHighlightCol) out.push('multicolored hair');
 
-  // Hair style & length
-  if (/双马尾/.test(s)) out.push('twintails');
-  else if (/侧马尾/.test(s)) out.push('side ponytail');
-  else if (/高马尾/.test(s)) out.push('high ponytail');
-  else if (/马尾/.test(s)) out.push('ponytail');
-  if (/高盘髻|盘发|盘髻|发髻|丸子头/.test(s)) out.push('hair bun, updo');
-  if (/双长辫|双麻花/.test(s)) out.push('twin braids');
-  else if (/单侧长辫|长辫|麻花辫|编发/.test(s)) out.push('side braid, braided hair');
-  if (/钻头卷/.test(s)) out.push('twin drills, ringlets');
-  else if (/波浪卷|大波浪|大卷|卷发/.test(s)) out.push('long wavy hair, voluminous curls');
-  else if (/姬发式/.test(s)) out.push('hime cut, blunt bangs, long straight hair');
-  else if (/齐脖|短发|波波头|bob/.test(s)) out.push('short bob hair');
-  else if (/齐肩|中长发|锁骨发/.test(s)) out.push('medium hair');
-  else if (/长直|黑长直|及腰|及臀|超长发|长发/.test(s)) out.push(/超长|及臀/.test(s) ? 'very long straight hair' : 'long straight hair');
+  // Hair style & length (from hairClean ONLY so outfit/face words never pollute hair style!)
+  if (/双马尾/.test(hairClean)) out.push('twintails');
+  else if (/侧马尾/.test(hairClean)) out.push('side ponytail');
+  else if (/高马尾/.test(hairClean)) out.push('high ponytail');
+  else if (/短马尾|低马尾|马尾/.test(hairClean)) out.push('ponytail');
 
-  if (/空气刘海|薄刘海/.test(s)) out.push('wispy bangs');
-  else if (/齐刘海/.test(s)) out.push('blunt bangs');
-  else if (/斜刘海|偏分/.test(s)) out.push('parted bangs');
-  if (/呆毛/.test(s)) out.push('ahoge');
+  if (/双包子头|双丸子头/.test(hairClean)) out.push('double bun');
+  else if (/高盘髻|凌云高髻|飞仙.*髻|低盘髻|低垂.*发髻|侧垂云髻|盘发|盘髻|发髻|丸子头/.test(hairClean)) out.push('hair bun, updo');
+
+  if (/双长辫|双麻花/.test(hairClean)) out.push('twin braids');
+  else if (/单侧长辫|长辫|麻花辫|编发/.test(hairClean)) out.push('side braid, braided hair');
+
+  const isWavy = /波浪卷|大波浪|长波浪|大卷|微卷|卷发/.test(hairClean);
+  const isVeryLong = /超长|及臀|及膝|及踝/.test(hairClean);
+  if (/钻头卷/.test(hairClean)) out.push('twin drills, ringlets');
+  else if (isWavy) out.push(isVeryLong ? 'very long wavy hair, voluminous curls' : 'long wavy hair, voluminous curls');
+  else if (/姬发式/.test(hairClean)) out.push('hime cut, blunt bangs, long straight hair');
+  else if (/齐脖|短发|波波头|碎发|bob/.test(hairClean)) out.push('short hair');
+  else if (/齐肩|中长发|锁骨发/.test(hairClean)) out.push('medium hair');
+  else if (/长直|黑长直|顺直|垂顺|及腰|长发|秀发/.test(hairClean) || isVeryLong) {
+    out.push(isVeryLong ? 'very long straight hair' : 'long straight hair');
+  }
+
+  if (/空气刘海|薄刘海/.test(hairClean)) out.push('wispy bangs');
+  else if (/齐刘海/.test(hairClean)) out.push('blunt bangs');
+  else if (/斜刘海|偏分/.test(hairClean)) out.push('parted bangs');
+  if (/呆毛/.test(hairClean)) out.push('ahoge');
   return [...new Set(out)];
 }
 
-function extractEyeDetailsFromText(txt = '') {
-  const s = String(txt || '');
-  const out = [];
-  const eyeSeg = (s.match(/(?:眸|眼型|瞳色|眼睛|瞳)[:：]?\s*([^\n｜|]+(?:\/[^\n｜|]+)*)/) || [''])[0] || s;
+const EYE_COLOR_MAP = [
+  [/金红/, 'red-gold eyes'],
+  [/鎏金|黄金|灿金|金黄|金琥珀|琥珀金|璀璨金|金色|金瞳|金眸/, 'golden eyes'],
+  [/翡翠绿|翠绿|碧绿|湖绿|青绿|浅绿|绿瞳|翠瞳|绿眸|绿色/, 'emerald green eyes'],
+  [/碧空|孔雀蓝|碧蓝|青蓝|天蓝|蔚蓝/, 'aqua blue eyes'],
+  [/深海蓝|深海瞳|深蓝|海蓝|冰蓝|浅蓝|淡蓝|浅冰蓝|蓝瞳|蓝眸|蓝色/, 'blue eyes'],
+  [/紫红|深紫红/, 'magenta eyes'],
+  [/绯焰|猩红|鲜红|正红|红宝石|红曜石|深邃红|暗红|深酒红|绯红|赤红|血红|红瞳|红眸|赤眸|红色/, 'crimson eyes'],
+  [/亮玫红|玫红|樱粉|桃粉|浅粉|粉瞳|粉眸|粉色/, 'pink eyes'],
+  [/粉紫/, 'pink-purple eyes'],
+  [/淡蓝紫|蓝紫/, 'blue-purple eyes'],
+  [/暮紫|深紫|澄澈紫|紫水晶|紫罗兰|紫调|淡紫|紫瞳|紫眸|紫色/, 'violet eyes'],
+  [/琥珀红/, 'red-amber eyes'],
+  [/橙黄|琥珀橙|浅琥珀|琥珀色|琥珀瞳|琥珀|橙瞳|橘瞳|橙色|橘色/, 'amber eyes'],
+  [/暖栗|深棕|浅棕|茶棕|棕瞳|茶瞳|褐瞳|深褐|棕色|栗色|褐色/, 'brown eyes'],
+  [/冰魄银|烟雨灰|烟雨瞳|深灰|浅蓝灰|浅灰|银灰|银白|银瞳|灰瞳|银眸|灰眸|银色|灰色/, 'silver-grey eyes'],
+  [/玄墨|深邃墨玉|深邃黑亮|漆黑|乌黑|墨瞳|黑瞳|黑眸|黑色/, 'black eyes']
+];
 
-  if (/异色瞳|左右.*异色|双色瞳/.test(s)) {
+function extractEyeDetailsFromText(txt = '') {
+  const s = stripHairAccessoriesNoise(String(txt || ''));
+  const out = [];
+  // Isolate dedicated eye phrases (`眸:xxx`, `一双/配一双...`, `【...美眸/大眼】`, `瞳孔...`, `...眼眸/双眸/瞳/虹膜`)
+  const eyeMatches = [
+    ...(s.match(/眸[:：]\s*[^·｜|\n]+/g) || []),
+    ...(s.match(/(?:一双|配一双|生着一双)[^，。；,.]{1,28}/g) || []),
+    ...(s.match(/【[^】]{1,14}(?:瞳|眸|眼)】/g) || []),
+    ...(s.match(/(?:右眼|左眼|虹膜|瞳孔|眼瞳|双眸|眼眸)[^，。；,.]{0,18}/g) || []),
+    ...(s.match(/[^，。；,.]{1,14}(?:眼眸|美眸|双眸|凤眼|杏眼|桃花眼|大眼睛|大眼|眼瞳|瞳)/g) || [])
+  ];
+  const eyeSeg = eyeMatches.join(' ');
+
+  if (/异色瞳|左右.*异色|双色瞳|异色星光/.test(eyeSeg || s)) {
     out.push('heterochromia');
     const cols = [];
     if (/金|鎏金/.test(eyeSeg)) cols.push('golden');
-    if (/红|赤|绯/.test(eyeSeg)) cols.push('red');
+    if (/红|赤|绯|猩/.test(eyeSeg)) cols.push('red');
     if (/蓝|海蓝|冰蓝/.test(eyeSeg)) cols.push('blue');
     if (/紫|暮紫/.test(eyeSeg)) cols.push('purple');
     if (/绿|翠|碧/.test(eyeSeg)) cols.push('green');
     if (/银|灰/.test(eyeSeg)) cols.push('silver');
     if (cols.length >= 2) out.push(`${cols[0]} and ${cols[1]} eyes`);
-  } else {
-    const eyeMap = [
-      [/鎏金瞳|金瞳|金色眼|金眸|琥珀金/, 'golden eyes'],
-      [/翡翠绿瞳|绿瞳|翠瞳|碧绿|绿眸/, 'emerald green eyes'],
-      [/绯红瞳|赤瞳|血红|红瞳|红眸|赤眸/, 'crimson eyes'],
-      [/暮紫瞳|紫瞳|淡紫|紫眸/, 'violet eyes'],
-      [/深海蓝瞳|海蓝|冰蓝|蓝瞳|蓝眸/, 'blue eyes'],
-      [/琥珀橙瞳|橙瞳|橘瞳|琥珀瞳/, 'amber eyes'],
-      [/暖栗瞳|棕瞳|茶瞳|褐瞳/, 'brown eyes'],
-      [/粉瞳|桃粉瞳/, 'pink eyes'],
-      [/银瞳|灰瞳|银灰/, 'silver eyes'],
-      [/黑瞳|墨瞳/, 'black eyes']
-    ];
-    for (const [re, tag] of eyeMap) {
-      if (re.test(eyeSeg)) { out.push(tag); break; }
-    }
-    if (!out.length) {
-      for (const [re, tag] of eyeMap) {
-        if (re.test(s)) { out.push(tag); break; }
-      }
-    }
+  } else if (eyeSeg) {
+    const colTag = findEarliestColorMatch(eyeSeg, EYE_COLOR_MAP);
+    if (colTag) out.push(colTag);
   }
   if (/金环|环瞳|瞳缘鎏金/.test(s)) out.push('ringed eyes, golden pupils');
   if (/竖裂|竖瞳|猫眼/.test(s)) out.push('slit pupils');
   if (/心形.*瞳/.test(s)) out.push('heart-shaped pupils');
-  if (/吊梢眼|眼尾.*上挑|丹凤眼/.test(s)) out.push('tsurime, sharp eyes');
+  if (/吊梢|眼尾.*上挑|丹凤眼|狭长凤眼|细长凤眸|凤眼/.test(s)) out.push('tsurime, sharp eyes');
   else if (/狐狸眼/.test(s)) out.push('fox eyes, tsurime');
+  else if (/桃花眼/.test(s)) out.push('seductive eyes');
   else if (/半睁|慵懒眼|下垂眼/.test(s)) out.push('tareme, half-closed eyes');
-  else if (/猫系大眼|圆润.*大眼/.test(s)) out.push('large round eyes');
+  else if (/猫系大眼|圆润.*大眼|杏眼/.test(s)) out.push('large round eyes');
   if (/卧蚕/.test(s)) out.push('aegyo sal');
   if (/泪痣|眼角.*痣|眼下.*痣/.test(s)) out.push('mole under eye');
   return [...new Set(out)];
 }
 
-function extractMemoryAndSkinTags(txt = '') {
-  const s = String(txt || '');
+function extractMemoryAndSkinTags(faceText = '', skinText = '') {
+  const s = stripHairAccessoriesNoise(`${faceText} ${skinText}`);
   const out = [];
   for (const [k, v] of Object.entries(SKIN_EN)) {
     if (s.includes(k)) { out.push(v); break; }
   }
-  if (/眼镜|金丝镜|黑框/.test(s)) out.push(/半框/.test(s) ? 'semi-rimless eyewear, glasses' : 'glasses');
+  if (!out.length) {
+    if (/冷白瓷|冰雪肌|冷白|白皙|玫瑰瓷/.test(s)) out.push('fair porcelain skin');
+    else if (/暖白|象牙暖白|凝脂肌|蜜糖肌/.test(s)) out.push('warm fair skin');
+  }
+  if (/无框.*眼镜|金丝眼镜/.test(s)) out.push('rimless eyewear, glasses');
+  else if (/半框.*眼镜/.test(s)) out.push('semi-rimless eyewear, glasses');
+  else if (/眼镜|金丝镜|黑框/.test(s)) out.push('glasses');
   if (/虎牙/.test(s)) out.push('fang');
-  if (/唇色.*深红|红唇/.test(s)) out.push('red lips, glossy lips');
-  else if (/下唇.*厚|厚唇|丰唇/.test(s)) out.push('plump lips, parted lips');
+  if (/深红|红酒|玫瑰红|红唇|深酒红.*唇/.test(s)) out.push('red lips, glossy lips');
+  else if (/下唇.*厚|厚唇|丰唇|丰润饱满.*双唇/.test(s)) out.push('plump lips, glossy lips');
   if (/唇痣|嘴角.*痣/.test(s)) out.push('mole near mouth');
   if (/雀斑/.test(s)) out.push('freckles');
-  if (/兔耳/.test(s)) out.push('bunny ears');
+  if (/兔耳/.test(s) && !/女仆装时佩戴/.test(s)) out.push('bunny ears');
   if (/狐耳/.test(s)) out.push('fox ears');
   if (/猫耳/.test(s)) out.push('cat ears');
   if (/犬耳|狗耳/.test(s)) out.push('dog ears');
@@ -1024,7 +1138,6 @@ function extractMemoryAndSkinTags(txt = '') {
   if (/龙角|犄角|魔角/.test(s)) out.push('horns');
   if (/恶魔翼|蝙蝠翼/.test(s)) out.push('demon wings');
   if (/后腰.*腰窝|腰窝/.test(s)) out.push('dimples of venus');
-  if (/锁骨/.test(s)) out.push('collarbone');
   if (/苍白|病弱/.test(s)) out.push('pale skin');
   return [...new Set(out)];
 }
@@ -1038,7 +1151,7 @@ function extractAgeAndBodyTags(ageStr = '', bodyStr = '') {
   else if (ageNum >= 15) out.push('youthful, slim waist');
 
   const b = String(bodyStr || '');
-  if (/泰坦|巨人|极臀|L罩杯|K罩杯|L\/|K\//.test(b)) {
+  if (/泰坦|巨人|极臀|L罩杯|K\+罩杯|K罩杯|L\/|K\//.test(b)) {
     out.push('1.25::gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure::');
   } else if (/压迫|巨乳|J罩杯|I罩杯|J\/|I\//.test(b)) {
     out.push('1.2::huge breasts, wide hips, thick thighs, curvy volumetric figure::');
@@ -1053,34 +1166,41 @@ function extractAgeAndBodyTags(ageStr = '', bodyStr = '') {
   } else {
     out.push('1.15::huge breasts, wide hips, curvy volumetric figure::');
   }
-  if (/高挑|17[2-9]|18\d/.test(b)) out.push('tall female, long legs');
-  if (/丰腴|肉感|蜜臀/.test(b)) out.push('voluptuous, plump thighs');
+  const hM = b.match(/身高\s*(\d{3})/);
+  const hVal = hM ? Number(hM[1]) : 0;
+  if (hVal >= 175 || /高挑|17[5-9]|18\d|19\d|20\d|21\d/.test(b)) out.push('tall female, long legs');
+  if (/丰腴|肉感|蜜臀|肥臀|极臀/.test(b)) out.push('voluptuous, plump thighs');
   return out;
 }
 
 export function buildCharacterNaiFromWorldbook(ch) {
   const crossoverTag = findCrossoverCharTag(ch.name);
-  // Strictly separate physical/face text from outfit text so outfit colors never pollute hair/eyes!
-  const physText = `${ch.faceHair || ''} ${ch.body || ''} ${ch.raceLabel || ''} ${ch.personality || ''}`;
+  // STRICTLY isolate Face_Hair & Skin from personality / race / outfit so NO cross-field color pollution occurs!
+  const faceOnly = `${ch.faceHair || ''}`;
+  const skinOnly = `${ch.skin || ''}`;
   const outText = `${ch.outfit || ''}`;
-  const hairTags = extractHairDetailsFromText(physText);
-  const eyeTags = extractEyeDetailsFromText(physText);
-  const memSkinTags = extractMemoryAndSkinTags(physText);
-  const ageBodyTags = extractAgeAndBodyTags(ch.age || '', ch.body || physText);
+  const hairTags = extractHairDetailsFromText(faceOnly);
+  const eyeTags = extractEyeDetailsFromText(faceOnly);
+  const memSkinTags = extractMemoryAndSkinTags(faceOnly, skinOnly);
+  const ageBodyTags = extractAgeAndBodyTags(ch.age || '', ch.body || '');
 
   const outfitHints = [];
-  if (/黑丝|黑色.*丝袜/.test(outText)) outfitHints.push('sheer black pantyhose');
-  else if (/白丝|珍珠白.*袜/.test(outText)) outfitHints.push('sheer white stockings');
+  if (/黑丝|纯黑.*丝袜|黑色.*丝袜/.test(outText)) outfitHints.push('sheer black pantyhose');
+  else if (/白丝|珍珠白.*袜|纯白.*袜/.test(outText)) outfitHints.push('sheer white stockings');
   else if (/肉丝|肉色.*袜/.test(outText)) outfitHints.push('glossy nude pantyhose');
-  if (/吊带袜|长筒袜/.test(outText)) outfitHints.push('thighhighs, garter straps');
+  else if (/灰紫.*丝袜|深灰.*丝袜|炭灰.*袜/.test(outText)) outfitHints.push('sheer grey stockings');
+  else if (/酒红.*丝袜/.test(outText)) outfitHints.push('sheer burgundy pantyhose');
+  if (/吊带袜|长筒袜|过膝丝袜|大腿袜/.test(outText)) outfitHints.push('thighhighs, garter straps');
   if (/长手套|手套/.test(outText)) outfitHints.push('elbow gloves');
   if (/旗袍/.test(outText)) outfitHints.push('cheongsam');
   else if (/和服|振袖|巫女/.test(outText)) outfitHints.push('japanese clothes');
+  else if (/礼服|主母|晚礼/.test(outText)) outfitHints.push('evening dress, high slit');
   else if (/水手服|制服|百褶裙/.test(outText)) outfitHints.push('school uniform, pleated miniskirt');
+  else if (/西装|衬衫|包臀|OL|讲师/.test(outText)) outfitHints.push('office lady, tight pencil skirt, blouse');
   else if (/女仆/.test(outText)) outfitHints.push('maid outfit');
   else if (/夹克|战术/.test(outText)) outfitHints.push('cropped jacket, uniform');
 
-  const raceWeight = resolveRaceWeightTag(`${ch.raceLabel || ''} ${physText}`);
+  const raceWeight = resolveRaceWeightTag(`${ch.raceLabel || ''} ${skinOnly}`);
   const parts = [
     '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
     crossoverTag,
@@ -1093,6 +1213,73 @@ export function buildCharacterNaiFromWorldbook(ch) {
     'no bra', 'detailed face, indoor lighting'
   ].filter(Boolean);
   return sanitizeNai45Tags(parts.join(', '));
+}
+
+export function deriveBwhFromBodyText(bodyText = '', ageStr = '', isForeign = false) {
+  const b = String(bodyText || '');
+  const ageNum = parseInt(String(ageStr || ''), 10) || 20;
+  const hM = b.match(/身高\s*(\d{3})/);
+  const bwhM = b.match(/B\s*(\d{2,3})(?:\s*[（(]([A-Z]\+?)(?:罩杯|杯)?[）)])?\s*[-—/]\s*W\s*(\d{2,3})\s*[-—/]\s*H\s*(\d{2,3})/i);
+  const cupM = b.match(/([E-N]\+?)\s*(?:罩杯|杯)|([E-N]\+?)\s*\/\s*(\d)/i);
+  const hipLvM = b.match(/(\d)\s*级(?:极臀|堕臀|蜜臀|肥臀|安产|臀)|[E-N]\+?\s*\/\s*(\d)/i);
+  const tplM = b.match(/【([^】]{2,10}型)】|([^\s(（·，]{2,6}型)/);
+
+  const cup = (bwhM?.[2] || cupM?.[1] || cupM?.[2] || (/泰坦|巨人|极臀/.test(b) ? 'K' : (/压迫|巨乳/.test(b) ? 'I' : (/肥美|丰艳/.test(b) ? 'H' : 'G')))).toUpperCase();
+  const cupLetter = (cup.match(/[A-Z]/) || ['H'])[0];
+  let hipLv = Number(hipLvM?.[1] || hipLvM?.[2] || 0);
+  if (!hipLv) {
+    if (/极臀|泰坦/.test(b)) hipLv = 6;
+    else if (/压迫|巨人/.test(b)) hipLv = 5;
+    else if (/肥美|丰艳|丰满/.test(b)) hipLv = 4;
+    else hipLv = 3;
+  }
+  hipLv = Math.max(1, Math.min(7, hipLv));
+
+  let heightCm = hM ? Number(hM[1]) : 0;
+  if (!heightCm) {
+    const baseH = /泰坦|巨人/.test(b) ? 196 : (/压迫/.test(b) ? 182 : (/肥美|丰艳/.test(b) ? 174 : (/娇小/.test(b) ? 162 : 171)));
+    const ageBonus = ageNum >= 25 ? 4 : (ageNum >= 21 ? 2 : 0);
+    const foreignBonus = isForeign ? 6 : 0;
+    const jitter = Math.floor(cryptoRandomFloat() * 9) - 3;
+    heightCm = Math.max(158, Math.min(216, baseH + ageBonus + foreignBonus + jitter));
+  }
+
+  let bust, waist, hip;
+  if (bwhM) {
+    bust = Number(bwhM[1]);
+    waist = Number(bwhM[3]);
+    hip = Number(bwhM[4]);
+  } else {
+    const cupMap = { A: 78, B: 81, C: 84, D: 87, E: 90, F: 93, G: 96, H: 100, I: 105, J: 109, K: 113, L: 118, M: 123, N: 128 };
+    const hipMap = { 1: 92, 2: 98, 3: 104, 4: 110, 5: 117, 6: 124, 7: 131 };
+    bust = (cupMap[cupLetter] || 100) + Math.round((heightCm - 172) * 0.14);
+    waist = Math.max(55, Math.min(82, Math.round(heightCm * 0.352)));
+    hip = (hipMap[hipLv] || 109) + Math.round((heightCm - 172) * 0.16);
+  }
+  const template = (tplM?.[1] || tplM?.[2] || (hipLv >= 6 ? '巨人极臀型' : (hipLv >= 5 ? '压迫型' : (hipLv >= 4 ? '肥美型' : '丰艳型')))).trim();
+  const bwh = `B${bust}(${cup})-W${waist}-H${hip}`;
+  const summary = `身高${heightCm}cm · ${bwh}（${hipLv}级臀·${template}）`;
+  return { heightCm, bwh, cup, hipLv, template, summary };
+}
+
+export function parseMeiki5dObject(meikiStr = '') {
+  const s = String(meikiStr || '');
+  const get = (re) => {
+    const m = s.match(re);
+    return m ? m[1].trim() : '';
+  };
+  const main = get(/(?:屄主|屄部主型|主型|屄)[:：]\s*([^｜|\n]+)/);
+  const overlay = get(/(?:屄扩|屄扩充|叠加|扩充)[:：]\s*([^｜|\n]+)/);
+  const oral = get(/(?:口腔|口)[:：]\s*([^｜|\n]+)/);
+  const anal = get(/(?:后庭|肛)[:：]\s*([^｜|\n]+)/);
+  const hip = get(/(?:臀部|臀)[:：]\s*([^｜|\n]+)/);
+  return {
+    main: main || (s && !/[｜|]/.test(s) ? s.trim() : ''),
+    overlay,
+    oral,
+    anal,
+    hip
+  };
 }
 
 export function cryptoRandomFloat() {
@@ -1198,7 +1385,11 @@ export function buildNai45Prompt(sk, extraScene = '') {
   return sanitizeNai45Tags(parts.join(', '));
 }
 
-export function rollFullSkeleton(pools, opts = {}) {
+export function rollFullSkeleton(rawPools, opts = {}) {
+  const pools = {};
+  for (const k of Object.keys(FALLBACK_POOLS)) {
+    pools[k] = (rawPools && Array.isArray(rawPools[k]) && rawPools[k].length) ? rawPools[k] : FALLBACK_POOLS[k];
+  }
   const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (cryptoRandomFloat() < 0.25));
   const rw = (loadConfig().raceWeights) || DEFAULT_RACE_NAI_WEIGHTS;
   let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
@@ -1350,6 +1541,28 @@ export function rollFullSkeleton(pools, opts = {}) {
   const detMap = pools.dressDetailMap || {};
   const topDetail = detMap[topPicked] || detMap[topKey] || detMap[topKey.replace(/\s+/g, '')] || '';
 
+  const pBase = pick(pools.base);
+  const pDot = pick(pools.dot);
+  const temper = pick(pools.temper);
+  const memo = pick(pools.memo);
+  const hairCraft = pick(pools.hairCraft);
+  const eyeShape = pick(pools.eyeShape);
+  const pupilType = pick(pools.pupilType);
+  const skinQ = pick(pools.skinQ);
+
+  // Full 5-dimension meiki roll (屄主 + 屄扩充 + 口 + 肛 + 臀)
+  const mqiMain = pick(pools.mqi);
+  const mqiOverlay = pick((pools.mqiOverlay && pools.mqiOverlay.length) ? pools.mqiOverlay : FALLBACK_POOLS.mqiOverlay);
+  const mqiOral = pick(pools.mqiOral);
+  const mqiAnal = pick(pools.mqiAnal);
+  const mqiHip = pick(pools.mqiHip);
+  const meikiObj = { main: mqiMain, overlay: mqiOverlay, oral: mqiOral, anal: mqiAnal, hip: mqiHip };
+  const meiki5d = `屄主:${mqiMain} ｜ 屄扩:${mqiOverlay} ｜ 口:${mqiOral} ｜ 肛:${mqiAnal} ｜ 臀:${mqiHip}`;
+
+  // Full height + BWH + cup + hipLv roll aligned with MVU Schema v2.5
+  const bwhInfo = deriveBwhFromBodyText(body, age, isForeign);
+  const fullBodyStr = `${bwhInfo.summary}${body && !bwhInfo.summary.includes(body) ? ` [${body}]` : ''}`;
+
   const sk = {
     name: nm,
     age,
@@ -1370,7 +1583,12 @@ export function rollFullSkeleton(pools, opts = {}) {
     eyeColor: eCol,
     stockingColor: skCol,
     origin: isForeign ? raceLabel : origin,
-    body,
+    heightCm: bwhInfo.heightCm,
+    bwh: bwhInfo.bwh,
+    cup: bwhInfo.cup,
+    hipLv: bwhInfo.hipLv,
+    bodyTemplate: bwhInfo.template,
+    body: fullBodyStr,
     will,
     hairName: hairObj.name,
     hairImg: hairObj.img,
@@ -1383,10 +1601,37 @@ export function rollFullSkeleton(pools, opts = {}) {
     shoes: shoesPicked,
     heel: heelPicked,
     bra: braPicked,
-    personality: `底色[${pick(pools.base)}] · 主色调[${tone1}/${tone2}] · 点缀[${pick(pools.dot)}] · 色气点[${kink1}/${kink2}]`,
-    faceHair: `血统:${raceLabel} · 脸型:${faceShape} · 气质:${pick(pools.temper)} · 记忆点[${pick(pools.memo)}] · 发型:${hairObj.name} · 发:${hCol}(${pick(pools.hairCraft)}) · 眸:${pick(pools.eyeShape)}/${eCol}/${pick(pools.pupilType)} · 肤:${skin}·${pick(pools.skinQ)}`,
+    personalityObj: {
+      底色: pBase,
+      主色调: `${tone1}/${tone2}`,
+      点缀: pDot,
+      色气点: `${kink1}/${kink2}`
+    },
+    appearanceObj: {
+      上衣款式: topPicked,
+      丝袜款型: silkTypePicked,
+      丝袜颜色: skCol,
+      丝袜材质质感: silkDenPicked,
+      手套款型: glovesPicked,
+      手套颜色: skCol,
+      高跟款式: shoesPicked,
+      高跟跟高cm: parseInt(String(heelPicked), 10) || 10,
+      内裤款式: braPicked,
+      发型: hairObj.name,
+      发色: hCol,
+      发色工艺: hairCraft,
+      眼型: eyeShape,
+      瞳色: eCol,
+      肤色: skin,
+      肌肤质感: skinQ,
+      面部气质: temper,
+      记忆点: memo
+    },
+    personality: `底色[${pBase}] · 主色调[${tone1}/${tone2}] · 点缀[${pDot}] · 色气点[${kink1}/${kink2}]`,
+    faceHair: `血统:${raceLabel} · 脸型:${faceShape} · 气质:${temper} · 记忆点[${memo}] · 发型:${hairObj.name} · 发:${hCol}(${hairCraft}) · 眸:${eyeShape}/${eCol}/${pupilType} · 肤:${skin}·${skinQ}`,
     outfit: `上衣:${topPicked} · 丝袜:${skCol}${silkDenPicked}${silkTypePicked} · 长手套:${glovesPicked}(${skCol}) · 鞋:${shoesPicked}(${heelPicked}) · 内衣:${braPicked}`,
-    meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`
+    meikiObj,
+    meiki5d
   };
   sk.imgPromptHint = buildNai45Prompt(sk, opts.extraScene || 'soft luxury interior lighting');
   return sk;

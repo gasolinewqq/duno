@@ -563,6 +563,7 @@ async function loadDirectorRuleDigest() {
 function collectActiveBountiesDetail(sd, st) {
   const mvuBounties = sd.暗网委托 || {};
   const board = Array.isArray(st.bountyBoard) ? st.bountyBoard : [];
+  const arch = (st.characterArchive && typeof st.characterArchive === 'object') ? st.characterArchive : {};
   const out = [];
   for (const [k, v] of Object.entries(mvuBounties)) {
     if (!v || typeof v !== 'object') continue;
@@ -573,22 +574,48 @@ function collectActiveBountiesDetail(sd, st) {
     const curCorr = Number(mvuChar?.堕落值 ?? mvuChar?.堕落 ?? 0) || 0;
     const curAff = Number(mvuChar?.好感度 ?? mvuChar?.好感 ?? 0) || 0;
     const gapTo25 = Math.max(0, 25 - curCorr);
+    const prof = (v.目标档案 && typeof v.目标档案 === 'object') ? v.目标档案 : {};
+    const rawRels = Array.isArray(v.相关人员档案) && v.相关人员档案.length
+      ? v.相关人员档案
+      : (Array.isArray(matchCard?.相关人员档案) ? matchCard.相关人员档案 : []);
+    const relatedList = rawRels.map((rp) => {
+      const rName = String(rp?.姓名 || '').trim();
+      const rMvu = rName && sd.魔导士 ? sd.魔导士[rName] : null;
+      const rArch = rName && arch[rName] ? arch[rName] : {};
+      return {
+        姓名: rName || '关联人物',
+        关系: rp.关系 || '关联人员',
+        年龄: rp.年龄 || rArch.age || '',
+        阶级: rp.魔导阶级 || rMvu?.境界 || rArch.rank || '',
+        身份: rp.身份职业 || rArch.role || '',
+        身高三围: rp.身材体型 || rArch.body || '',
+        性格: rp.性格特点 || rArch.personality || '',
+        弱点与利用点: rp.隐秘弱点 || rArch.weakness || '',
+        当前MVU状态: rMvu ? `好感${rMvu.好感度 ?? 0} / 堕落${rMvu.堕落值 ?? 0}` : '未入MVU'
+      };
+    });
     out.push({
       委托名: k,
       等级: v.等级 || matchCard?.等级 || '',
       目标人物: targetName || '见要求',
+      目标身份: prof.身份职业 || arch[targetName]?.role || mvuChar?.身份 || '',
+      目标身高三围: prof.身材体型 || arch[targetName]?.body || (mvuChar?.体型 ? `身高${mvuChar.体型.身高cm || '?'}cm ${mvuChar.体型.三围 || ''}` : ''),
+      目标性格: prof.性格 || arch[targetName]?.personality || '',
+      目标五维名器: prof.五维预备名器 || arch[targetName]?.meiki5d || '',
       类型: v.类型 || matchCard?.类型 || '',
       报酬: v.报酬 || matchCard?.报酬 || '',
       期限: v.期限 || matchCard?.期限 || '',
       具体要求: v.要求 || matchCard?.要求 || '',
-      偶遇地点: matchCard?.偶遇地点 || '',
-      隐秘弱点: matchCard?.隐秘弱点 || '',
+      偶遇地点: prof.偶遇地点 || matchCard?.偶遇地点 || '',
+      常去原因: prof.常去原因 || matchCard?.常去原因 || '',
+      隐秘弱点: prof.隐秘弱点与背景 || matchCard?.隐秘弱点 || arch[targetName]?.weakness || '',
+      相关人物列表: relatedList,
       当前好感: curAff,
       当前堕落值: curCorr,
       距堕落25缺口: gapTo25,
       堕落25门槛研判: gapTo25 > 0
-        ? `当前堕落 ${curCorr}（距任务去羞耻阈值 25 还差 ${gapTo25} 点！注意：堕落值没那么容易涨，严禁妄想一天/一次开操就直接干到25速通！必须规划跨越好几天、经历好几次不同场景与花样的不择手段开操开发，分次把堕落值实打实叠过 25+ 才能彻底压碎羞耻心交单）`
-        : `当前堕落 ${curCorr}（已达到 25+ 去羞耻阈值！可直接 120 帧 4K 极致母猪化压榨并顺理成章完成委托验收）`,
+        ? `当前堕落 ${curCorr}（距任务去羞耻阈值 25 还差 ${gapTo25} 点！注意：堕落值没那么容易涨，严禁妄想一天/一次开操就直接干到25速通！必须规划跨越好几天、经历好几次不同场景与花样的不择手段开操开发，且务必把相关人物织进长线制造利用或波折，分次把堕落值实打实叠过 25+ 才能彻底压碎羞耻心交单）`
+        : `当前堕落 ${curCorr}（已达到 25+ 去羞耻阈值！可直接 120 帧 4K 极致母猪化压榨并结合相关人物戏剧看点顺理成章完成委托验收）`,
       目标当前状态: mvuChar ? {
         好感: curAff,
         堕落值: curCorr,
@@ -596,7 +623,7 @@ function collectActiveBountiesDetail(sd, st) {
         CAD暗频: mvuChar.CAD暗频 ?? mvuChar.CAD后门状态,
         位置: mvuChar.位置,
         关系: mvuChar.关系
-      } : '尚未建立深层关系（当前堕落0，距25差25点：堕落值不易拉升，严禁一天速通，须规划分好几天、多次换花样开操把堕落稳步叠破25）'
+      } : '尚未建立深层关系（当前堕落0，距25差25点：堕落值不易拉升，严禁一天速通，须规划分好几天、多次换花样开操并善用相关人物，把堕落稳步叠破25）'
     });
   }
   return out;
@@ -782,18 +809,58 @@ export function renderDeduceChatMessagesHtml(chatHist, uiState = {}) {
   }).join('');
 }
 
+function formatSingleStageCopyText(seg, si, title = '') {
+  const lines = [];
+  if (title) lines.push(`【路线】${title}`);
+  lines.push(`【${seg.阶段名 || `第 ${si + 1} 幕`}】${seg.预计回合 ? `（${seg.预计回合}）` : ''}`);
+  if (seg.推进目标与所需物品) lines.push(`🎯 本幕目标与前置物品：${seg.推进目标与所需物品}`);
+  if (seg['120帧4K分拍细纲']) lines.push(`\n【120帧4K分拍细纲】\n${seg['120帧4K分拍细纲']}`);
+  if (seg.行动指令版) lines.push(`\n【行动指令版】\n${seg.行动指令版}`);
+  if (seg.导演细纲锚定版) lines.push(`\n【导演细纲锚定版】\n${seg.导演细纲锚定版}`);
+  return lines.join('\n').trim();
+}
+
 export function renderExpandedBlueprintHtml(expanded) {
   if (!expanded) return `<div class="dp-empty">尚未展开细纲，请先在系统推演中选择一条战略路线并展开 120 帧 4K 导演细纲。</div>`;
   const stages = Array.isArray(expanded.分段列表) ? expanded.分段列表 : [];
+  const st = loadPhoneState();
+  const guide = st.deduceGuide;
+  const guideActive = !!(guide && guide.active);
   return `
-    <div class="dp-card-head" style="margin-bottom:8px">
+    <div class="dp-card-head" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
       <div style="min-width:0;flex:1">
         <div class="dp-card-title" style="color:#fbcfe8">${esc(expanded.细纲标题 || '120帧4K导演细纲')}</div>
-        <div class="dp-sub">已按《120帧性爱导演细纲编写指南》× 微链/链中链 拆解为 ${stages.length || 1} 幕分回合剧本</div>
+        <div class="dp-sub">已按《120帧性爱导演细纲编写指南》× 微链/链中链 拆解为 ${stages.length || 1} 幕跨天长线剧本</div>
       </div>
-      <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-deduce-expanded-all">${ico('copy')}复制整套细纲</button>
+      <div class="dp-row" style="gap:5px">
+        <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-deduce-expanded-all">${ico('copy')}复制整套细纲</button>
+      </div>
     </div>
     <textarea id="dp-deduce-expanded-all" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatDeduceMarkdown(null, expanded))}</textarea>
+
+    <div class="dp-kv" style="margin-bottom:9px;border-color:rgba(244,114,182,0.48);background:linear-gradient(135deg,rgba(244,114,182,0.12),rgba(167,139,250,0.08))">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:700;color:#fde68a;font-size:12px">🎬 正文分幕悬浮引导注入（类 Story-Oracle 双槽模式）</div>
+          <div class="dp-sub" style="margin-top:2px">开启后自动向酒馆正文恒定注入<b>【任务所有详情与相关人物档案】</b>（直到任务完成不变），同时按当前进度注入<b>【第 N 幕导演锚定提示词】</b>；每写完一幕在悬浮小窗点「✅ 本幕完成」即自动切到下一幕！</div>
+        </div>
+        <div class="dp-row" style="gap:6px;flex-shrink:0">
+          ${guideActive ? `
+            <button class="dp-btn emerald sm" data-act="deduce-guide-show">📺 显示悬浮窗 (第${(guide.currentIdx || 0) + 1}/${guide.stages?.length || 1}幕)</button>
+            <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 用本套细纲重启引导</button>
+            <button class="dp-btn danger sm" data-act="deduce-guide-stop">⏹ 停止引导</button>
+          ` : `
+            <button class="dp-btn primary sm" data-act="deduce-guide-start" data-idx="0">▶ 开始引导（恒定任务+第1幕注入）</button>
+          `}
+        </div>
+      </div>
+    </div>
+
+    ${expanded.相关人物联动戏码 ? `
+      <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(251,191,36,0.42)">
+        <b style="color:#fde68a">🎭 相关人物长线联动戏码：</b>
+        <div style="white-space:pre-wrap;margin-top:4px;line-height:1.62">${esc(expanded.相关人物联动戏码)}</div>
+      </div>` : ''}
 
     ${expanded.微链总控架构 ? `
       <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(192,132,252,0.45)">
@@ -805,14 +872,31 @@ export function renderExpandedBlueprintHtml(expanded) {
 
     ${stages.length ? `
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:9px">
-        ${stages.map((seg, si) => `
-          <div class="dp-stage-card">
-            <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:5px">
-              <div style="font-weight:700;color:#fde68a;font-size:13px">${esc(seg.阶段名 || `第 ${si + 1} 幕`)}</div>
-              ${seg.预计回合 ? `<span class="dp-badge violet">${esc(seg.预计回合)}</span>` : ''}
+        ${stages.map((seg, si) => {
+          const isCurrentGuide = guideActive && guide.currentIdx === si;
+          return `
+          <div class="dp-stage-card" style="${isCurrentGuide ? 'border-color:rgba(52,211,153,0.78);box-shadow:0 0 0 1px rgba(52,211,153,0.3)' : ''}">
+            <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:5px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1">
+                <div style="font-weight:700;color:#fde68a;font-size:13px">${esc(seg.阶段名 || `第 ${si + 1} 幕`)}</div>
+                ${seg.预计回合 ? `<span class="dp-badge violet">${esc(seg.预计回合)}</span>` : ''}
+                ${isCurrentGuide ? `<span class="dp-badge emerald">● 引导注入中</span>` : ''}
+              </div>
+              <div class="dp-row" style="gap:4px">
+                <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制整幕</button>
+                <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入">▶ 从此幕引导</button>
+              </div>
             </div>
+            <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
             ${seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:6px"><b>🎯 本幕目标与前置物品：</b>${esc(seg.推进目标与所需物品)}</div>` : ''}
-            ${seg['120帧4K分拍细纲'] ? `<div class="dp-deduce-block" style="margin-bottom:7px">${esc(seg['120帧4K分拍细纲'])}</div>` : ''}
+            ${seg['120帧4K分拍细纲'] ? `
+              <div class="dp-deduce-block" style="margin-bottom:7px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                  <b style="color:#fbcfe8;font-size:11px">120帧4K分拍细纲</b>
+                  <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="copy-text" data-from-id="dp-seg-out-${si}">${ico('copy')}复制细纲</button>
+                </div>
+                <div id="dp-seg-out-${si}" style="white-space:pre-wrap">${esc(seg['120帧4K分拍细纲'])}</div>
+              </div>` : ''}
             ${seg.行动指令版 ? `
               <div class="dp-kv" style="margin-top:6px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap">
@@ -836,7 +920,8 @@ export function renderExpandedBlueprintHtml(expanded) {
                 <div id="dp-seg-dir-${si}" style="white-space:pre-wrap;line-height:1.58;color:#e0f2fe;font-size:12px">${esc(seg.导演细纲锚定版)}</div>
               </div>` : ''}
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       </div>` : ''}
 
     ${!stages.length && expanded.行动指令版 ? `
@@ -931,6 +1016,7 @@ export function renderDeduceApp(ui) {
                 <span class="dp-badge cyan">目标：${esc(rt.目标人物 || '在场目标')}</span>
                 ${rt.对应委托或目标 ? `<span class="dp-badge gold">${esc(String(rt.对应委托或目标).slice(0, 26))}</span>` : ''}
               </div>
+              ${rt.相关人物联动戏码 ? `<div class="dp-sub" style="color:#c4b5fd"><b>🎭 相关人物联动戏码：</b>${esc(rt.相关人物联动戏码)}</div>` : ''}
               ${rt.堕落25突破路径 ? `<div class="dp-sub" style="color:#fda4af"><b>🔥 堕落25+突破路径：</b>${esc(rt.堕落25突破路径)}</div>` : ''}
               ${rt.所需道具与获取途径 ? `<div class="dp-sub" style="color:#fde68a"><b>🎒 所需道具与获取：</b>${esc(rt.所需道具与获取途径)}</div>` : ''}
               ${rt.切入时机 ? `<div class="dp-sub"><b>🚪 切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
@@ -938,8 +1024,14 @@ export function renderDeduceApp(ui) {
                 <div class="dp-stage-timeline">
                   ${rt.阶段规划.map((stItem, si) => `
                     <div class="dp-stage-step">
-                      <div class="dp-stage-step-head"><b>${esc(stItem.阶段 || `第${si + 1}幕`)}</b>${stItem.预计回合 ? `<span>${esc(stItem.预计回合)}</span>` : ''}</div>
-                      <div class="dp-stage-step-body">${esc(stItem.做法 || '')}</div>
+                      <div class="dp-stage-step-head">
+                        <b>${esc(stItem.阶段 || `第${si + 1}幕`)}</b>
+                        <div style="display:flex;align-items:center;gap:5px">
+                          ${stItem.预计回合 ? `<span>${esc(stItem.预计回合)}</span>` : ''}
+                          <button class="dp-btn sm" style="padding:1px 6px;font-size:10px" data-act="copy-text" data-from-id="dp-rt-step-${idx}-${si}">${ico('copy')}复制</button>
+                        </div>
+                      </div>
+                      <div class="dp-stage-step-body" id="dp-rt-step-${idx}-${si}">${esc(`${stItem.阶段 || `第${si + 1}幕`}${stItem.预计回合 ? `（${stItem.预计回合}）` : ''}：${stItem.做法 || ''}`)}</div>
                     </div>`).join('')}
                 </div>` : ''}
               ${(rt.中长线逻辑 || rt.恶俗实操剧本) ? `<div class="dp-deduce-block">${esc(rt.中长线逻辑 || rt.恶俗实操剧本)}</div>` : ''}
@@ -1231,6 +1323,333 @@ export async function saveDeduceToMvu() {
       隐藏触发: rt.所需道具与获取途径 || rt.切入时机 || ''
     }));
   });
+}
+
+/* ==================== 13B. 类 Story-Oracle 悬浮引导小窗 & 双槽正文提示词注入 ==================== */
+export const GUIDE_MISSION_PROMPT_KEY = 'sakurain_dp_guide_mission';
+export const GUIDE_STAGE_PROMPT_KEY = 'sakurain_dp_guide_stage';
+let _guideRegisteredViaExtPrompt = false;
+
+function buildConstantMissionDetailBlock(route, expanded, sd, st) {
+  const bounties = collectActiveBountiesDetail(sd, st);
+  const allMvuBounties = sd.暗网委托 || {};
+  const routeRef = `${route?.对应委托或目标 || ''} ${route?.目标人物 || ''} ${expanded?.细纲标题 || ''}`;
+  let matched = bounties.find(b =>
+    (b.委托名 && routeRef.includes(b.委托名)) ||
+    (b.目标人物 && routeRef.includes(b.目标人物))
+  ) || bounties[0] || null;
+
+  // Also check non-active (e.g. 可接取) bounties if none matched among active ones
+  if (!matched) {
+    for (const [k, v] of Object.entries(allMvuBounties)) {
+      if (!v || typeof v !== 'object') continue;
+      if (routeRef.includes(k) || (v.目标 && routeRef.includes(v.目标))) {
+        const prof = v.目标档案 || {};
+        matched = {
+          委托名: k,
+          等级: v.等级 || '',
+          目标人物: v.目标 || '',
+          目标身份: prof.身份职业 || '',
+          目标身高三围: prof.身材体型 || '',
+          目标性格: prof.性格 || '',
+          目标五维名器: prof.五维预备名器 || '',
+          类型: v.类型 || '',
+          报酬: v.报酬 || '',
+          期限: v.期限 || '',
+          具体要求: v.要求 || '',
+          偶遇地点: prof.偶遇地点 || '',
+          常去原因: prof.常去原因 || '',
+          隐秘弱点: prof.隐秘弱点与背景 || '',
+          相关人物列表: Array.isArray(v.相关人员档案) ? v.相关人员档案.map(rp => ({
+            姓名: rp.姓名 || '',
+            关系: rp.关系 || '',
+            年龄: rp.年龄 || '',
+            阶级: rp.魔导阶级 || '',
+            身份: rp.身份职业 || '',
+            身高三围: rp.身材体型 || '',
+            性格: rp.性格特点 || '',
+            弱点与利用点: rp.隐秘弱点 || ''
+          })) : []
+        };
+        break;
+      }
+    }
+  }
+
+  const lines = [];
+  lines.push('<darkphone_mission_anchor>');
+  lines.push('【系统长线任务恒定锚定（任务完成前全程生效 · 正文必须严格遵守）】');
+  if (matched) {
+    lines.push(`• 委托标题：${matched.委托名}${matched.等级 ? `（${matched.等级}级）` : ''}`);
+    if (matched.目标人物) lines.push(`• 核心目标：${matched.目标人物}${matched.目标身份 ? `｜${matched.目标身份}` : ''}`);
+    if (matched.目标身高三围) lines.push(`• 目标身高三围：${matched.目标身高三围}`);
+    if (matched.目标性格) lines.push(`• 目标四维性格：${matched.目标性格}`);
+    if (matched.目标五维名器) lines.push(`• 目标完整名器：${matched.目标五维名器}`);
+    if (matched.类型 || matched.期限 || matched.报酬) {
+      lines.push(`• 委托类型/期限/报酬：${matched.类型 || '机密委托'} ｜ 期限 ${matched.期限 || '未限'} ｜ 报酬 ${matched.报酬 || '暗网点'}`);
+    }
+    if (matched.具体要求) lines.push(`• 委托具体验货要求：${matched.具体要求}`);
+    if (matched.偶遇地点) lines.push(`• 偶遇动线：${matched.偶遇地点}${matched.常去原因 ? `（${matched.常去原因}）` : ''}`);
+    if (matched.隐秘弱点) lines.push(`• 目标隐秘弱点与软肋：${matched.隐秘弱点}`);
+    if (Array.isArray(matched.相关人物列表) && matched.相关人物列表.length) {
+      lines.push('• 任务相关人物档案（务必编入长线互动、作为突破口/阻碍/查岗刺激/双收戏码）：');
+      matched.相关人物列表.forEach((rp, idx) => {
+        lines.push(`  ${idx + 1}. ${rp.姓名}（${rp.关系} · ${rp.年龄 || ''} · ${rp.阶级 || ''} · ${rp.身份 || ''}）${rp.身高三围 ? `｜身材:${rp.身高三围}` : ''}${rp.性格 ? `｜性格:${rp.性格}` : ''}${rp.弱点与利用点 ? `｜弱点:${rp.弱点与利用点}` : ''}`);
+      });
+    }
+  } else {
+    lines.push(`• 长线路线：${expanded?.细纲标题 || route?.路线名 || '系统推演长线任务'}`);
+    if (route?.对应委托或目标 || route?.目标人物) {
+      lines.push(`• 关联目标：${route?.对应委托或目标 || route?.目标人物}`);
+    }
+  }
+  if (expanded?.相关人物联动戏码 || route?.相关人物联动戏码) {
+    lines.push(`• 相关人物长线戏码：${expanded?.相关人物联动戏码 || route?.相关人物联动戏码}`);
+  }
+  if (expanded?.微链总控架构) {
+    lines.push(`• 长线总控与堕落25+节奏：${expanded.微链总控架构}`);
+  }
+  lines.push('• 硬性纪律：严禁单日/单次强行速通堕落25；须按跨天多幕稳步推升堕落值并保留目标与相关人物的原生性格反差与色情肉欲张力。');
+  lines.push('</darkphone_mission_anchor>');
+  return {
+    missionTitle: matched?.委托名 || route?.对应委托或目标 || expanded?.细纲标题 || '当前长线任务',
+    missionDetailText: lines.join('\n')
+  };
+}
+
+export function buildGuideStagePromptText(guide) {
+  if (!guide || !guide.active || guide.paused) return '';
+  const stages = Array.isArray(guide.stages) ? guide.stages : [];
+  const idx = Math.max(0, Math.min(stages.length - 1, Number(guide.currentIdx) || 0));
+  const cur = stages[idx];
+  if (!cur) return '';
+  const next = stages[idx + 1] || null;
+  const lines = [
+    '<darkphone_director_beat>',
+    `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
+    cur.goal ? `• 本幕推进目标与前置物品：${cur.goal}` : '',
+    cur.anchorPrompt ? `• 本幕导演锚定指令（最高优先执行）：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 本幕行动指令：\n${cur.actionPrompt}` : ''),
+    cur.outline ? `• 本幕 120 帧 4K 微链分拍参考：\n${cur.outline}` : '',
+    next
+      ? `• 防抢跑硬边界：本回复只允许扎实演完【第 ${idx + 1} 幕】，严禁提前跳入或演完下一幕【${next.stageName || `第${idx + 2}幕`}】！写完本幕收尾钩子即停，等待玩家在悬浮小窗确认进入下一幕。`
+      : `• 终幕收网要求：本幕为最终幕（第 ${stages.length}/${stages.length} 幕），请完整呈现高潮收网、委托验收与长线余波！`,
+    '</darkphone_director_beat>'
+  ].filter(Boolean);
+  return lines.join('\n');
+}
+
+export function syncDeduceGuideInjection(guideArg = null) {
+  const st = loadPhoneState();
+  const guide = guideArg !== null ? guideArg : st.deduceGuide;
+  const active = !!(guide && guide.active && !guide.paused && Array.isArray(guide.stages) && guide.stages.length);
+  const missionText = active ? String(guide.missionDetailText || '') : '';
+  const stageText = active ? buildGuideStagePromptText(guide) : '';
+
+  _guideRegisteredViaExtPrompt = false;
+  try {
+    const ctx = getSTContext();
+    if (ctx && typeof ctx.setExtensionPrompt === 'function') {
+      const pos = (ctx.extension_prompt_types && ctx.extension_prompt_types.IN_CHAT != null)
+        ? ctx.extension_prompt_types.IN_CHAT
+        : 1;
+      const role = (ctx.extension_prompt_roles && ctx.extension_prompt_roles.SYSTEM != null)
+        ? ctx.extension_prompt_roles.SYSTEM
+        : 0;
+      // Slot 1: Constant Mission Details (depth 2, stays pinned until task ends!)
+      ctx.setExtensionPrompt(GUIDE_MISSION_PROMPT_KEY, missionText, pos, 2, false, role);
+      // Slot 2: Active Stage Director Anchor (depth 0, right before generation!)
+      ctx.setExtensionPrompt(GUIDE_STAGE_PROMPT_KEY, stageText, pos, 0, false, role);
+      _guideRegisteredViaExtPrompt = true;
+    }
+  } catch (e) {
+    console.warn('[DarkPhone] setExtensionPrompt guide sync failed:', e);
+  }
+  return { active, viaExtPrompt: _guideRegisteredViaExtPrompt, missionLen: missionText.length, stageLen: stageText.length };
+}
+
+export function getDeduceGuideFallbackBlock() {
+  if (_guideRegisteredViaExtPrompt) return '';
+  const st = loadPhoneState();
+  const guide = st.deduceGuide;
+  if (!guide || !guide.active || guide.paused) return '';
+  const missionText = String(guide.missionDetailText || '').trim();
+  const stageText = buildGuideStagePromptText(guide).trim();
+  return [missionText, stageText].filter(Boolean).join('\n\n');
+}
+
+export function startDeduceGuideFromExpanded(startIdx = 0) {
+  const st = loadPhoneState();
+  const dState = st.deduceState || {};
+  const expanded = dState.expanded;
+  if (!expanded) throw new Error('请先展开 120 帧 4K 导演细纲后再开始引导');
+  const rawStages = Array.isArray(expanded.分段列表) && expanded.分段列表.length
+    ? expanded.分段列表
+    : [{
+      阶段名: '第1幕 · 核心推进',
+      预计回合: '第1轮',
+      推进目标与所需物品: '',
+      '120帧4K分拍细纲': expanded.导演细纲 || '',
+      行动指令版: expanded.行动指令版 || '',
+      导演细纲锚定版: expanded.导演细纲锚定版 || ''
+    }];
+  const stages = rawStages.map((seg, i) => ({
+    stageName: seg.阶段名 || `第 ${i + 1} 幕`,
+    rounds: seg.预计回合 || '',
+    goal: seg.推进目标与所需物品 || '',
+    outline: seg['120帧4K分拍细纲'] || '',
+    actionPrompt: seg.行动指令版 || '',
+    anchorPrompt: seg.导演细纲锚定版 || seg.行动指令版 || ''
+  }));
+  const route = (dState.routesData?.推演路线 || [])[dState.activeRouteIdx] || null;
+  const sd = readMvuVars().stat_data;
+  const { missionTitle, missionDetailText } = buildConstantMissionDetailBlock(route, expanded, sd, st);
+  const clampedIdx = Math.max(0, Math.min(stages.length - 1, Number(startIdx) || 0));
+
+  st.deduceGuide = {
+    active: true,
+    paused: false,
+    minimized: false,
+    expandedPreview: false,
+    title: expanded.细纲标题 || route?.路线名 || '系统推演引导',
+    missionTitle,
+    missionDetailText,
+    stages,
+    currentIdx: clampedIdx,
+    startedAt: Date.now()
+  };
+  savePhoneState(st);
+  syncDeduceGuideInjection(st.deduceGuide);
+  return st.deduceGuide;
+}
+
+export function advanceDeduceGuide(delta = 1) {
+  const st = loadPhoneState();
+  const g = st.deduceGuide;
+  if (!g || !g.active || !Array.isArray(g.stages) || !g.stages.length) return { done: false, guide: null };
+  const nextIdx = (Number(g.currentIdx) || 0) + delta;
+  if (nextIdx >= g.stages.length) {
+    // Completed final act!
+    st.deduceGuide = null;
+    savePhoneState(st);
+    syncDeduceGuideInjection(null);
+    return { done: true, guide: null };
+  }
+  g.currentIdx = Math.max(0, Math.min(g.stages.length - 1, nextIdx));
+  g.paused = false;
+  savePhoneState(st);
+  syncDeduceGuideInjection(g);
+  return { done: false, guide: g };
+}
+
+export function toggleDeduceGuidePause() {
+  const st = loadPhoneState();
+  const g = st.deduceGuide;
+  if (!g || !g.active) return null;
+  g.paused = !g.paused;
+  savePhoneState(st);
+  syncDeduceGuideInjection(g);
+  return g;
+}
+
+export function toggleDeduceGuideMin(forceOpen = null) {
+  const st = loadPhoneState();
+  const g = st.deduceGuide;
+  if (!g || !g.active) return null;
+  g.minimized = forceOpen !== null ? !forceOpen : !g.minimized;
+  savePhoneState(st);
+  return g;
+}
+
+export function toggleDeduceGuidePreview() {
+  const st = loadPhoneState();
+  const g = st.deduceGuide;
+  if (!g || !g.active) return null;
+  g.expandedPreview = !g.expandedPreview;
+  savePhoneState(st);
+  return g;
+}
+
+export function stopDeduceGuide() {
+  const st = loadPhoneState();
+  st.deduceGuide = null;
+  savePhoneState(st);
+  syncDeduceGuideInjection(null);
+}
+
+export function renderGuideHudHtml(guide) {
+  if (!guide || !guide.active || !Array.isArray(guide.stages) || !guide.stages.length) return '';
+  const total = guide.stages.length;
+  const idx = Math.max(0, Math.min(total - 1, Number(guide.currentIdx) || 0));
+  const cur = guide.stages[idx] || {};
+  const isLast = idx >= total - 1;
+  const statusDot = guide.paused ? '⏸ 已暂停' : '● 注入中';
+  const statusCls = guide.paused ? 'gold' : 'emerald';
+
+  if (guide.minimized) {
+    return `
+      <div class="dp-guide-pill" data-act="deduce-guide-toggle-min" title="点击展开暗网导演悬浮引导小窗">
+        <span class="dp-guide-pill-dot ${guide.paused ? 'paused' : ''}"></span>
+        <span>🎬 引导 ${idx + 1}/${total}</span>
+        <span style="opacity:.78;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.stageName || '')}</span>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="dp-guide-card">
+      <div class="dp-guide-head" id="dp-guide-drag-handle" title="可按住拖动位置">
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+            <span style="font-weight:800;font-size:12px;color:#fbcfe8">🎬 导演悬浮引导</span>
+            <span class="dp-badge ${statusCls}" style="font-size:10px">${statusDot}</span>
+            <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
+          </div>
+          <div class="dp-sub" style="margin-top:2px;font-size:10.5px;color:#fde68a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+            📌 恒定任务：${esc(guide.missionTitle || guide.title || '长线任务')}
+          </div>
+        </div>
+        <div style="display:flex;gap:4px;flex-shrink:0">
+          <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-toggle-min" title="收起成小胶囊">━</button>
+          <button class="dp-btn danger sm" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-stop" title="结束引导并清空注入">✕</button>
+        </div>
+      </div>
+
+      <div class="dp-guide-body">
+        <div style="font-weight:700;color:#e0f2fe;font-size:12px;margin-bottom:3px">${esc(cur.stageName || `第 ${idx + 1} 幕`)}${cur.rounds ? ` <span style="color:#c4b5fd;font-weight:500;font-size:10.5px">(${esc(cur.rounds)})</span>` : ''}</div>
+        ${cur.goal ? `<div class="dp-sub" style="color:#9ee8c7;font-size:10.5px;margin-bottom:5px;line-height:1.45">🎯 ${esc(cur.goal)}</div>` : ''}
+
+        <div class="dp-guide-slots">
+          <div class="dp-guide-slot-tag"><span>📌 任务详情槽</span><b>恒定锁死</b></div>
+          <div class="dp-guide-slot-tag active"><span>🎬 导演锚点槽</span><b>第 ${idx + 1} 幕</b></div>
+        </div>
+
+        <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(cur.anchorPrompt || cur.actionPrompt || '')}</textarea>
+        <textarea id="dp-guide-cur-mission-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(guide.missionDetailText || '')}</textarea>
+
+        ${guide.expandedPreview ? `
+          <div class="dp-guide-preview">
+            <div style="color:#fde68a;font-weight:700;font-size:10.5px;margin-bottom:3px">【当前注入 · 第 ${idx + 1} 幕导演锚定提示词】</div>
+            <div style="white-space:pre-wrap;font-size:10.5px;line-height:1.5;color:#e0f2fe">${esc(cur.anchorPrompt || cur.actionPrompt || '无')}</div>
+            <div style="color:#fbcfe8;font-weight:700;font-size:10.5px;margin:7px 0 3px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)">【恒定注入 · 任务全详情与相关人物（切幕不变）】</div>
+            <div style="white-space:pre-wrap;font-size:10.5px;line-height:1.48;color:#fde68a">${esc(guide.missionDetailText || '')}</div>
+          </div>` : ''}
+
+        <div style="display:flex;gap:5px;margin-top:7px">
+          <button class="dp-btn ${isLast ? 'gold' : 'emerald'} sm" style="flex:1;font-weight:800" data-act="deduce-guide-complete-act">
+            ${isLast ? '🏆 全部幕次完成 · 结束引导' : `✅ 第${idx + 1}幕完成 → 跳第${idx + 2}幕`}
+          </button>
+        </div>
+
+        <div class="dp-row" style="margin-top:5px;gap:4px">
+          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
+          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
+          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '收起预览' : '👁 预览注入'}</button>
+          <button class="dp-btn primary sm" style="padding:3px 7px;font-size:10.5px" data-act="copy-text" data-from-id="dp-guide-cur-anchor-copy">${ico('copy')}复制</button>
+          <button class="dp-btn gold sm" style="padding:3px 7px;font-size:10.5px" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">⚡ 填框</button>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 /* ==================== 14. 战绩与日程（每日签到 + 学园日程 + 流水） ==================== */

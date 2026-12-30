@@ -199,13 +199,15 @@ export function renderBountyApp(ui) {
           ${isExpanded ? `
             <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
 
-            ${p && (p.身材体型 || p.性格 || p.五官肌发) ? `
+            ${p && (p.身材体型 || p.性格 || p.五官肌发 || p.五维预备名器) ? `
               <div class="dp-kv">
                 <div><b>核心目标设定：</b>${esc(t.目标)}（${esc(p.年龄 || '')} · ${esc(p.身材体型 || '')} · 意志:${esc(p.意志等级 || '普通')}）</div>
                 ${p.身份职业 ? `<div><b>身份与职业：</b>${esc(p.身份职业)}</div>` : ''}
-                ${p.性格 ? `<div><b>性格：</b>${esc(p.性格)}</div>` : ''}
+                ${p.血统人种 ? `<div><b>血统/出身：</b>${esc(p.血统人种)}</div>` : ''}
+                ${p.性格 ? `<div><b>性格四维：</b>${esc(p.性格)}</div>` : ''}
                 ${p.五官肌发 ? `<div><b>五官肌发：</b>${esc(p.五官肌发)}</div>` : ''}
                 ${p.日常穿搭 ? `<div><b>日常穿搭：</b>${esc(p.日常穿搭)}</div>` : ''}
+                ${p.五维预备名器 ? `<div><b>完整五维名器：</b>${esc(p.五维预备名器)}</div>` : ''}
                 ${p.偶遇地点 ? `<div><b>偶遇地点：</b>${esc(p.偶遇地点)}（${esc(p.常去原因 || '')}）</div>` : ''}
                 ${p.隐秘弱点与背景 ? `<div><b>隐秘弱点：</b>${esc(p.隐秘弱点与背景)}</div>` : ''}
               </div>` : ''}
@@ -237,19 +239,26 @@ export function renderBountyApp(ui) {
                 ${relProfiles.map((rp, ri) => {
                   const rName = rp.姓名 || '关联人物';
                   const rNai = rp.生图提示词 ? ensureCrossoverTagInPrompt(rp.生图提示词, rName) : '';
+                  const rInMvu = !!(sd.魔导士 && sd.魔导士[rName]);
                   return `
                   <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
                     <div style="display:flex;align-items:flex-start;gap:9px">
                       ${renderCharAv(rName)}
                       <div style="min-width:0;flex:1">
-                        <div><b>${esc(rName)}</b>${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
-                        ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
+                        <div><b>${esc(rName)}</b>${rInMvu ? ` <span class="dp-badge emerald">MVU在线</span>` : ''}${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · 意志:${esc(rp.意志等级 || '普通')}）</div>
+                        ${rp.身份职业 ? `<div class="dp-sub">身份：${esc(rp.身份职业)}</div>` : ''}
+                        ${rp.身材体型 ? `<div class="dp-sub">身高三围：${esc(rp.身材体型)}</div>` : ''}
+                        ${(rp.五官肌发 || rp.外貌身材) ? `<div class="dp-sub">五官肌发：${esc(rp.五官肌发 || rp.外貌身材)}</div>` : ''}
+                        ${rp.日常穿搭 ? `<div class="dp-sub">穿搭：${esc(rp.日常穿搭)}</div>` : ''}
+                        ${rp.五维预备名器 ? `<div class="dp-sub">五维名器：${esc(rp.五维预备名器)}</div>` : ''}
                         ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
                         ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
                         ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
                           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
+                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>
+                          ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
                           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
                         </div>
                       </div>
@@ -264,6 +273,10 @@ export function renderBountyApp(ui) {
             ${isAct ? `<button class="dp-btn emerald sm" data-act="bounty-complete" data-title="${esc(title)}">${ico('check')}交付验货领奖</button>` : ''}
             <button class="dp-btn violet sm" data-act="bounty-gen-img" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('image')}${relProfiles.length ? `全员生图(${relProfiles.length + 1})` : '生图'}</button>
             <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(t.目标 || '')}">${ico('archive')}目标档案</button>
+            ${t.目标 ? (() => {
+              const tInMvu = !!(sd.魔导士 && sd.魔导士[t.目标]);
+              return `<button class="dp-btn ${tInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(t.目标)}">${tInMvu ? '🔄 同步目标MVU' : '+ 目标填入MVU'}</button>${tInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(t.目标)}">${ico('trash')}删MVU</button>` : ''}`;
+            })() : ''}
             <button class="dp-btn sm" data-act="bounty-sync-to-st" data-title="${esc(title)}">${ico('send')}同步到酒馆框</button>
             <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(t.目标 || '')}">${ico('userPlus')}加好友</button>
             ${!isAct ? `<button class="dp-btn danger sm" data-act="bounty-delete" data-title="${esc(title)}">${ico('trash')}移除</button>` : `<button class="dp-btn danger sm" data-act="bounty-abandon" data-title="${esc(title)}">放弃</button>`}
@@ -286,21 +299,33 @@ function makeBuiltinSkeleton(b, pools) {
     socialJob: idStr,
     identitySummary: `${idStr}｜战斗:${fallback.combatClass}`,
     raceLabel: b.raceLabel || '世界书内置角色',
+    skin: b.skin || fallback.skin,
+    origin: b.raceLabel || fallback.origin,
     residency: idStr,
+    heightCm: b.heightCm || fallback.heightCm,
+    bwh: b.bwh || fallback.bwh,
+    cup: b.cup || fallback.cup,
+    hipLv: b.hipLv || fallback.hipLv,
+    bodyTemplate: b.bodyTemplate || fallback.bodyTemplate,
     body: b.body || fallback.body,
     will: /四阶|五阶|圣域/.test(b.rank) ? '坚固' : '普通',
     personality: b.personality || fallback.personality,
+    personalityObj: fallback.personalityObj,
+    appearanceObj: fallback.appearanceObj,
     faceHair: b.faceHair || fallback.faceHair,
     outfit: b.outfit || fallback.outfit,
-    meiki5d: fallback.meiki5d,
+    meikiObj: (b.meikiObj && b.meikiObj.main) ? b.meikiObj : fallback.meikiObj,
+    meiki5d: b.meiki5d || fallback.meiki5d,
     background: b.background || ''
   };
   sk.imgPromptHint = buildCharacterNaiFromWorldbook({
     name: b.name,
+    age: sk.age,
     raceLabel: b.raceLabel,
-    body: b.body,
-    faceHair: b.faceHair,
-    outfit: b.outfit
+    skin: sk.skin,
+    body: sk.body,
+    faceHair: sk.faceHair,
+    outfit: sk.outfit
   });
   return sk;
 }
@@ -353,13 +378,13 @@ export async function apiRefreshBountyBatch() {
   const cfg = loadConfig();
   const skelText = batchSkels.map(b => {
     const relLine = b.relSkels.map((rs, k) =>
-      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜身份:${rs.identitySummary}｜血统:${rs.raceLabel}｜体型:${rs.body}｜性格:${rs.personality}｜五官:${rs.faceHair}｜穿搭:${rs.outfit}`
+      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜身份:${rs.identitySummary}｜血统:${rs.raceLabel}｜身高三围:${rs.body}｜意志:${rs.will}｜性格:${rs.personality}｜五官肌发:${rs.faceHair}｜穿搭:${rs.outfit}｜完整五维名器:${rs.meiki5d}｜NAI4.5底词:${rs.imgPromptHint}`
     ).join('\n');
-    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age}｜学段身份:${b.sk.identitySummary}｜血统:${b.sk.raceLabel}｜体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
+    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age}｜学段身份:${b.sk.identitySummary}｜血统:${b.sk.raceLabel}｜身高三围体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜完整五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
   }).join('\n\n');
 
-  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、高几/大学/成年身份与兼职/副职/全职职业、体型、五官、性格；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
-  const raw = await callDarknetLLM(cfg.prompts.bounty, userPrompt, { jsonMode: true, maxTokens: 3800 });
+  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、高几/大学/成年身份与兼职/副职/全职职业、身高/三围/罩杯臀级、五官、四维性格、完整五维名器；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
+  const raw = await callDarknetLLM(cfg.prompts.bounty, userPrompt, { jsonMode: true, maxTokens: 4200 });
   const parsed = extractJsonBlock(raw);
   const list = Array.isArray(parsed?.任务列表) ? parsed.任务列表 : (Array.isArray(parsed) ? parsed : [parsed]);
   if (!list.length || !list[0]) throw new Error('API 返回的 4 单悬赏 JSON 结构无效');
@@ -372,17 +397,43 @@ export async function apiRefreshBountyBatch() {
       const targetName = item.目标 || b.name;
       const title = String(item.标题 || `暗网委托·${targetName}_${Date.now().toString().slice(-3)}`).trim();
       const targetNai = applyRaceWeightsToPrompt(item.生图提示词 || b.sk.imgPromptHint, `${b.sk.raceLabel || ''} ${b.sk.skin || ''}`, targetName);
-      const relProfiles = Array.isArray(item.相关人员档案) ? item.相关人员档案.map(rp => ({
-        姓名: rp.姓名 || '关联人物',
-        关系: rp.关系 || '相关人员',
-        年龄: rp.年龄 || '22岁',
-        魔导阶级: rp.魔导阶级 || '一阶魔导士',
-        身份职业: rp.身份职业 || '',
-        外貌身材: rp.外貌身材 || '',
-        性格特点: rp.性格特点 || '',
-        隐秘弱点: rp.隐秘弱点 || '',
-        生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || buildNai45Prompt(rollFullSkeleton(pools), 'indoor portrait'), `${rp.外貌身材 || ''}`, rp.姓名 || '')
-      })) : [];
+      const rawRels = Array.isArray(item.相关人员档案) && item.相关人员档案.length
+        ? item.相关人员档案
+        : b.relSkels.map(rs => ({ 姓名: rs.name, 关系: '关联人物' }));
+      const relProfiles = rawRels.map((rp, rIdx) => {
+        const rs = b.relSkels[rIdx] || rollFullSkeleton(pools);
+        const rName = rp.姓名 || rs.name;
+        const rBody = (rp.身材体型 && /身高|B\d+/.test(rp.身材体型)) ? rp.身材体型 : rs.body;
+        const rMeiki = (rp.五维预备名器 && /屄|口|肛|臀/.test(rp.五维预备名器)) ? rp.五维预备名器 : rs.meiki5d;
+        return {
+          姓名: rName,
+          关系: rp.关系 || '相关人员',
+          年龄: rp.年龄 || rs.age || '20岁',
+          魔导阶级: rp.魔导阶级 || '一阶魔导士',
+          身份职业: rp.身份职业 || rs.identitySummary || '',
+          血统人种: rp.血统人种 || rs.raceLabel || '',
+          身材体型: rBody,
+          heightCm: rs.heightCm,
+          bwh: rs.bwh,
+          cup: rs.cup,
+          hipLv: rs.hipLv,
+          bodyTemplate: rs.bodyTemplate,
+          意志等级: rp.意志等级 || rs.will || '普通',
+          五官肌发: rp.五官肌发 || rs.faceHair || rp.外貌身材 || '',
+          外貌身材: rp.外貌身材 || `${rBody} · ${rs.faceHair}`,
+          日常穿搭: rp.日常穿搭 || rs.outfit || '',
+          五维预备名器: rMeiki,
+          meikiObj: rs.meikiObj,
+          personalityObj: rs.personalityObj,
+          appearanceObj: rs.appearanceObj,
+          combatClass: rs.combatClass,
+          socialJob: rs.socialJob,
+          origin: rs.origin,
+          性格特点: rp.性格特点 || rs.personality || '',
+          隐秘弱点: rp.隐秘弱点 || '',
+          生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || rs.imgPromptHint, `${rs.raceLabel || ''} ${rs.skin || ''} ${rp.外貌身材 || ''}`, rName)
+        };
+      });
 
       const relNames = [targetName + '（核心目标）', ...relProfiles.map(x => `${x.姓名}（${x.关系}）`)];
       const profile = {
@@ -422,20 +473,32 @@ export async function apiRefreshBountyBatch() {
       };
       createdTitles.push(title);
 
-      // Automatically save core target & every related person into unified Character Archive!
+      // Automatically save core target & every related person with FULL EJS + MVU fields into unified Character Archive!
       upsertCharacterArchive({
         name: targetName,
         source: `悬赏目标(${item.等级 || b.tier}级)`,
         role: profile.身份职业 || '',
+        combatClass: b.sk.combatClass,
+        socialJob: b.sk.socialJob,
+        origin: b.sk.origin,
         rank: profile.魔导阶级,
         age: profile.年龄,
         raceLabel: b.sk.raceLabel,
+        skin: b.sk.skin,
+        heightCm: b.sk.heightCm,
+        bwh: b.sk.bwh,
+        cup: b.sk.cup,
+        hipLv: b.sk.hipLv,
+        bodyTemplate: b.sk.bodyTemplate,
         body: profile.身材体型,
         will: profile.意志等级,
         personality: profile.性格,
+        personalityObj: b.sk.personalityObj,
+        appearanceObj: b.sk.appearanceObj,
         faceHair: profile.五官肌发,
         outfit: profile.日常穿搭,
         meiki5d: profile.五维预备名器,
+        meikiObj: b.sk.meikiObj,
         routine: `${profile.偶遇地点}｜${profile.常去原因}`,
         weakness: profile.隐秘弱点与背景,
         naiPrompt: targetNai
@@ -448,8 +511,24 @@ export async function apiRefreshBountyBatch() {
           rank: rp.魔导阶级,
           age: rp.年龄,
           role: rp.身份职业,
-          faceHair: rp.外貌身材,
+          combatClass: rp.combatClass,
+          socialJob: rp.socialJob,
+          origin: rp.origin,
+          raceLabel: rp.血统人种,
+          heightCm: rp.heightCm,
+          bwh: rp.bwh,
+          cup: rp.cup,
+          hipLv: rp.hipLv,
+          bodyTemplate: rp.bodyTemplate,
+          body: rp.身材体型,
+          will: rp.意志等级,
+          faceHair: rp.五官肌发 || rp.外貌身材,
+          outfit: rp.日常穿搭,
+          meiki5d: rp.五维预备名器,
+          meikiObj: rp.meikiObj,
           personality: rp.性格特点,
+          personalityObj: rp.personalityObj,
+          appearanceObj: rp.appearanceObj,
           weakness: rp.隐秘弱点,
           naiPrompt: rp.生图提示词
         });
@@ -592,30 +671,42 @@ export function renderIntelApp(ui) {
         ${relProfiles.length ? `
           <div class="dp-kv" style="margin-top:7px;border-color:rgba(167,139,250,0.28)">
             <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员档案（共 ${relProfiles.length} 人）</div>
-            ${relProfiles.map((rp, ri) => {
-              const rName = rp.姓名 || '关联人物';
-              const rNai = rp.生图提示词 ? ensureCrossoverTagInPrompt(rp.生图提示词, rName) : '';
-              return `
-              <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
-                <div style="display:flex;align-items:flex-start;gap:9px">
-                  ${renderCharAv(rName)}
-                  <div style="min-width:0;flex:1">
-                    <div><b>${esc(rName)}</b>${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
-                    ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
-                    ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
-                    ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
-                    <div class="dp-row" style="margin-top:5px">
-                      <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
-                      <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
-                      <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
+                ${relProfiles.map((rp, ri) => {
+                  const rName = rp.姓名 || '关联人物';
+                  const rNai = rp.生图提示词 ? ensureCrossoverTagInPrompt(rp.生图提示词, rName) : '';
+                  const rInMvu = !!(sd.魔导士 && sd.魔导士[rName]);
+                  return `
+                  <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
+                    <div style="display:flex;align-items:flex-start;gap:9px">
+                      ${renderCharAv(rName)}
+                      <div style="min-width:0;flex:1">
+                        <div><b>${esc(rName)}</b>${rInMvu ? ` <span class="dp-badge emerald">MVU在线</span>` : ''}${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · 意志:${esc(rp.意志等级 || '普通')}）</div>
+                        ${rp.身份职业 ? `<div class="dp-sub">身份：${esc(rp.身份职业)}</div>` : ''}
+                        ${rp.身材体型 ? `<div class="dp-sub">身高三围：${esc(rp.身材体型)}</div>` : ''}
+                        ${(rp.五官肌发 || rp.外貌身材) ? `<div class="dp-sub">五官肌发：${esc(rp.五官肌发 || rp.外貌身材)}</div>` : ''}
+                        ${rp.日常穿搭 ? `<div class="dp-sub">穿搭：${esc(rp.日常穿搭)}</div>` : ''}
+                        ${rp.五维预备名器 ? `<div class="dp-sub">五维名器：${esc(rp.五维预备名器)}</div>` : ''}
+                        ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
+                        ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
+                        ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
+                        <div class="dp-row" style="margin-top:5px">
+                          <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
+                          <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
+                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>
+                          ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
+                          <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
-              </div>`;
-            }).join('')}
-          </div>` : ''}
+                  </div>`;
+                }).join('')}
+              </div>` : ''}
         <div class="dp-row" style="margin-top:9px">
           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(nm)}">${ico('archive')}档案库</button>
+          ${(() => {
+            const inMvu = !!(sd.魔导士 && sd.魔导士[nm]);
+            return `<button class="dp-btn ${inMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(nm)}">${inMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>${inMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(nm)}">${ico('trash')}删MVU</button>` : ''}`;
+          })()}
           <button class="dp-btn sm" data-act="intel-sync-to-st" data-name="${esc(nm)}">${ico('send')}同步到酒馆框</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(nm)}">${ico('userPlus')}加微信好友</button>
           <button class="dp-btn sm" data-act="intel-toggle-sync" data-name="${esc(nm)}">${d.同步正文 === false ? '开启正文同步' : '暂停同步'}</button>
@@ -662,25 +753,51 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
 
   // Also roll 2 independent related-person skeletons so related people come from true crypto-random pools too!
   const relSkels = [0, 1].map(() => rollFullSkeleton(pools, { forceForeign: track.id === 'foreign' && cryptoRandomFloat() < 0.6 }));
-  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜身份:${r.identitySummary}｜血统:${r.raceLabel}｜体型:${r.body}｜性格:${r.personality}｜五官:${r.faceHair}｜穿搭:${r.outfit}`).join('\n');
+  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜身份:${r.identitySummary}｜血统:${r.raceLabel}｜身高三围体型:${r.body}｜意志:${r.will}｜性格:${r.personality}｜五官肌发:${r.faceHair}｜穿搭:${r.outfit}｜完整五维名器:${r.meiki5d}｜NAI4.5底词:${r.imgPromptHint}`).join('\n');
 
   const cfg = loadConfig();
-  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜学段身份:${sk.identitySummary}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身材:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】（含各自高几/大学/成年与兼职/副职/全职身份）补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
+  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜学段身份:${sk.identitySummary}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身高三围体型:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜完整五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】（不可遗漏身高/三围/罩杯臀级/完整五维名器/穿搭/四维性格）补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
   const raw = await callDarknetLLM(cfg.prompts.intel, userPrompt, { jsonMode: true });
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
 
-  const relProfiles = Array.isArray(data.相关人员档案) ? data.相关人员档案.map((rp, idx) => ({
-    姓名: rp.姓名 || relSkels[idx]?.name || '关联人物',
-    关系: rp.关系 || '关联',
-    年龄: rp.年龄 || relSkels[idx]?.age || '',
-    魔导阶级: rp.魔导阶级 || '一阶魔导士',
-    身份职业: rp.身份职业 || relSkels[idx]?.identitySummary || '',
-    外貌身材: rp.外貌身材 || relSkels[idx]?.faceHair || '',
-    性格特点: rp.性格特点 || relSkels[idx]?.personality || '',
-    隐秘弱点: rp.隐秘弱点 || '',
-    生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || relSkels[idx]?.imgPromptHint || '', `${rp.外貌身材 || ''}`, rp.姓名 || relSkels[idx]?.name || '')
-  })) : [];
+  const rawRels = Array.isArray(data.相关人员档案) && data.相关人员档案.length
+    ? data.相关人员档案
+    : relSkels.map(r => ({ 姓名: r.name, 关系: '关联人物' }));
+  const relProfiles = rawRels.map((rp, idx) => {
+    const rs = relSkels[idx] || rollFullSkeleton(pools);
+    const rName = rp.姓名 || rs.name || '关联人物';
+    const rBody = (rp.身材体型 && /身高|B\d+/.test(rp.身材体型)) ? rp.身材体型 : rs.body;
+    const rMeiki = (rp.五维预备名器 && /屄|口|肛|臀/.test(rp.五维预备名器)) ? rp.五维预备名器 : rs.meiki5d;
+    return {
+      姓名: rName,
+      关系: rp.关系 || '关联',
+      年龄: rp.年龄 || rs.age || '',
+      魔导阶级: rp.魔导阶级 || '一阶魔导士',
+      身份职业: rp.身份职业 || rs.identitySummary || '',
+      血统人种: rp.血统人种 || rs.raceLabel || '',
+      身材体型: rBody,
+      heightCm: rs.heightCm,
+      bwh: rs.bwh,
+      cup: rs.cup,
+      hipLv: rs.hipLv,
+      bodyTemplate: rs.bodyTemplate,
+      意志等级: rp.意志等级 || rs.will || '普通',
+      五官肌发: rp.五官肌发 || rs.faceHair || rp.外貌身材 || '',
+      外貌身材: rp.外貌身材 || `${rBody} · ${rs.faceHair}`,
+      日常穿搭: rp.日常穿搭 || rs.outfit || '',
+      五维预备名器: rMeiki,
+      meikiObj: rs.meikiObj,
+      personalityObj: rs.personalityObj,
+      appearanceObj: rs.appearanceObj,
+      combatClass: rs.combatClass,
+      socialJob: rs.socialJob,
+      origin: rs.origin,
+      性格特点: rp.性格特点 || rs.personality || '',
+      隐秘弱点: rp.隐秘弱点 || '',
+      生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || rs.imgPromptHint || '', `${rs.raceLabel || ''} ${rs.skin || ''} ${rp.外貌身材 || ''}`, rName)
+    };
+  });
 
   const nai = applyRaceWeightsToPrompt(data.生图英文提示词 || sk.imgPromptHint, `${sk.raceLabel || ''} ${sk.skin || ''}`, sk.name);
   const entry = {
@@ -699,7 +816,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     日常穿搭: sk.outfit,
     五维预备名器: sk.meiki5d,
     配偶与家庭: data.配偶与家庭 || '未公开',
-    相关人员: Array.isArray(data.相关人员) ? data.相关人员 : [sk.name],
+    相关人员: Array.isArray(data.相关人员) ? data.相关人员 : [sk.name, ...relProfiles.map(x => `${x.姓名}（${x.关系}）`)],
     相关人员档案: relProfiles,
     偶遇地点: data.偶遇地点 || '新东京港区',
     常去原因: data.常去原因 || '',
@@ -718,15 +835,27 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     name: sk.name,
     source: `情报错位定制(${track.label})`,
     role: entry.具体职业,
+    combatClass: sk.combatClass,
+    socialJob: sk.socialJob,
+    origin: sk.origin,
     rank: entry.魔导阶级,
     age: entry.年龄,
     raceLabel: sk.raceLabel,
+    skin: sk.skin,
+    heightCm: sk.heightCm,
+    bwh: sk.bwh,
+    cup: sk.cup,
+    hipLv: sk.hipLv,
+    bodyTemplate: sk.bodyTemplate,
     body: entry.身材体型,
     will: entry.意志等级,
     personality: entry.性格,
+    personalityObj: sk.personalityObj,
+    appearanceObj: sk.appearanceObj,
     faceHair: entry.五官肌发,
     outfit: entry.日常穿搭,
     meiki5d: entry.五维预备名器,
+    meikiObj: sk.meikiObj,
     routine: `${entry.偶遇地点}｜${entry.常去原因}`,
     weakness: entry.隐秘弱点与背景,
     rawYaml: entry.YAML设定 || '',
@@ -743,8 +872,24 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
           age: rp.年龄 || '',
           rank: rp.魔导阶级 || '',
           role: rp.身份职业 || '',
-          faceHair: rp.外貌身材 || '',
+          combatClass: rp.combatClass,
+          socialJob: rp.socialJob,
+          origin: rp.origin,
+          raceLabel: rp.血统人种 || '',
+          heightCm: rp.heightCm,
+          bwh: rp.bwh,
+          cup: rp.cup,
+          hipLv: rp.hipLv,
+          bodyTemplate: rp.bodyTemplate,
+          body: rp.身材体型 || '',
+          will: rp.意志等级 || '普通',
+          faceHair: rp.五官肌发 || rp.外貌身材 || '',
+          outfit: rp.日常穿搭 || '',
+          meiki5d: rp.五维预备名器 || '',
+          meikiObj: rp.meikiObj,
           personality: rp.性格特点 || '',
+          personalityObj: rp.personalityObj,
+          appearanceObj: rp.appearanceObj,
           weakness: rp.隐秘弱点 || '',
           naiPrompt: rp.生图提示词 || ''
         });

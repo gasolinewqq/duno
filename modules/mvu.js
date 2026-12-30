@@ -129,20 +129,39 @@ export async function writeMvuVars(mutatorFn) {
     wrote = true;
   }
 
-  // Emit MVU & ST refresh events so StatusBar re-renders immediately
+  // Emit MVU refresh events + postMessage to statusbar iframes WITHOUT calling ctx.updateMessageBlock
+  // (ctx.updateMessageBlock re-renders raw ST message DOM and destroys TavernHelper's regex statusbar iframe!)
   try {
     if (window.eventEmit) window.eventEmit('mag_variable_update_ended', vars, prevSnap);
     if (ctx && ctx.eventSource && typeof ctx.eventSource.emit === 'function') {
       ctx.eventSource.emit('mag_variable_update_ended', vars, prevSnap);
-      const lastIdx = getLastMessageIndex();
-      if (lastIdx >= 0 && typeof ctx.updateMessageBlock === 'function') {
-        ctx.updateMessageBlock(lastIdx, ctx.chat[lastIdx]);
-      }
+    }
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('iframe').forEach((ifr) => {
+        try { ifr.contentWindow?.postMessage({ type: 'SAKURAIN_HUD_REFRESH' }, '*'); } catch {}
+      });
     }
     window.dispatchEvent(new CustomEvent('sakurain-darkphone-mvu-changed', { detail: vars.stat_data }));
   } catch {}
 
   return vars.stat_data;
+}
+
+export async function removeMvuCharacter(name) {
+  const key = String(name || '').trim();
+  if (!key) throw new Error('未指定要删除的角色姓名');
+  let existed = false;
+  await writeMvuVars((d) => {
+    if (d.魔导士 && typeof d.魔导士 === 'object' && key in d.魔导士) {
+      delete d.魔导士[key];
+      existed = true;
+    }
+    if (d.学园 && Array.isArray(d.学园.在场魔导士)) {
+      d.学园.在场魔导士 = d.学园.在场魔导士.filter((x) => String(x || '').trim() !== key);
+    }
+  });
+  invalidateMvuCache();
+  return existed;
 }
 
 export function getRates(rep) {

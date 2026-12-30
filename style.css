@@ -1372,3 +1372,130 @@
   background: #131624;
   border: 1px solid rgba(244, 114, 182, 0.32);
 }
+
+/* ==================== Floating Story-Oracle-Style Guide HUD ==================== */
+#dp-guide-hud {
+  position: fixed;
+  right: 12px;
+  bottom: 84px;
+  z-index: 2147482890;
+  max-width: min(338px, calc(100vw - 20px));
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #f8fafc;
+  pointer-events: auto;
+}
+.dp-guide-card {
+  width: min(338px, calc(100vw - 20px));
+  background: rgba(15, 17, 29, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(244, 114, 182, 0.52);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(167, 139, 250, 0.16);
+  overflow: hidden;
+}
+.dp-guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.2), rgba(139, 92, 246, 0.16));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+.dp-guide-body {
+  padding: 8px 10px 10px;
+}
+.dp-guide-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 4px;
+}
+.dp-guide-slot-tag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+}
+.dp-guide-slot-tag b {
+  color: #fde68a;
+  font-weight: 700;
+}
+.dp-guide-slot-tag.active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.dp-guide-slot-tag.active b {
+  color: #6ee7b7;
+}
+.dp-guide-preview {
+  margin-top: 7px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 7px 8px;
+  border-radius: 9px;
+  background: rgba(7, 9, 16, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.dp-guide-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(18, 17, 31, 0.94);
+  border: 1px solid rgba(244, 114, 182, 0.58);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.54);
+  color: #fce7f3;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+}
+.dp-guide-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px #34d399;
+  flex-shrink: 0;
+}
+.dp-guide-pill-dot.paused {
+  background: #fbbf24;
+  box-shadow: 0 0 8px #fbbf24;
+}
+#dp-global-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(14px);
+  z-index: 2147482999;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(18, 18, 30, 0.95);
+  border: 1px solid rgba(244, 114, 182, 0.55);
+  color: #fdf2f8;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  max-width: min(92vw, 420px);
+  text-align: center;
+}
+#dp-global-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

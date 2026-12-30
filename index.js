@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.3.2 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.0 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -29,7 +29,7 @@ import {
 } from './modules/apps_darknet.js';
 import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
-  preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu,
+  preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu, removeArchiveCharFromMvu,
   matchesArchiveTriState, batchRefreshCharacterNaiPrompts
 } from './modules/apps_archive.js';
 import {
@@ -45,6 +45,9 @@ import {
   apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce,
   editAndResendDeduceChat, resendDeduceChat, regenDeduceChat, deleteDeduceChatMsg,
   saveDeduceToMvu,
+  syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
+  advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
+  stopDeduceGuide, renderGuideHudHtml,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -159,12 +162,29 @@ const ui = {
 
 let toastTimer = null;
 function showToast(msg) {
+  const text = String(msg || '');
   const el = document.getElementById('dp-toast');
-  if (!el) return;
-  el.textContent = String(msg || '');
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  if (el && ui.open) {
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+    return;
+  }
+  let g = document.getElementById('dp-global-toast');
+  if (!g && document.body) {
+    g = document.createElement('div');
+    g.id = 'dp-global-toast';
+    document.body.appendChild(g);
+  }
+  if (g) {
+    g.textContent = text;
+    g.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => g.classList.remove('show'), 2600);
+  } else if (window.toastr && typeof window.toastr.info === 'function') {
+    try { window.toastr.info(text, 'DarkPhone'); } catch {}
+  }
 }
 
 let _lbState = { items: [], idx: 0, rot: 0, scale: 1, charName: '', delConfirmId: '', delTimer: null };
@@ -1859,7 +1879,17 @@ async function handleAction(el) {
   if (act === 'archive-push-mvu') {
     const nm = el.dataset.name;
     await pushArchiveCharToMvu(nm);
-    showToast(`【${nm}】已正式建档写入 MVU 状态栏（MVU在线）！`);
+    showToast(`【${nm}】已按标准 MVU Schema 建档/同步覆写至状态栏！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-remove-mvu') {
+    const nm = el.dataset.name;
+    if (!nm) return;
+    if (!window.confirm(`确定要从 MVU 目标档案（状态栏）中彻底删除【${nm}】吗？\n（仅移除 MVU 状态栏记录，暗网手机本地档案库仍会保留备份）`)) return;
+    const removed = await removeArchiveCharFromMvu(nm);
+    if (removed) showToast(`已从 MVU 目标档案中删除【${nm}】并通知状态栏刷新`);
+    else showToast(`MVU 目标档案中未找到【${nm}】`);
     await renderScreen({ force: true });
     return;
   }
@@ -2430,6 +2460,63 @@ async function handleAction(el) {
     await saveDeduceToMvu();
     showToast('已把多阶段战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-guide-start') {
+    try {
+      const startIdx = Number(el.dataset.idx) || 0;
+      const g = startDeduceGuideFromExpanded(startIdx);
+      renderGuideHud();
+      showToast(`已开启悬浮引导：恒定注入任务详情 + 当前第 ${g.currentIdx + 1}/${g.stages.length} 幕导演锚定词！`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message || '开启引导失败'); }
+    return;
+  }
+  if (act === 'deduce-guide-show') {
+    toggleDeduceGuideMin(true);
+    renderGuideHud();
+    showToast('已展开悬浮引导小窗');
+    return;
+  }
+  if (act === 'deduce-guide-complete-act') {
+    const res = advanceDeduceGuide(1);
+    renderGuideHud();
+    if (res.done) {
+      showToast('🏆 全部幕次已完成！已自动清空任务与导演注入槽并结束引导。');
+    } else if (res.guide) {
+      showToast(`✅ 已切至第 ${res.guide.currentIdx + 1}/${res.guide.stages.length} 幕（任务详情继续恒定注入）！`);
+    }
+    if (ui.open) await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-guide-prev') {
+    const res = advanceDeduceGuide(-1);
+    renderGuideHud();
+    if (res.guide) showToast(`◀ 已回退至第 ${res.guide.currentIdx + 1}/${res.guide.stages.length} 幕`);
+    if (ui.open) await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-guide-toggle-pause') {
+    const g = toggleDeduceGuidePause();
+    renderGuideHud();
+    if (g) showToast(g.paused ? '⏸ 已暂停悬浮引导注入' : '▶ 已恢复悬浮引导双槽注入');
+    return;
+  }
+  if (act === 'deduce-guide-toggle-min') {
+    toggleDeduceGuideMin();
+    renderGuideHud();
+    return;
+  }
+  if (act === 'deduce-guide-toggle-preview') {
+    toggleDeduceGuidePreview();
+    renderGuideHud();
+    return;
+  }
+  if (act === 'deduce-guide-stop') {
+    stopDeduceGuide();
+    renderGuideHud();
+    showToast('⏹ 已停止悬浮引导并清空全部正文注入槽');
+    if (ui.open) await renderScreen({ force: true });
     return;
   }
 
@@ -3105,13 +3192,19 @@ async function handleAction(el) {
   /* --- Settings Actions --- */
   if (act === 'set-tab') { ui.setTab = el.dataset.tab; await renderScreen({ force: true }); return; }
   if (act === 'set-api-mode') { const c = loadConfig(); c.apiMode = el.dataset.mode; saveConfig(c); await renderScreen({ force: true }); return; }
-  if (act === 'set-save-api') {
+  function persistApiFormInputs() {
+    const urlEl = document.getElementById('dp-api-url');
+    const keyEl = document.getElementById('dp-api-key');
+    const modEl = document.getElementById('dp-api-model');
+    if (!urlEl && !keyEl && !modEl) return loadConfig();
     const c = loadConfig();
-    c.apiUrl = (document.getElementById('dp-api-url')?.value || '').trim();
-    c.apiKey = (document.getElementById('dp-api-key')?.value || '').trim();
-    c.apiModel = (document.getElementById('dp-api-model')?.value || '').trim();
-    c.temperature = Number(document.getElementById('dp-api-temp')?.value) || 0.85;
-    c.maxTokens = Number(document.getElementById('dp-api-max')?.value) || 3200;
+    if (urlEl) c.apiUrl = (urlEl.value || '').trim();
+    if (keyEl) c.apiKey = (keyEl.value || '').trim();
+    if (modEl) c.apiModel = (modEl.value || '').trim();
+    const tmpEl = document.getElementById('dp-api-temp');
+    if (tmpEl && tmpEl.value !== '') c.temperature = Number(tmpEl.value) || 0.85;
+    const maxEl = document.getElementById('dp-api-max');
+    if (maxEl && maxEl.value !== '') c.maxTokens = Number(maxEl.value) || 3200;
     const ppEl = document.getElementById('dp-api-postproc');
     if (ppEl) c.msgPostProc = ppEl.value || 'auto';
     const stEl = document.getElementById('dp-api-stream');
@@ -3119,22 +3212,26 @@ async function handleAction(el) {
     const rawEl = document.getElementById('dp-api-rawurl');
     if (rawEl) c.rawUrlMode = !!rawEl.checked;
     saveConfig(c);
+    return c;
+  }
+
+  if (act === 'set-save-api') {
+    persistApiFormInputs();
     showToast('浏览器直连 API 配置已保存');
     await renderScreen({ force: true });
     return;
   }
   if (act === 'set-fetch-models') {
-    const url = (document.getElementById('dp-api-url')?.value || '').trim();
-    const key = (document.getElementById('dp-api-key')?.value || '').trim();
-    const rawUrl = !!document.getElementById('dp-api-rawurl')?.checked;
+    // Persist user's typed URL / Key / rawUrl BEFORE runBusy triggers re-render so inputs NEVER get wiped!
+    const c = persistApiFormInputs();
     await runBusy('浏览器直连拉取模型列表中...', async () => {
-      ui.fetchedModels = await fetchModelsSafe(url, key, rawUrl);
-      showToast(`成功拉取 ${ui.fetchedModels.length} 个模型`);
+      ui.fetchedModels = await fetchModelsSafe(c.apiUrl, c.apiKey, c.rawUrlMode);
+      showToast(`成功拉取 ${ui.fetchedModels.length} 个模型（已自动保留填写的 API 地址与密钥）`);
     });
     return;
   }
   if (act === 'set-test-api') {
-    await handleAction({ dataset: { act: 'set-save-api' } });
+    persistApiFormInputs();
     await runBusy('测试 API 连通性...', async () => {
       const rep = await runApiQuickTest();
       showToast(`连通正常：${rep.slice(0, 32)}`);
@@ -3279,6 +3376,85 @@ function makeDraggable(el, onClickFallback, savePos = false) {
   }
 }
 
+function renderGuideHud() {
+  if (!document.body) return;
+  const st = loadPhoneState();
+  const guide = st.deduceGuide;
+  let hud = document.getElementById('dp-guide-hud');
+  if (!guide || !guide.active || !Array.isArray(guide.stages) || !guide.stages.length) {
+    if (hud) hud.style.display = 'none';
+    syncDeduceGuideInjection(null);
+    return;
+  }
+  syncDeduceGuideInjection(guide);
+  if (!hud) {
+    hud = document.createElement('div');
+    hud.id = 'dp-guide-hud';
+    const cfg = loadConfig();
+    if (cfg.guideHudPos && typeof cfg.guideHudPos.left === 'number' && typeof cfg.guideHudPos.top === 'number') {
+      hud.style.left = Math.max(6, Math.min(window.innerWidth - 160, cfg.guideHudPos.left)) + 'px';
+      hud.style.top = Math.max(6, Math.min(window.innerHeight - 60, cfg.guideHudPos.top)) + 'px';
+      hud.style.right = 'auto';
+      hud.style.bottom = 'auto';
+    }
+    hud.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el) return;
+      if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
+      handleAction(el);
+    });
+    document.body.appendChild(hud);
+  }
+  hud.style.display = 'block';
+  hud.innerHTML = renderGuideHudHtml(guide);
+
+  // Attach drag to header or pill
+  const handle = hud.querySelector('#dp-guide-drag-handle') || hud.querySelector('.dp-guide-pill');
+  if (handle && !handle._dpDragBound) {
+    handle._dpDragBound = true;
+    let dragging = false, moved = false, startX = 0, startY = 0, origL = 0, origT = 0;
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      dragging = true; moved = false;
+      const rect = hud.getBoundingClientRect();
+      startX = e.clientX; startY = e.clientY;
+      origL = rect.left; origT = rect.top;
+      hud.style.right = 'auto'; hud.style.bottom = 'auto';
+      hud.style.left = origL + 'px'; hud.style.top = origT + 'px';
+      try { handle.setPointerCapture(e.pointerId); } catch {}
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      if (!moved) return;
+      const maxL = Math.max(6, window.innerWidth - hud.offsetWidth - 6);
+      const maxT = Math.max(6, window.innerHeight - hud.offsetHeight - 6);
+      const nl = Math.max(6, Math.min(maxL, origL + dx));
+      const nt = Math.max(6, Math.min(maxT, origT + dy));
+      hud.style.left = nl + 'px';
+      hud.style.top = nt + 'px';
+    });
+    const stopDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      if (moved) {
+        const rect = hud.getBoundingClientRect();
+        const c = loadConfig();
+        c.guideHudPos = { left: Math.round(rect.left), top: Math.round(rect.top) };
+        saveConfig(c);
+        // Suppress accidental click right after drag on pill
+        const blockClick = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        hud.addEventListener('click', blockClick, { capture: true, once: true });
+        setTimeout(() => hud.removeEventListener('click', blockClick, { capture: true }), 120);
+      }
+    };
+    handle.addEventListener('pointerup', stopDrag);
+    handle.addEventListener('pointercancel', () => { dragging = false; });
+  }
+}
+
 function injectSillyTavernNativeEntries() {
   try {
     const extHost = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
@@ -3288,7 +3464,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.3.2)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3579,6 +3755,29 @@ function mountDarkPhone() {
           t.value = '';
           return;
         }
+        if (t.id === 'dp-api-url' || t.id === 'dp-api-key' || t.id === 'dp-api-model' || t.id === 'dp-api-temp' || t.id === 'dp-api-max' || t.id === 'dp-api-postproc' || t.id === 'dp-api-stream' || t.id === 'dp-api-rawurl') {
+          const c = loadConfig();
+          if (t.id === 'dp-api-url') c.apiUrl = (t.value || '').trim();
+          else if (t.id === 'dp-api-key') c.apiKey = (t.value || '').trim();
+          else if (t.id === 'dp-api-model') c.apiModel = (t.value || '').trim();
+          else if (t.id === 'dp-api-temp') c.temperature = Number(t.value) || 0.85;
+          else if (t.id === 'dp-api-max') c.maxTokens = Number(t.value) || 3200;
+          else if (t.id === 'dp-api-postproc') c.msgPostProc = t.value || 'auto';
+          else if (t.id === 'dp-api-stream') c.useStream = !!t.checked;
+          else if (t.id === 'dp-api-rawurl') c.rawUrlMode = !!t.checked;
+          saveConfig(c);
+          return;
+        }
+        if (t.id === 'dp-api-model-select') {
+          const inp = document.getElementById('dp-api-model');
+          if (inp && t.value) inp.value = t.value;
+          if (t.value) {
+            const c = loadConfig();
+            c.apiModel = t.value.trim();
+            saveConfig(c);
+          }
+          return;
+        }
         if (t.id === 'dp-wb-ctx-count') {
           const c = loadConfig();
           c.contextMsgCount = Math.max(0, Math.min(30, Math.round(Number(t.value) || 0)));
@@ -3737,30 +3936,36 @@ function mountDarkPhone() {
       };
       const onPromptSyncReady = (evData) => {
         try {
+          // Ensure story-oracle-style dual-slot guide injection is synced
+          syncDeduceGuideInjection();
+          const guideFallback = getDeduceGuideFallbackBlock();
           const c = loadConfig();
-          if (c.syncEventsToPrompt === false) return;
-          const sd = readMvuVars().stat_data;
-          const txt = buildMainPromptSyncPreview(sd);
-          if (!txt || !txt.trim()) return;
-          const block = `<darkphone_sync>\n${txt}\n</darkphone_sync>`;
+          let syncBlock = '';
+          if (c.syncEventsToPrompt !== false) {
+            const sd = readMvuVars().stat_data;
+            const txt = buildMainPromptSyncPreview(sd);
+            if (txt && txt.trim()) syncBlock = `<darkphone_sync>\n${txt}\n</darkphone_sync>`;
+          }
+          const combined = [syncBlock, guideFallback].filter(Boolean).join('\n\n');
+          if (!combined) return;
           if (evData && Array.isArray(evData.chat)) {
-            evData.chat.push({ role: 'system', content: block });
+            evData.chat.push({ role: 'system', content: combined });
           } else if (typeof window.TavernHelper !== 'undefined' && typeof window.TavernHelper.injectPrompts === 'function') {
-            window.TavernHelper.injectPrompts([{ id: 'sakurain_darkphone_sync', position: 'in_chat', depth: 1, role: 'system', content: block }]);
+            window.TavernHelper.injectPrompts([{ id: 'sakurain_darkphone_sync', position: 'in_chat', depth: 1, role: 'system', content: combined }]);
           }
         } catch {}
       };
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
-        ctx.eventSource.on('CHAT_CHANGED', onChatEvent);
+        ctx.eventSource.on('CHAT_CHANGED', () => { onChatEvent(); renderGuideHud(); });
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('CHAT_COMPLETION_PROMPT_READY', onPromptSyncReady);
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
-        ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
+        ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.3.2] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
@@ -3768,6 +3973,7 @@ function mountDarkPhone() {
 
     injectSillyTavernNativeEntries();
     try { harvestDarkmsgsFromChat(); } catch {}
+    renderGuideHud();
     renderScreen();
   } catch (err) {
     console.error('[Sakurain DarkPhone OS] Mount error:', err);
