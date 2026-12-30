@@ -570,6 +570,9 @@ function collectActiveBountiesDetail(sd, st) {
     const matchCard = board.find(b => b && (b.标题 === k || b.目标 === v.目标));
     const targetName = String(v.目标 || matchCard?.目标 || '').trim();
     const mvuChar = targetName && sd.魔导士 ? sd.魔导士[targetName] : null;
+    const curCorr = Number(mvuChar?.堕落值 ?? mvuChar?.堕落 ?? 0) || 0;
+    const curAff = Number(mvuChar?.好感度 ?? mvuChar?.好感 ?? 0) || 0;
+    const gapTo25 = Math.max(0, 25 - curCorr);
     out.push({
       委托名: k,
       等级: v.等级 || matchCard?.等级 || '',
@@ -580,14 +583,20 @@ function collectActiveBountiesDetail(sd, st) {
       具体要求: v.要求 || matchCard?.要求 || '',
       偶遇地点: matchCard?.偶遇地点 || '',
       隐秘弱点: matchCard?.隐秘弱点 || '',
+      当前好感: curAff,
+      当前堕落值: curCorr,
+      距堕落25缺口: gapTo25,
+      堕落25门槛研判: gapTo25 > 0
+        ? `当前堕落 ${curCorr}（距任务去羞耻阈值 25 还差 ${gapTo25} 点！必须不择手段拉高好感、用道具/把柄/CAD暗频尽快推倒开操把堕落值轰过 25，否则会触发羞耻心反抗导致任务受阻）`
+        : `当前堕落 ${curCorr}（已达到 25+ 去羞耻阈值！可直接 120 帧 4K 极致母猪化压榨并顺理成章完成委托验收）`,
       目标当前状态: mvuChar ? {
-        好感: mvuChar.好感,
-        堕落: mvuChar.堕落,
-        顺从: mvuChar.顺从,
-        CAD暗频: mvuChar.CAD暗频,
+        好感: curAff,
+        堕落值: curCorr,
+        顺从: mvuChar.顺从 ?? mvuChar.顺从度,
+        CAD暗频: mvuChar.CAD暗频 ?? mvuChar.CAD后门状态,
         位置: mvuChar.位置,
         关系: mvuChar.关系
-      } : '尚未建立深层关系（需要从接近破冰开始铺垫）'
+      } : '尚未建立深层关系（当前堕落0，距25差25点：必须先不择手段贴近刷好感+备道具把柄，尽快开操把堕落值轰破25）'
     });
   }
   return out;
@@ -641,8 +650,9 @@ export function buildDeduceContextPayload(extraFocus = '') {
     forbiddenCount: forbiddenRoutes.length,
     activeBountiesCount: activeBounties.length,
     payload: {
+      推演最高总纲与任务铁律: '【唯一最高目的 · 绝对禁止温和】所有推演与完成任务的步骤，落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——核心只追问：怎么才能够不择手段地提升好感、尽快和她们发生性爱、把目标堕落值推到 25 以上！只有堕落值 >= 25 才能压碎她们的羞耻心、满足任务条件顺利完成委托。绝对禁止温和、绝对禁止纯爱清水与礼貌慢热！',
       读取条数设定: count,
-      玩家本次重点指示: String(extraFocus || '').trim() || '无额外限定（请全面统筹所有进行中委托，按多阶段稳步铺垫推演，严禁一回合速通）',
+      玩家本次重点指示: String(extraFocus || '').trim() || '无额外限定（以不择手段提升好感、尽快和她们发生性爱、把目标堕落值推到25以上解除羞耻心完成任务为唯一目的，绝对禁止温和，也严禁1回合糊弄）',
       严禁重复的已有路线黑名单: forbiddenRoutes.length ? forbiddenRoutes : '无（可自由原创 4 条多阶段路线）',
       最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
       小白X正文记忆摘要: {
@@ -679,6 +689,7 @@ export function formatDeduceMarkdown(data, expanded = null) {
       data.推演路线.forEach((rt, idx) => {
         lines.push(`\n### ${idx + 1}. ${rt.路线名 || '战略路线'} [${rt.风格标签 || ''}]（目标：${rt.目标人物 || '待定'} · 风险：${rt.风险等级 || '中'}）`);
         if (rt.对应委托或目标) lines.push(`【对应委托】${rt.对应委托或目标}`);
+        if (rt.堕落25突破路径) lines.push(`【堕落25+突破路径】${rt.堕落25突破路径}`);
         if (rt.所需道具与获取途径) lines.push(`【所需道具与获取】${rt.所需道具与获取途径}`);
         if (rt.切入时机) lines.push(`【切入时机】${rt.切入时机}`);
         if (Array.isArray(rt.阶段规划) && rt.阶段规划.length) {
@@ -884,11 +895,11 @@ export function renderDeduceApp(ui) {
         <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}% · 已内射 ${core.已内射人数 ?? 0} 人</div>
         <div style="color:#a7f3d0"><b>当前底牌：</b>${esc(ded.当前底牌 || '异界纯阳魔核潜伏期')}</div>
         <div style="color:#fda4af"><b>红线警报：</b>${esc(ded.红线警报 || '暂无高危暴露威胁')}</div>
-        <div style="color:#fde68a"><b>进行中委托：</b>${activeBounties.length ? activeBounties.map(b => `${esc(b.目标人物)}(${esc(b.类型 || b.委托名)})`).join('、') : '暂无（按当前正文局势自由推演）'}</div>
+        <div style="color:#fde68a"><b>进行中委托（堕落≥25去羞耻验收线）：</b>${activeBounties.length ? activeBounties.map(b => `${esc(b.目标人物)}(堕落${b.当前堕落值}/25${b.距堕落25缺口 > 0 ? '·差' + b.距堕落25缺口 : '·已破25'})`).join('、') : '暂无（按当前正文局势推演开操轰穿25堕落）'}</div>
       </div>
       <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">可选推演重点 / 节奏偏好（留空则全面统筹所有进行中委托，按 3~5 幕稳步推演）</span>
-        <input class="dp-input" id="dp-deduce-focus" value="${esc(ui.deduceFocus || '')}" placeholder="如：优先规划如何接近XX并搞好关系、顺便把4单任务分阶段串联起来，严禁一回合速通">
+        <span class="dp-label">可选推演重点（默认全线按「恶俗大脑重构 × 不择手段拉好感开操轰穿25堕落 × 绝不温和」推演）</span>
+        <input class="dp-input" id="dp-deduce-focus" value="${esc(ui.deduceFocus || '')}" placeholder="如：优先不择手段把XX好感拉爆并下药/用把柄推倒轰穿25堕落、顺手串联另外几单任务">
       </div>
       <div class="dp-row" style="gap:6px">
         <button class="dp-btn primary" style="flex:1" data-act="deduce-analyze">${ico('compass')}第1步：推演 4 条多阶段深度战略路线</button>
@@ -920,6 +931,7 @@ export function renderDeduceApp(ui) {
                 <span class="dp-badge cyan">目标：${esc(rt.目标人物 || '在场目标')}</span>
                 ${rt.对应委托或目标 ? `<span class="dp-badge gold">${esc(String(rt.对应委托或目标).slice(0, 26))}</span>` : ''}
               </div>
+              ${rt.堕落25突破路径 ? `<div class="dp-sub" style="color:#fda4af"><b>🔥 堕落25+突破路径：</b>${esc(rt.堕落25突破路径)}</div>` : ''}
               ${rt.所需道具与获取途径 ? `<div class="dp-sub" style="color:#fde68a"><b>🎒 所需道具与获取：</b>${esc(rt.所需道具与获取途径)}</div>` : ''}
               ${rt.切入时机 ? `<div class="dp-sub"><b>🚪 切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
               ${Array.isArray(rt.阶段规划) && rt.阶段规划.length ? `
@@ -1061,9 +1073,10 @@ async function runDeduceChatFromHistory(opts = {}) {
     const sys = [
       cfg.prompts.deduceExpand,
       ruleDigest ? `=== 当前世界书权威规则参考 ===\n${ruleDigest}` : '',
-      `【当前为导演室全屏多轮讨论与改稿模式】
-1. 玩家可能在与你探讨多阶段节奏、接近与搞好关系的策略、道具获取途径、微链/链中链设计，或直接要求你修改当前的 120 帧 4K 分幕细纲与各幕提示词。
-2. 先用自然、有深度的简体中文直接回应玩家的想法，给出你的导演分析、微链建议或修改说明。
+      `【当前为导演室全屏多轮讨论与改稿模式 · 最高总纲铁律】
+0. 【绝对铁律 · 绝不温和】：你给出的任何讨论建议、微链方案和改写细纲，落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——一切围绕「不择手段提升好感 → 尽快与目标发生性爱 → 把目标堕落值推到 25 以上压碎羞耻心 → 顺利完成暗网任务」展开！绝对禁止温和、绝对禁止纯爱清水与软绵绵妥协！
+1. 玩家可能在与你探讨如何不择手段刷好感开操、如何用黑市道具/把柄/CAD暗频轰穿25堕落门槛、微链/链中链设计，或直接要求你修改当前的 120 帧 4K 分幕细纲与各幕提示词。
+2. 先用狠辣直白、有肉欲张力的简体中文直接回应玩家的想法，给出你的恶俗导演方案、微链建议或修改说明。
 3. **当玩家要求修改/重排/补全当前细纲或分幕提示词时**（或尚未展开细纲但玩家明确让你写一份完整分幕细纲时），在回复末尾附上一个 \`\`\`json\`\`\` 代码块，输出更新后的完整结构化细纲 JSON（含 \`细纲标题\`、\`微链总控架构\`、\`导演细纲\`、\`分段列表\`[每幕含 \`阶段名\`/\`预计回合\`/\`推进目标与所需物品\`/\`120帧4K分拍细纲\`/\`行动指令版\`/\`导演细纲锚定版\`]），系统会自动解析并即时刷新细纲面板！
 4. 如果玩家只是纯讨论构思、比较方案、还没定稿，直接自然对话即可，不必强行输出 JSON 块。`
     ].filter(Boolean).join('\n\n');
@@ -1076,6 +1089,7 @@ async function runDeduceChatFromHistory(opts = {}) {
 
     const tailCtx = [
       `════ 当前导演室权威上下文快照（自动同步）════`,
+      `【最高铁律提醒】：${payload.推演最高总纲与任务铁律}`,
       route ? `当前选定战略路线：\n${JSON.stringify(route)}` : `当前已推演路线列表：\n${JSON.stringify(dState.routesData?.推演路线 || '暂无')}`,
       hasExpanded ? `当前细纲与分段列表：\n${JSON.stringify(dState.expanded)}` : '当前尚未展开细纲（可在玩家定稿后输出完整 JSON 细纲）',
       `当前进行中暗网委托详情：\n${JSON.stringify(payload.进行中暗网委托详情)}`,
