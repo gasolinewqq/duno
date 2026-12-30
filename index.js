@@ -5,10 +5,11 @@ import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
   DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive,
+  pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl
 } from './modules/storage.js';
-import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
+import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './modules/worldbook.js';
@@ -20,14 +21,20 @@ import {
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
 import {
-  renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia, preloadWorldbookCharacters, rewriteCharacterYamlAndSave
+  renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia, preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu
 } from './modules/apps_archive.js';
 import {
-  renderLiveApp, refreshLiveRooms, apiLiveAction, generateLiveRoomImage,
+  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate,
   renderChatApp, apiSendChatMessage,
   renderForumApp, apiRefreshForum,
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
+import {
+  renderRankingsApp, apiRefreshBets, placeBet, settleBet,
+  renderCadApp, triggerCadRemote,
+  renderDeduceApp, apiAnalyzeDeduce,
+  renderLedgerApp, doDailyCheckin
+} from './modules/apps_extra.js';
 import {
   renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
@@ -44,6 +51,10 @@ const APP_META = [
   { id: 'auction', name: '秘密拍卖', icon: 'auction', tone: 'dp-tone-gold' },
   { id: 'forum', name: '暗网论坛', icon: 'forum', tone: 'dp-tone-violet' },
   { id: 'vault', name: '私密相册', icon: 'vault', tone: 'dp-tone-pink' },
+  { id: 'rankings', name: '暗网里榜', icon: 'trophy', tone: 'dp-tone-gold' },
+  { id: 'cad', name: 'CAD调校', icon: 'zap', tone: 'dp-tone-rose' },
+  { id: 'deduce', name: '系统推演', icon: 'compass', tone: 'dp-tone-violet' },
+  { id: 'ledger', name: '战绩日程', icon: 'calendar', tone: 'dp-tone-emerald' },
   { id: 'lorebook', name: '世界书工坊', icon: 'lorebook', tone: 'dp-tone-cyan' },
   { id: 'settings', name: '终端设置', icon: 'settings', tone: 'dp-tone-rose' }
 ];
@@ -65,11 +76,15 @@ const ui = {
   chatTab: 'chats',
   addFriendSource: 'all',
   activeChatTarget: '',
+  rankTab: 'fall',
+  cadTarget: '',
+  deduceAdvice: '',
   loreTab: 'ai',
   loreSearch: '',
   setTab: 'api',
   promptKey: 'bounty',
-  fetchedModels: []
+  fetchedModels: [],
+  deferredRender: false
 };
 
 let toastTimer = null;
@@ -281,7 +296,7 @@ async function runBusy(text, fn) {
   if (ui.busy) { showToast('当前任务仍在运算中，可点「停止」取消'); return; }
   ui.busy = true;
   ui.busyText = text;
-  await renderScreen();
+  await renderScreen({ force: true });
   try {
     return await fn();
   } catch (e) {
@@ -290,7 +305,7 @@ async function runBusy(text, fn) {
   } finally {
     ui.busy = false;
     ui.busyText = '';
-    await renderScreen();
+    await renderScreen({ force: true });
   }
 }
 
@@ -311,7 +326,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.7</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -389,7 +404,28 @@ async function preloadVisibleMedia() {
   if (ids.length) await preloadImageUrls(ids);
 }
 
-async function renderScreen() {
+function syncMobileShellGeometry() {
+  const shell = document.getElementById('dp-shell');
+  if (!shell || !ui.open) return;
+  if (window.innerWidth <= 680) {
+    const vh = (window.visualViewport && window.visualViewport.height) ? Math.round(window.visualViewport.height) : (window.innerHeight || 0);
+    const vTop = (window.visualViewport && typeof window.visualViewport.offsetTop === 'number') ? Math.round(window.visualViewport.offsetTop) : 0;
+    shell.style.left = '0px';
+    shell.style.top = vTop + 'px';
+    shell.style.right = '0px';
+    shell.style.bottom = 'auto';
+    shell.style.width = '100vw';
+    shell.style.height = vh ? (vh + 'px') : '100dvh';
+  } else {
+    shell.style.width = '';
+    shell.style.height = '';
+    shell.style.bottom = 'auto';
+  }
+}
+
+async function renderScreen(opts = {}) {
+  const force = opts === true || (opts && opts.force === true);
+  const preserveFocusId = (opts && typeof opts === 'object') ? (opts.preserveFocusId || '') : '';
   ensureDarkPhoneStyles();
   const shell = document.getElementById('dp-shell');
   if (!shell) return;
@@ -397,19 +433,7 @@ async function renderScreen() {
   shell.classList.toggle('wide', !!cfg.wideMode);
   shell.classList.toggle('open', !!ui.open);
   shell.style.display = ui.open ? 'flex' : 'none';
-  if (ui.open && window.innerWidth <= 680) {
-    const vh = (window.visualViewport && window.visualViewport.height) ? Math.round(window.visualViewport.height) : (window.innerHeight || 0);
-    shell.style.left = '0px';
-    shell.style.top = '0px';
-    shell.style.right = '0px';
-    shell.style.bottom = 'auto';
-    shell.style.width = '100vw';
-    shell.style.height = vh ? (vh + 'px') : '100dvh';
-  } else if (ui.open) {
-    shell.style.width = '';
-    shell.style.height = '';
-    shell.style.bottom = 'auto';
-  }
+  syncMobileShellGeometry();
 
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
@@ -427,7 +451,19 @@ async function renderScreen() {
   }
   if (!ui.open) return;
 
-  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat') {
+  const screen = document.getElementById('dp-screen');
+  if (!screen) return;
+  const activeEl = document.activeElement;
+  const isEditingInScreen = !!(activeEl && screen.contains(activeEl) && /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName));
+  if (!force && !preserveFocusId && isEditingInScreen) {
+    ui.deferredRender = true;
+    return;
+  }
+  ui.deferredRender = false;
+  const selStart = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionStart : null;
+  const selEnd = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionEnd : null;
+
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad') {
     await preloadWorldbookCharacters();
   }
   await preloadVisibleMedia();
@@ -479,9 +515,22 @@ async function renderScreen() {
     else if (ui.app === 'chat') html = renderChatApp(ui);
     else if (ui.app === 'forum') html = renderForumApp();
     else if (ui.app === 'vault') html = await renderVaultApp();
+    else if (ui.app === 'rankings') html = renderRankingsApp(ui);
+    else if (ui.app === 'cad') html = renderCadApp(ui);
+    else if (ui.app === 'deduce') html = renderDeduceApp(ui);
+    else if (ui.app === 'ledger') html = renderLedgerApp();
     else if (ui.app === 'lorebook') html = await renderLorebookApp(ui);
     else if (ui.app === 'settings') html = renderSettingsApp(ui);
     screen.innerHTML = html;
+    if (preserveFocusId) {
+      const refocused = document.getElementById(preserveFocusId);
+      if (refocused) {
+        refocused.focus({ preventScroll: true });
+        if (selStart != null && typeof refocused.setSelectionRange === 'function') {
+          try { refocused.setSelectionRange(selStart, selEnd ?? selStart); } catch {}
+        }
+      }
+    }
     if (prevScrollTop > 0) screen.scrollTop = prevScrollTop;
     const newTabs = screen.querySelector('.dp-tabs');
     if (newTabs && prevTabScroll > 0) newTabs.scrollLeft = prevTabScroll;
@@ -506,9 +555,9 @@ async function handleAction(el) {
   const act = el.dataset.act;
   if (!act) return;
 
-  if (act === 'close-phone') { ui.open = false; await renderScreen(); return; }
-  if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen(); return; }
-  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen(); return; }
+  if (act === 'close-phone') { ui.open = false; await renderScreen({ force: true }); return; }
+  if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen({ force: true }); return; }
+  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen({ force: true }); return; }
   if (act === 'open-app') {
     const reqApp = el.dataset.app || 'home';
     if (reqApp === 'bag') {
@@ -519,7 +568,7 @@ async function handleAction(el) {
     }
     if (ui.app !== 'chat') ui.activeChatTarget = '';
     if (ui.app !== 'archive') { ui.archiveChar = ''; ui.archiveReturnApp = ''; }
-    await renderScreen();
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'open-lightbox') {
@@ -739,6 +788,13 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'archive-push-mvu') {
+    const nm = el.dataset.name;
+    await pushArchiveCharToMvu(nm);
+    showToast(`【${nm}】已正式建档写入 MVU 状态栏（MVU在线）！`);
+    await renderScreen({ force: true });
+    return;
+  }
 
   /* --- Auction Actions --- */
   if (act === 'auction-refresh') {
@@ -772,11 +828,33 @@ async function handleAction(el) {
     return;
   }
 
-  /* --- Live Broadcast (6 EJS Streamers + NAI v4.5) --- */
-  if (act === 'live-refresh-6') {
-    await runBusy('正在通过 EJS 抽取 6 位夜场主播及 NAI v4.5 提示词...', async () => {
-      const rooms = await refreshLiveRooms();
-      showToast(`已刷出 ${rooms.length} 位完整 EJS 夜场主播并同步至人物档案库！`);
+  /* --- Live Broadcast (Append EJS / API Streamers + Direct Date Rewards + NAI v4.5) --- */
+  if (act === 'live-refresh-6' || act === 'live-append-ejs') {
+    await runBusy('正在通过 EJS 追加 6 位夜场主播及 NAI v4.5 提示词...', async () => {
+      const added = await refreshLiveRooms(true);
+      showToast(`已追加 ${added.length} 位完整 EJS 夜场主播并同步至档案库！`);
+    });
+    return;
+  }
+  if (act === 'live-append-api') {
+    const pref = (document.getElementById('dp-live-gen-pref')?.value || '').trim();
+    await runBusy('正在通过 API 原创生成 6 位夜场主播...', async () => {
+      const added = await appendApiLiveRooms(pref);
+      showToast(`API 已新增 ${added.length} 位原创夜场主播并同步至档案库！`);
+    });
+    return;
+  }
+  if (act === 'live-clear') {
+    const st = loadPhoneState(); st.liveRooms = []; st.activeRoomId = ''; savePhoneState(st);
+    showToast('已清空夜场直播大厅');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'live-book-date' || act === 'live-book-overnight') {
+    const mode = act === 'live-book-overnight' ? 'overnight' : 'date';
+    await runBusy(mode === 'overnight' ? '正在拍下皇冠包夜调教约会...' : '正在锁定私约线下密会...', async () => {
+      const res = await bookLiveDate(el.dataset.id, mode);
+      showToast(`已支付 ${res.cost} 暗网点锁定【${res.room.streamer}】${res.label}（已加微信并写入正文同步队列）！`);
     });
     return;
   }
@@ -922,7 +1000,80 @@ async function handleAction(el) {
   if (act === 'vault-del') {
     await deleteVaultImage(el.dataset.id);
     showToast('已从私密相册删除');
-    await renderScreen();
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-prune') {
+    const res = await pruneOrphanGalleryImages();
+    showToast(`清理完成：移除 ${res.removed} 张无引用废图，保留 ${res.kept} 张`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-clear') {
+    if (!window.confirm('确认清空全部私密相册图片？（不可恢复）')) return;
+    await clearAllGalleryImages();
+    showToast('已清空私密相册');
+    await renderScreen({ force: true });
+    return;
+  }
+
+  /* --- Rankings & Underground Betting --- */
+  if (act === 'rank-tab') { ui.rankTab = el.dataset.tab; await renderScreen({ force: true }); return; }
+  if (act === 'bet-refresh') {
+    await runBusy('庄家正在开出 3 场地下暗盘...', async () => {
+      await apiRefreshBets();
+      showToast('已刷出 3 场地下暗盘赌局！');
+    });
+    return;
+  }
+  if (act === 'bet-place') {
+    await placeBet(el.dataset.id, el.dataset.side, Number(el.dataset.stake) || 5);
+    showToast('下注成功！可随时揭晓开奖结算');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'bet-settle') {
+    const b = await settleBet(el.dataset.id);
+    showToast(b.resultMsg);
+    await renderScreen({ force: true });
+    return;
+  }
+
+  /* --- CAD Remote Shock Terminal --- */
+  if (act === 'cad-jump') {
+    ui.app = 'cad';
+    ui.cadTarget = el.dataset.name || '';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'cad-trigger') {
+    const sceneNote = (document.getElementById('dp-cad-scene-note')?.value || '').trim();
+    const cost = Number(el.dataset.cost) || 0;
+    await runBusy(`正在向【${el.dataset.name}】发射暗频信号...`, async () => {
+      await triggerCadRemote(el.dataset.name, el.dataset.mode, cost, sceneNote);
+      showToast(`CAD 暗频遥控已生效并写入 MVU 与正文联动队列！`);
+    });
+    return;
+  }
+
+  /* --- System Deduction & Daily Check-in Ledger --- */
+  if (act === 'deduce-analyze') {
+    await runBusy('AI 战术参谋正在推演破局路线...', async () => {
+      ui.deduceAdvice = await apiAnalyzeDeduce();
+      showToast('战术推演完成');
+    });
+    return;
+  }
+  if (act === 'ledger-checkin') {
+    const got = await doDailyCheckin();
+    showToast(`暗网每日签到成功！领取 +${got} 暗网点`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'set-clear-pending-events') {
+    const st = loadPhoneState(); st.pendingMainEvents = []; savePhoneState(st);
+    showToast('已清空待同步正文事件队列');
+    await renderScreen({ force: true });
     return;
   }
 
@@ -992,7 +1143,7 @@ async function handleAction(el) {
   }
 
   /* --- Settings Actions --- */
-  if (act === 'set-tab') { ui.setTab = el.dataset.tab; await renderScreen(); return; }
+  if (act === 'set-tab') { ui.setTab = el.dataset.tab; await renderScreen({ force: true }); return; }
   if (act === 'set-api-mode') { const c = loadConfig(); c.apiMode = el.dataset.mode; saveConfig(c); await renderScreen(); return; }
   if (act === 'set-save-api') {
     const c = loadConfig();
@@ -1164,7 +1315,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.7.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.8.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1256,7 +1407,7 @@ function mountDarkPhone() {
       shell.addEventListener('click', (e) => {
         const el = e.target.closest('[data-act]');
         if (!el) return;
-        if (el.tagName === 'INPUT') return;
+        if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
         handleAction(el);
       });
 
@@ -1370,7 +1521,20 @@ function mountDarkPhone() {
         }
         if (t.id === 'dp-prompt-key') {
           ui.promptKey = t.value;
-          await renderScreen();
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-cad-target-sel') {
+          ui.cadTarget = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-sync-bridge-on') {
+          const c = loadConfig();
+          c.syncEventsToPrompt = !!t.checked;
+          saveConfig(c);
+          showToast(c.syncEventsToPrompt ? '已开启酒馆正文双向联动桥' : '已关闭酒馆正文双向联动桥');
+          await renderScreen({ force: true });
           return;
         }
         if (t.id === 'dp-import-all-file' && t.files && t.files[0]) {
@@ -1379,7 +1543,7 @@ function mountDarkPhone() {
           if (obj.phoneState) savePhoneState(obj.phoneState);
           showToast('已恢复暗网手机全量备份！');
           t.value = '';
-          await renderScreen();
+          await renderScreen({ force: true });
           return;
         }
       });
@@ -1388,12 +1552,23 @@ function mountDarkPhone() {
         if (e.target.id === 'dp-wb-search') {
           ui.loreSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen(), 200);
+          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wb-search' }), 220);
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen(), 180);
+          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-archive-search' }), 200);
         }
+      });
+
+      shell.addEventListener('focusout', () => {
+        setTimeout(() => {
+          if (!ui.deferredRender || !ui.open) return;
+          const scr = document.getElementById('dp-screen');
+          const ae = document.activeElement;
+          if (!scr || !ae || !scr.contains(ae) || !/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+            renderScreen();
+          }
+        }, 120);
       });
 
       const ctx = getSTContext();
@@ -1405,15 +1580,32 @@ function mountDarkPhone() {
           if (ui.open) renderScreen();
         } catch {}
       };
+      const onPromptSyncReady = (evData) => {
+        try {
+          const c = loadConfig();
+          if (c.syncEventsToPrompt === false) return;
+          const sd = readMvuVars().stat_data;
+          const txt = buildMainPromptSyncPreview(sd);
+          if (!txt || !txt.trim()) return;
+          const block = `<darkphone_sync>\n${txt}\n</darkphone_sync>`;
+          if (evData && Array.isArray(evData.chat)) {
+            evData.chat.push({ role: 'system', content: block });
+          } else if (typeof window.TavernHelper !== 'undefined' && typeof window.TavernHelper.injectPrompts === 'function') {
+            window.TavernHelper.injectPrompts([{ id: 'sakurain_darkphone_sync', position: 'in_chat', depth: 1, role: 'system', content: block }]);
+          }
+        } catch {}
+      };
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
         ctx.eventSource.on('CHAT_CHANGED', onChatEvent);
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
+        ctx.eventSource.on('CHAT_COMPLETION_PROMPT_READY', onPromptSyncReady);
+        ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.6.0] Mounted successfully!');
-      const syncResize = () => { if (ui.open) renderScreen(); };
+      console.log('[Sakurain DarkPhone OS v2.8.0] Mounted successfully!');
+      const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
     }

@@ -2,7 +2,7 @@
 
 import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
-import { readMvuVars } from './mvu.js';
+import { readMvuVars, writeMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
 import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
@@ -272,6 +272,7 @@ ${esc(ch.rawYaml)}
           <label class="dp-btn sm" style="cursor:pointer">${ico('image')}导入相册照<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
           <button class="dp-btn primary sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI4.5 生图</button>
           <button class="dp-btn gold sm" data-act="archive-rewrite-yaml" data-name="${esc(ch.name)}">${ico('spark')}母猪化YAML扩写写世界书</button>
+          ${!ch.isMvuLive ? `<button class="dp-btn sm" data-act="archive-push-mvu" data-name="${esc(ch.name)}">${ico('plus')}建档入MVU状态栏</button>` : ''}
           ${isFriend
             ? `<button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(ch.name)}">${ico('chat')}发微信</button>`
             : `<button class="dp-btn emerald sm" data-act="chat-quick-add" data-name="${esc(ch.name)}">${ico('userPlus')}加微信好友</button>`}
@@ -386,4 +387,43 @@ export function saveCharacterMedia(name, imgId, asAvatar = false) {
     avatarId: asAvatar || !prev.avatarId ? imgId : prev.avatarId,
     photoIds
   });
+}
+
+export async function pushArchiveCharToMvu(name) {
+  const ch = collectUnifiedCharacters().find(x => x.name === name);
+  if (!ch) throw new Error('未找到该角色档案');
+  const ageNum = parseInt(String(ch.age || '20'), 10) || 20;
+  const cupM = String(ch.body || '').match(/([E-L])\s*\/\s*(\d)/i);
+  await writeMvuVars((d) => {
+    if (!d.魔导士 || typeof d.魔导士 !== 'object') d.魔导士 = {};
+    const prev = d.魔导士[name] || {};
+    d.魔导士[name] = {
+      ...prev,
+      魔导阶级: ch.rank || prev.魔导阶级 || '一阶魔导士',
+      身份: ch.role || prev.身份 || '在籍魔导士',
+      年龄: ageNum,
+      意志等级: ch.will || prev.意志等级 || '普通',
+      堕落值: prev.堕落值 ?? 0,
+      性欲值: prev.性欲值 ?? 35,
+      堕落阶段: prev.堕落阶段 || '端庄伪装期',
+      当前衣着状态: prev.当前衣着状态 || ch.outfit || '整洁完好',
+      体内残留: prev.体内残留 || '无',
+      CAD后门状态: prev.CAD后门状态 || '未植入',
+      容貌: ch.faceHair || prev.容貌 || '待初始化',
+      衣着: ch.outfit || prev.衣着 || '待初始化',
+      名器形态: ch.meiki5d || prev.名器形态 || '未觉醒',
+      把柄: ch.weakness || prev.把柄 || '无',
+      性格: typeof prev.性格 === 'object' && prev.性格 ? prev.性格 : {
+        底色: ch.personality || '反差渴精母猪',
+        主色调: ch.role || '表面端庄',
+        名器类型: ch.meiki5d || '待定'
+      },
+      体型: typeof prev.体型 === 'object' && prev.体型 ? prev.体型 : {
+        罩杯: cupM ? cupM[1].toUpperCase() : 'H',
+        臀级: cupM ? Number(cupM[2]) : 4,
+        身材模板: ch.body || '丰艳型'
+      }
+    };
+  });
+  return ch;
 }

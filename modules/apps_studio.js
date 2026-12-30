@@ -250,7 +250,10 @@ export function renderSettingsApp(ui) {
     intel: '情报档案定制（6赛道 + 母猪化YAML + NAI4.5）',
     loreWriteChar: '人物母猪化 YAML 完整重构模板',
     loreChat: 'AI 全屏对话增改世界书（含母猪化YAML）',
-    live: '夜场直播互动（母猪颜艺 + NAI4.5画面词）',
+    live: '夜场直播互动（8~10多样弹幕 + NAI4.5权重）',
+    liveGenBatch: 'API 原创生成 6 位夜场主播',
+    cadRemote: 'CAD 暗频远程调校系统',
+    betBatch: '里·樱华地下暗盘赌局生成',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖',
     customItem: '黑市高定 / 情趣道具锻造'
@@ -367,19 +370,39 @@ export function renderSettingsApp(ui) {
       </div>
     ` : ''}
 
-    ${tab === 'sync' ? `
-      <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">扩展联动状态</div>
+    ${tab === 'sync' ? (() => {
+      const st = loadPhoneState();
+      const pending = st.pendingMainEvents || [];
+      const syncPreview = buildMainPromptSyncPreview(sd);
+      return `
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div class="dp-card-title">正文双向联动桥（Prompt Sync Bridge）</div>
+          <span class="dp-badge ${cfg.syncEventsToPrompt !== false ? 'emerald' : 'danger'}">${cfg.syncEventsToPrompt !== false ? '自动注入开启' : '已关闭'}</span>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px">
+          <input type="checkbox" id="dp-sync-bridge-on" data-act="set-toggle-sync" ${cfg.syncEventsToPrompt !== false ? 'checked' : ''}> 自动将手机约会/CAD遥控/委托/追踪目标注入酒馆正文上下文
+        </label>
         <div class="dp-kv">
           <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.connected ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.events.length} 事件 / ${lwb.facts.length} 事实）` : '当前聊天未检测到小白X记忆'}</div>
-          <div><b>正文同步预览长度：</b>${buildMainPromptSyncPreview(sd).length} 字符</div>
+          <div><b>待承接手机事件队列：</b>${pending.length} 条 · <b>当前注入预览：</b>${syncPreview.length} 字符</div>
         </div>
-        <div class="dp-row" style="margin-top:10px">
+        ${pending.length ? `
+          <div style="margin-top:8px">
+            ${pending.slice(-4).map(ev => `<div class="dp-kv" style="margin-top:4px"><b>${esc(ev.title)}：</b>${esc(ev.summary)}</div>`).join('')}
+            <button class="dp-btn sm" style="margin-top:6px" data-act="set-clear-pending-events">清空待同步队列</button>
+          </div>` : ''}
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:6px">全量备份与恢复</div>
+        <div class="dp-sub" style="margin-bottom:8px">导出全部配置、人种权重、人物档案、直播间、微信聊天记录（已自动脱敏 API Key）。</div>
+        <div class="dp-row">
           <button class="dp-btn gold sm" data-act="dp-export-all">${ico('download')}导出手机全量备份</button>
           <label class="dp-btn sm" style="cursor:pointer">${ico('upload')}导入恢复备份<input type="file" id="dp-import-all-file" accept=".json" style="display:none"></label>
         </div>
-      </div>
-    ` : ''}
+      </div>`;
+    })() : ''}
   `;
 }
 

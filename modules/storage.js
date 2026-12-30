@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 4;
+export const DEFAULT_PROMPTS_VERSION = 5;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -184,11 +184,37 @@ ${CHAR_YAML_CORE_RULES}
 1. 落笔前必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、恶俗化、母猪化重构——追问：“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”
 2. 严格贴合主播完整人设（学段身份/职业、人种、超绝丰腴巨乳肥臀肉浪、四维性格底色、油亮丝袜高跟穿搭、五维名器）与当前亲密破防进度。
 3. 必须写出她平时反差感满满、骨子里却长期欲求不满极度渴望性交的撕裂感：在打赏与 CAD 暗频震动推高下，无一例外露出急不可耐、翻白眼吐舌流涎的极品母猪脸，沉浸在自慰/喷水与求操快感中，同时因自身性格差异而表现出嘴硬哭腔/傲慢发浪/卑微讨操等独特骚态！
-4. 弹幕需像真实暗网色狼贵宾刷屏（包含下流调戏、砸暗网点点播、对比她平时高几学生/教官/名媛端庄身份的嘲弄与起哄）。
-5. 实时画面生图词严格遵循 NovelAI V4.5 (N5) 规范（全小写、空格分词、无下划线）。
+4. 【弹幕数量与多样性铁律】：每次必须生成【8~10 条】风格迥异的实时弹幕！禁止千篇一律！必须混合以下不同角色观众视角：
+   - 财阀金主/重金VIP（砸大额暗网点催高潮/求包夜）
+   - 同校偷窥学弟/同僚（认出她平时清高端庄身份、在弹幕疯狂起哄反差破防）
+   - 技术流老色批（精准点评油亮丝袜勒肉、名器喷水弧度、CAD共振频率）
+   - 毒舌酸民/白嫖怪（嘲讽越端着私下越下流，赌她几秒后吐舌求操）
+   - 土豪榜一大哥（直接问多少钱线下约操或开皇冠独享）
+5. 实时画面生图词严格遵循 NovelAI V4.5 (N5) 规范（全小写、空格分词、无下划线，且必须为人种和肤色加上 NAI4.5 \`1.35::...::\` 权重）。
 
 严格返回单个合法 JSON 对象：
-{"画面描写":"160~240字极度色情下流、肉浪黏液水声四溢、急不可耐母猪脸与性格反差拉满的实时直播演出","弹幕":[{"用户":"暗网VIP_黑金","内容":"...","打赏":"5暗网点"},{"用户":"匿名猎艳客","内容":"...","打赏":""},{"用户":"港口财阀少主","内容":"...","打赏":"10暗网点"},{"用户":"吃瓜看客","内容":"...","打赏":""}],"亲密进度增量":14,"可约线下":false,"生图英文提示词":"1girl, solo, very aesthetic, masterpiece, no text, livestream camera angle, dim neon bedroom, ..."}`,
+{"画面描写":"160~240字极度色情下流、肉浪黏液水声四溢、急不可耐母猪脸与性格反差拉满的实时直播演出","弹幕":[{"用户":"港口财阀少主","内容":"...","打赏":"15暗网点"},{"用户":"圣樱院二科偷窥狗","内容":"...","打赏":""},{"用户":"丝袜肉浪鉴定师","内容":"...","打赏":"3暗网点"},{"用户":"暗网VIP_黑金09","内容":"...","打赏":"8暗网点"},{"用户":"白嫖起哄怪","内容":"...","打赏":""},{"用户":"银座匿名金主","内容":"...","打赏":"20暗网点"},{"用户":"CAD调频技师","内容":"...","打赏":"5暗网点"},{"用户":"风纪线人_X","内容":"...","打赏":""}],"亲密进度增量":14,"可约线下":false,"生图英文提示词":"1girl, solo, very aesthetic, masterpiece, no text, livestream camera angle, dim neon bedroom, ..."}`,
+
+  liveGenBatch: `你是《现代魔导学院》里·樱华暗网深夜加密直播大厅的星探总监！请根据玩家的定制偏好或世界书世界观，一口气原创生成【6 位】性格身份截然不同、极具反差张力的超绝丰腴极品母猪女主播。
+【人设与N5铁律】
+1. 必须涵盖不同学段/职业（如高中部学生会高岭之花、外籍冷艳女教官、豪门人妻名媛、地下偶像兼职Coser、大学部科研女硕士、异域拉美/黑皮模特等），禁止全部同质化！
+2. 身材一律超绝丰腴极品母猪标准（H~L罩杯/3~7臀级），日常端庄高反差，私下欲求不满、在镜头与CAD震动下急不可耐露出母猪颜艺。
+3. 每位主播必须附带初始开播演出（80~130字）、5~6条多样化开播弹幕、直约门槛点数（25~60暗网点），以及带 NAI4.5 \`1.35::...::\` 人种权重标签的 \`生图英文提示词\`！
+
+严格返回单个合法 JSON 对象：
+{"主播列表":[{"姓名":"...","血统人种":"本土和风系|北欧高挑系|东欧斯拉夫冷艳系|拉美狂野蜜臀系|异域黑皮御姐系|日欧混血系","年龄":"19岁","身份职业":"...","魔导阶级":"二阶魔导士","身材":"巨乳极臀型(J/6)","性格":"...","穿搭":"...","外貌":"...","五维名器":"...","房间标题":"...","初始画面":"80~130字开播即湿的挑逗演出","直约点数":35,"包夜点数":60,"开播弹幕":[{"用户":"...","内容":"...","打赏":""}],"生图英文提示词":"1girl, solo, very aesthetic, masterpiece, no text, 1.35::...::, ..."}]}`,
+
+  cadRemote: `你是《现代魔导学院》暗网 CAD 暗频远程调校系统！主角正在通过暗网手机远程操控已植入目标女魔导士体内/贴身魔导器的 CAD 暗频震动终端。
+【演出铁律】
+1. 必须结合她当前的场所、学段身份职业、性格反差与本次所选频率档位（潜行微震/当众节律强震/满功率高潮过载），写出极度下流、肉浪颤抖、爱液顺着油亮丝袜大腿内侧滑落、咬唇强忍却翻白眼露出极品母猪脸的即时崩坏反应！
+2. 返回 JSON 包含即时画面（120~180字）、她发来的哭喘求饶/嘴硬语音文字（25~50字）、MVU增量（堕落增量 2~8，性欲增量 8~25）以及一句话的正文同步摘要（35~60字）。
+
+严格返回单个合法 JSON 对象：
+{"即时反应":"120~180字即时身体崩坏与环境反差描写","语音求饶":"...","堕落增量":4,"性欲增量":18,"CAD新状态":"高潮余韵滴水中","体内残留变化":"爱液湿透丝袜档部","正文同步摘要":"35~60字精炼事件摘要"}`,
+
+  betBatch: `你是里·樱华暗网地下赌盘庄家！请结合《现代魔导学院》学院局势与角色，生成【3 场】高张力地下暗盘赌局（如：学院武斗阶梯赛暗盘、风纪委员长何日当众破防沦陷、某名门千金婚约崩盘赌局）。
+严格返回单个合法 JSON 对象：
+{"赌局":[{"标题":"...","说明":"50~80字赌盘背景与八卦张力","选项A":{"标签":"...","赔率":1.9},"选项B":{"标签":"...","赔率":2.4}}]}`,
 
   chat: `你是《现代魔导学院》里·樱华暗网「加密微信」角色私聊引擎。当前主角正在手机端与角色私密微信互动（可能发消息、发私密照片，或直接远程遥控她体内植入的 CAD 暗频震动玩具）。
 
@@ -244,6 +270,7 @@ function normalizeConfig(raw) {
     selectedEntryUids: Array.isArray(r.selectedEntryUids) ? r.selectedEntryUids : null,
     fabPos: r.fabPos || null,
     wideMode: !!r.wideMode,
+    syncEventsToPrompt: r.syncEventsToPrompt !== false,
     userAvatarId: r.userAvatarId || '',
     jbMode: r.jbMode || 'builtin', // 'builtin' | 'custom' | 'off'
     jbHead: typeof r.jbHead === 'string' && r.jbHead.trim() ? r.jbHead : DEFAULT_JB_HEAD,
@@ -286,6 +313,11 @@ function normalizeState(raw) {
     loreChatHistory: Array.isArray(r.loreChatHistory) ? r.loreChatHistory : [],
     loreUndoStack: Array.isArray(r.loreUndoStack) ? r.loreUndoStack : [],
     syncedChatNotes: Array.isArray(r.syncedChatNotes) ? r.syncedChatNotes : [],
+    pendingMainEvents: Array.isArray(r.pendingMainEvents) ? r.pendingMainEvents : [],
+    bets: Array.isArray(r.bets) ? r.bets : [],
+    cadTargets: r.cadTargets && typeof r.cadTargets === 'object' ? r.cadTargets : {},
+    arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
+    lastCheckinDate: String(r.lastCheckinDate || ''),
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],
     unreadChatCount: Number(r.unreadChatCount) || 0,
     lastChatSyncNote: String(r.lastChatSyncNote || '')
@@ -307,6 +339,7 @@ export function savePhoneState(st) {
   const safe = normalizeState(st);
   safe.loreUndoStack = (safe.loreUndoStack || []).slice(-4);
   safe.historyLog = (safe.historyLog || []).slice(-60);
+  safe.pendingMainEvents = (safe.pendingMainEvents || []).slice(-12);
   safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-200);
   _stateCache = safe;
   try {
@@ -315,6 +348,19 @@ export function savePhoneState(st) {
     console.warn('[DarkPhone] savePhoneState failed', e);
   }
   return safe;
+}
+
+export function pushPendingMainEvent(title, summary) {
+  if (!summary) return;
+  const st = loadPhoneState();
+  st.pendingMainEvents.push({
+    id: 'evt_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+    ts: Date.now(),
+    title: String(title || '暗网事件'),
+    summary: String(summary).trim()
+  });
+  savePhoneState(st);
+  try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-events-changed')); } catch {}
 }
 
 /* --- Unified Character Archive Helper --- */
@@ -481,6 +527,53 @@ export async function deleteGalleryImage(id) {
   return new Promise((resolve) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).delete(id);
+    tx.oncomplete = () => resolve(true);
+    tx.onerror = () => resolve(false);
+  });
+}
+
+export async function getGalleryStats() {
+  const list = await listGalleryImages();
+  let bytes = 0;
+  for (const r of list) bytes += String(r.dataUrl || '').length;
+  return { count: list.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
+}
+
+export async function pruneOrphanGalleryImages() {
+  const st = loadPhoneState();
+  const cfg = loadConfig();
+  const keep = new Set();
+  if (cfg.userAvatarId) keep.add(cfg.userAvatarId);
+  (st.friends || []).forEach(f => { if (f.avatarId) keep.add(f.avatarId); });
+  (st.liveRooms || []).forEach(r => {
+    if (r.coverImgId) keep.add(r.coverImgId);
+    if (r.lastImgId) keep.add(r.lastImgId);
+    (r.imgIds || []).forEach(id => keep.add(id));
+  });
+  Object.values(st.characterArchive || {}).forEach(ch => {
+    if (ch.avatarId) keep.add(ch.avatarId);
+    (ch.photoIds || []).forEach(id => keep.add(id));
+  });
+  Object.values(st.chats || {}).forEach(arr => {
+    (arr || []).forEach(m => { if (m.imgId) keep.add(m.imgId); });
+  });
+  const list = await listGalleryImages();
+  let removed = 0;
+  for (const r of list) {
+    if (!keep.has(r.id)) {
+      await deleteGalleryImage(r.id);
+      removed++;
+    }
+  }
+  return { removed, kept: list.length - removed };
+}
+
+export async function clearAllGalleryImages() {
+  _imgMemCache.clear();
+  const db = await openImgDb();
+  return new Promise((resolve) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).clear();
     tx.oncomplete = () => resolve(true);
     tx.onerror = () => resolve(false);
   });

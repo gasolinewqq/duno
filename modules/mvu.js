@@ -195,8 +195,18 @@ export function consumeBagItem(bag, key) {
   return false;
 }
 
+import { loadPhoneState } from './storage.js';
+
 export function buildMainPromptSyncPreview(sd) {
   const lines = [];
+  const st = loadPhoneState();
+  const pending = Array.isArray(st.pendingMainEvents) ? st.pendingMainEvents.filter(Boolean) : [];
+  if (pending.length) {
+    lines.push(`【里·樱华暗网手机刚发生的事件（共${pending.length}条 · 请在下一轮正文自然承接兑现）】`);
+    for (const ev of pending.slice(-6)) {
+      lines.push(`- [${ev.title || '暗网事件'}] ${ev.summary || ''}`);
+    }
+  }
   const activeTasks = Object.entries(sd.暗网委托 || {}).filter(([, t]) => t && t.状态 === '进行中');
   if (activeTasks.length) {
     lines.push(`【暗网进行中委托（共${activeTasks.length}单 · 正文AI必须完整遵循目标设定与验货细则）】`);

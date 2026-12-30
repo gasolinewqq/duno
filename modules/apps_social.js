@@ -2,14 +2,14 @@
 
 import { ico, esc } from './icons.js';
 import {
-  loadConfig, loadPhoneState, savePhoneState,
-  listGalleryImages, deleteGalleryImage,
+  loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent,
+  listGalleryImages, deleteGalleryImage, getGalleryStats, pruneOrphanGalleryImages, clearAllGalleryImages,
   getCachedImageUrl, upsertCharacterArchive, addWeChatFriend
 } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './worldbook.js';
+import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
 import { avatarHtml, collectUnifiedCharacters } from './apps_archive.js';
 
@@ -22,7 +22,39 @@ const LIVE_THEMES = [
   { tag: '华族千金违禁自慰', scene: 'japanese luxury tatami suite, silk kimono half off, white stockings, blushing deeply, teary eyes, dim amber lamp, secret broadcast', title: '华族名门千金背德暗网私密秀' }
 ];
 
-/* ==================== 5. 夜场加密直播间 (6-Streamer Full EJS + NovelAI V4.5 Prompts) ==================== */
+function buildDiverseInitialDanmaku(sk, theme) {
+  const nameShort = String(sk.name || '主播').slice(-2);
+  const stk = sk.stockingColor ? `${sk.stockingColor}丝袜` : '油亮丝袜';
+  const body = sk.body || '极品巨乳肥臀';
+  const dept = sk.dept || '圣樱院';
+  const race = sk.raceLabel || '本土和风系';
+  const pool = [
+    { 用户: '港口财阀少主', 内容: `${nameShort}这${body}一晃起来我鸡巴直接硬炸了，先把开播红包收下，快把${stk}脚底贴镜头！`, 打赏: '12暗网点' },
+    { 用户: `${dept.slice(0, 4)}偷窥同僚`, 内容: `卧槽这不是平时装得一本正经的${sk.name}吗？白天端着架子晚上在暗网夹腿流水，反差绝了！`, 打赏: '' },
+    { 用户: '丝袜肉浪鉴定师', 内容: `这${stk}勒进大腿根肉浪的弧度太极品了，而且还是${race}，开高震档看看会不会当场吐舌破防？`, 打赏: '5暗网点' },
+    { 用户: '银座匿名金主', 内容: `直接问个实在价：私约线下狠狠操一顿要多少暗网点？老子包夜加倍砸！`, 打赏: '18暗网点' },
+    { 用户: '白嫖起哄怪', 内容: `别光舔嘴唇啊，听说她意志才「${sk.will || '普通'}」，谁砸个5点暗频强震看她几秒喷水求饶！`, 打赏: '' },
+    { 用户: 'CAD调频技师', 内容: `这身材配「${theme.tag}」简直犯罪，建议直接开三档脉冲共振，我想听她带着哭腔报出自己阶级！`, 打赏: '3暗网点' },
+    { 用户: '风纪线人_X', 内容: `已录屏存档，就等她翻白眼露出母猪脸喊爸爸的时候截高清图发里板！`, 打赏: '' },
+    { 用户: '老色批收藏家', 内容: `${sk.outfit ? '这套穿搭' : '这身丝袜高跟'}穿在${body}上太下流了，穴口是不是早就湿透把丝袜档部洇黑了？`, 打赏: '6暗网点' }
+  ];
+  // Shuffle deterministically with cryptoRandomFloat and pick 7 varied lines
+  const arr = [...pool];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(cryptoRandomFloat() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr.slice(0, 7);
+}
+
+function getRoomDateCosts(room) {
+  const baseDate = Math.max(20, Number(room.directDateCost) || 35);
+  const discount = Math.min(15, Math.floor((Number(room.progress) || 0) * 0.18));
+  const dateCost = Math.max(15, baseDate - discount);
+  const overnightCost = Math.max(dateCost + 18, (Number(room.overnightCost) || (baseDate + 25)) - discount);
+  return { dateCost, overnightCost };
+}
+/* ==================== 5. 夜场加密直播间 (Append EJS / API Streamers + Direct Date Rewards + NAI v4.5) ==================== */
 export function renderLiveApp() {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
@@ -34,6 +66,7 @@ export function renderLiveApp() {
     const liveImgs = imgIds.map(id => ({ id, url: getCachedImageUrl(id) })).filter(x => x.url);
     const activeUrl = getCachedImageUrl(active.lastImgId || active.coverImgId) || (liveImgs[liveImgs.length - 1]?.url || '');
     const activeImgId = active.lastImgId || active.coverImgId || (liveImgs[liveImgs.length - 1]?.id || '');
+    const { dateCost, overnightCost } = getRoomDateCosts(active);
     return `
       <div class="dp-card accent">
         <div class="dp-card-head">
@@ -100,11 +133,24 @@ export function renderLiveApp() {
       </div>
 
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:8px">打赏操控（消耗暗网点）</div>
+        <div class="dp-card-title" style="margin-bottom:8px">打赏操控 & 私约线下（消耗暗网点）</div>
         <div class="dp-row" style="margin-bottom:8px">
-          <button class="dp-btn sm" data-act="live-gift" data-id="${active.id}" data-cost="2" data-gift="玫瑰挑逗">玫瑰 (2暗网点)</button>
-          <button class="dp-btn gold sm" data-act="live-gift" data-id="${active.id}" data-cost="5" data-gift="暗频强震遥控">暗频强震 (5暗网点)</button>
-          <button class="dp-btn primary sm" data-act="live-gift" data-id="${active.id}" data-cost="10" data-gift="皇冠指令秀">皇冠指令 (10暗网点)</button>
+          <button class="dp-btn sm" data-act="live-gift" data-id="${active.id}" data-cost="2" data-gift="玫瑰挑逗">玫瑰 (2点)</button>
+          <button class="dp-btn gold sm" data-act="live-gift" data-id="${active.id}" data-cost="5" data-gift="暗频强震遥控">暗频强震 (5点)</button>
+          <button class="dp-btn primary sm" data-act="live-gift" data-id="${active.id}" data-cost="10" data-gift="皇冠指令秀">皇冠指令 (10点)</button>
+        </div>
+        <div class="dp-grid-2" style="margin-bottom:9px">
+          <button class="dp-btn emerald sm full" data-act="live-book-date" data-id="${active.id}" data-cost="${dateCost}">
+            ${active.bookedDate ? '✓ 再次私约见面' : `私约线下见面 (${dateCost}点)`}
+          </button>
+          <button class="dp-btn gold sm full" data-act="live-book-overnight" data-id="${active.id}" data-cost="${overnightCost}">
+            皇冠包夜调教 (${overnightCost}点)
+          </button>
+        </div>
+        <div class="dp-sub" style="margin-bottom:8px">
+          ${active.bookedDate
+            ? `<span style="color:#6ee7b7">✓ 已私约成功！她已加你加密微信并写入酒馆正文联动队列，回到主聊天即可推进线下约会！</span>`
+            : `打赏亲密进度越高，私约门槛越低（当前亲密 ${active.progress || 0}%）。私约后自动加微信并同步进正文！`}
         </div>
         <div class="dp-wc-input-row">
           <input class="dp-input" id="dp-live-custom-cmd" placeholder="输入点播指令（如：脱掉高跟鞋展示黑丝脚底并报出阶级）">
@@ -118,11 +164,18 @@ export function renderLiveApp() {
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div>
-          <div class="dp-card-title">里·樱华深夜暗网直播大厅（6 席）</div>
-          <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 每次由完整 EJS 抽签库实抽 6 位主播并附带 NovelAI V4.5 (N5) 生图提示词</div>
+          <div class="dp-card-title">里·樱华深夜暗网直播大厅（当前 ${rooms.length} 席）</div>
+          <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 支持 EJS 无消耗追加或 API 原创定制主播，所有主播同步档案库</div>
         </div>
+        ${rooms.length ? `<button class="dp-btn sm" data-act="live-clear" title="清空大厅列表">${ico('trash')}清空</button>` : ''}
       </div>
-      <button class="dp-btn primary full" data-act="live-refresh-6">${ico('refresh')}EJS 一键换一批 6 位夜场主播（含完整设定 + NAI v4.5词）</button>
+      <div class="dp-field" style="margin-top:8px">
+        <input class="dp-input" id="dp-live-gen-pref" placeholder="（API生成可选）输入偏好，如：黑皮拉美校医、冷艳高三风纪委员长...">
+      </div>
+      <div class="dp-grid-2" style="margin-top:8px">
+        <button class="dp-btn primary sm full" data-act="live-append-ejs">${ico('plus')}EJS 再加 6 位主播</button>
+        <button class="dp-btn gold sm full" data-act="live-append-api">${ico('spark')}API 原创生成 6 位</button>
+      </div>
     </div>
 
     ${rooms.length === 0 ? `<div class="dp-empty">点击上方按钮，立刻通过 EJS 抽取 6 位夜场主播（含完整五官/性格/穿搭/五维名器与 NAI v4.5 提示词）</div>` : `
@@ -155,19 +208,27 @@ export function renderLiveApp() {
   `;
 }
 
-export async function refreshLiveRooms() {
+export async function refreshLiveRooms(append = true) {
   const { pools } = await refreshParsedWorldbook();
+  const st = loadPhoneState();
+  const existing = append ? (st.liveRooms || []) : [];
+  const usedNames = new Set(existing.map(r => r.streamer));
   const ranks = ['未入阶/见习', '一阶魔导士', '一阶魔导士', '二阶魔导士', '二阶魔导士', '三阶魔导士'];
-  const rooms = [];
+  const added = [];
   for (let i = 0; i < 6; i++) {
-    const theme = LIVE_THEMES[i % LIVE_THEMES.length];
+    const theme = LIVE_THEMES[(existing.length + i) % LIVE_THEMES.length];
     const forceForeign = (i === 3 || i === 5);
-    const sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
+    let sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
+    for (let retry = 0; retry < 5 && usedNames.has(sk.name); retry++) {
+      sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
+    }
+    usedNames.add(sk.name);
     const rank = pick(ranks);
     const age = sk.age;
     const naiPrompt = buildNai45Prompt(sk, theme.scene);
+    const baseDate = 28 + Math.floor(cryptoRandomFloat() * 18);
     const room = {
-      id: 'live_' + Date.now() + '_' + i,
+      id: 'live_' + Date.now() + '_' + (existing.length + i),
       streamer: sk.name,
       age,
       rank,
@@ -182,15 +243,17 @@ export async function refreshLiveRooms() {
       themeTag: theme.tag,
       title: theme.title,
       naiPrompt,
+      directDateCost: baseDate,
+      overnightCost: baseDate + 25,
+      bookedDate: false,
       scene: `${sk.name}（${sk.age} · ${sk.identitySummary} · ${sk.body}）正在「${theme.title}」直播间内整理${sk.stockingColor || ''}丝袜，微红着脸颊凝视镜头等待贵宾指令。`,
-      danmaku: [{ 用户: '暗网VIP07', 内容: '这身段配丝袜绝了，今晚准备砸暗网点看破防！', 打赏: '' }],
+      danmaku: buildDiverseInitialDanmaku(sk, theme),
       progress: 10,
       coverImgId: '',
       lastImgId: ''
     };
-    rooms.push(room);
+    added.push(room);
 
-    // Sync every single EJS streamer into unified Character Archive!
     upsertCharacterArchive({
       name: sk.name,
       source: '夜场直播主播(EJS)',
@@ -208,11 +271,123 @@ export async function refreshLiveRooms() {
       naiPrompt
     });
   }
-  const st = loadPhoneState();
-  st.liveRooms = rooms;
-  st.activeRoomId = '';
+  st.liveRooms = [...existing, ...added];
+  if (!append) st.activeRoomId = '';
   savePhoneState(st);
-  return rooms;
+  return added;
+}
+
+export async function appendApiLiveRooms(pref = '') {
+  const cfg = loadConfig();
+  const st = loadPhoneState();
+  const existing = st.liveRooms || [];
+  const used = existing.map(r => r.streamer).slice(-12).join('、');
+  const raw = await callDarknetLLM(
+    cfg.prompts.liveGenBatch,
+    `用户定制偏好：${pref || '多样化（包含本土圣樱院学生/教官/人妻名媛与拉美/黑皮/北欧异域美女）'}\n避开已存在主播名：${used || '无'}`,
+    { jsonMode: true, maxTokens: 3800 }
+  );
+  const parsed = extractJsonBlock(raw);
+  const arr = Array.isArray(parsed?.主播列表) ? parsed.主播列表 : [];
+  if (!arr.length) throw new Error('API 未能返回有效主播列表');
+  const added = arr.slice(0, 6).map((x, i) => {
+    const race = x.血统人种 || '本土和风系';
+    const naiPrompt = applyRaceWeightsToPrompt(
+      x.生图英文提示词 || '1girl, solo, very aesthetic, masterpiece, no text, livestream bedroom, sheer pantyhose, high heels',
+      `${race} ${x.外貌 || ''}`
+    );
+    const baseDate = Math.max(20, Number(x.直约点数) || 35);
+    const room = {
+      id: 'live_api_' + Date.now() + '_' + i,
+      streamer: x.姓名 || `夜场花魁_${i + 1}`,
+      age: x.年龄 || '20岁',
+      rank: x.魔导阶级 || '二阶魔导士',
+      role: x.身份职业 || '暗网认证 API 主播',
+      raceLabel: race,
+      body: x.身材 || '巨乳极臀型(J/6)',
+      will: '普通',
+      personality: x.性格 || '端庄反差极品母猪',
+      faceHair: x.外貌 || '',
+      outfit: x.穿搭 || '高定油亮丝袜长手套高跟',
+      meiki5d: x.五维名器 || '',
+      themeTag: 'API定制专场',
+      title: x.房间标题 || '深夜加密暗频私播',
+      naiPrompt,
+      directDateCost: baseDate,
+      overnightCost: Math.max(baseDate + 20, Number(x.包夜点数) || (baseDate + 25)),
+      bookedDate: false,
+      scene: x.初始画面 || '正对着暗频镜头缓缓拉开衬衫扣子，饱满奶浪随呼吸颤动。',
+      danmaku: Array.isArray(x.开播弹幕) && x.开播弹幕.length ? x.开播弹幕 : buildDiverseInitialDanmaku({ name: x.姓名, body: x.身材, raceLabel: race, dept: '圣樱院' }, { tag: 'API定制专场' }),
+      progress: 15,
+      coverImgId: '',
+      lastImgId: ''
+    };
+    upsertCharacterArchive({
+      name: room.streamer,
+      source: '夜场直播主播(API)',
+      isApiGenerated: true,
+      rank: room.rank,
+      age: room.age,
+      role: room.role,
+      raceLabel: room.raceLabel,
+      body: room.body,
+      personality: room.personality,
+      faceHair: room.faceHair,
+      outfit: room.outfit,
+      meiki5d: room.meiki5d,
+      routine: `深夜加密直播间（${room.title}）`,
+      naiPrompt
+    });
+    return room;
+  });
+  st.liveRooms = [...existing, ...added];
+  savePhoneState(st);
+  return added;
+}
+
+export async function bookLiveDate(roomId, mode = 'date') {
+  const st = loadPhoneState();
+  const room = (st.liveRooms || []).find(r => r.id === roomId);
+  if (!room) throw new Error('直播间不存在');
+  const { dateCost, overnightCost } = getRoomDateCosts(room);
+  const cost = mode === 'overnight' ? overnightCost : dateCost;
+  const sd = readMvuVars(true).stat_data;
+  if (sd.主角.暗网点数 < cost) throw new Error(`暗网点不足（需要 ${cost} 暗网点，当前 ${sd.主角.暗网点数}）`);
+
+  const label = mode === 'overnight' ? '皇冠包夜调教约会' : '私约线下密会';
+  await writeMvuVars((d) => {
+    d.主角.暗网点数 -= cost;
+    if (d.魔导士 && d.魔导士[room.streamer]) {
+      d.魔导士[room.streamer].预约 = `暗网${label}（已付${cost}点·待赴约）`;
+    }
+    if (!d.暗网终端同步) d.暗网终端同步 = { 密聊摘要: [] };
+    if (!Array.isArray(d.暗网终端同步.密聊摘要)) d.暗网终端同步.密聊摘要 = [];
+    d.暗网终端同步.密聊摘要.push(`[暗网约会] 已重金砸下${cost}暗网点私约夜场主播【${room.streamer}】${label}。`);
+    d.暗网终端同步.密聊摘要 = d.暗网终端同步.密聊摘要.slice(-10);
+  });
+
+  room.bookedDate = true;
+  room.progress = mode === 'overnight' ? 100 : Math.min(100, (room.progress || 0) + 35);
+  addWeChatFriend(room.streamer);
+  if (!Array.isArray(st.chats[room.streamer])) st.chats[room.streamer] = [];
+  st.chats[room.streamer].push({
+    id: 'm_' + Date.now(),
+    sender: room.streamer,
+    text: mode === 'overnight'
+      ? `金主爸爸真的包夜啦…人家现在下面已经湿透了，发个地址或时间，今晚穿着这身油亮丝袜直接跪在门边等您干烂！`
+      : `收到您的 ${cost} 暗网点私约券啦~ 这场播完我就戴着震动器偷偷去见您，加密微信随时联系我哦♥`,
+    action: '直播镜头前羞红着脸咬唇偷看打赏提示',
+    ts: Date.now()
+  });
+  st.historyLog.push({ ts: Date.now(), tag: '暗网约会', text: `砸下 ${cost} 暗网点与【${room.streamer}】达成${label}` });
+  savePhoneState(st);
+  pushPendingMainEvent(`暗网重金约会·${room.streamer}`, `主角在夜场直播间打赏 ${cost} 暗网点买下【${room.streamer}】（${room.age} · ${room.role}）的${label}，双方已互加加密微信并约好线下接头。`);
+
+  // Also trigger live room reaction if possible
+  try {
+    await apiLiveAction(roomId, 0, `匿名贵宾直接拍下【${label}】(${cost}暗网点)，全弹幕炸锅起哄！`);
+  } catch {}
+  return { cost, label, room };
 }
 
 export async function apiLiveAction(roomId, cost, actionText) {
@@ -230,8 +405,9 @@ export async function apiLiveAction(roomId, cost, actionText) {
   const res = extractJsonBlock(raw);
   if (!res) throw new Error('直播间 API 未返回有效 JSON');
   room.scene = res.画面描写 || room.scene;
-  if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-10), ...res.弹幕];
+  if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-12), ...res.弹幕];
   room.progress = Math.min(100, (room.progress || 0) + (Number(res.亲密进度增量) || 10));
+  if (res.可约线下) room.directDateCost = Math.max(15, (Number(room.directDateCost) || 35) - 8);
   if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`);
   savePhoneState(st);
   return room;
@@ -547,15 +723,21 @@ export async function apiRefreshForum() {
 /* ==================== 8. 私密相册与媒体库 (Vault) ==================== */
 export async function renderVaultApp() {
   const imgs = await listGalleryImages();
+  const stats = await getGalleryStats();
   return `
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div>
-          <div class="dp-card-title">私密加密相册（共 ${imgs.length} 张）</div>
+          <div class="dp-card-title">私密加密相册（共 ${imgs.length} 张 · ${stats.mb} MB）</div>
           <div class="dp-sub">存放智绘姬 (NAI v4.5) 生图成品与本地导入的头像/照片（存本机 IndexedDB，零聊天膨胀）</div>
         </div>
-        <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入本地照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
+        <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
       </div>
+      ${imgs.length ? `
+        <div class="dp-row" style="margin-top:8px">
+          <button class="dp-btn sm" data-act="vault-prune">${ico('refresh')}清理无引用废图</button>
+          <button class="dp-btn danger sm" data-act="vault-clear">${ico('trash')}清空相册</button>
+        </div>` : ''}
     </div>
     ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在档案库 / 直播间 / 情报库一键生图保存</div>` : `
       <div class="dp-gallery-grid">
