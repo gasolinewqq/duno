@@ -502,6 +502,7 @@ async function renderScreen(opts = {}) {
   screen.classList.toggle('dp-screen-flush', isFlush);
 
   try {
+    if (ui.app === 'bag') { ui.app = 'market'; ui.marketTab = 'bag'; }
     let html = '';
     if (ui.app === 'home') html = renderHomeDesktop();
     else if (ui.app === 'bounty') html = renderBountyApp(ui);
@@ -1631,7 +1632,12 @@ window.SakurainDarkPhone = {
   open(app = 'home', target = '') {
     mountDarkPhone();
     ui.open = true;
-    if (app) ui.app = app;
+    if (app === 'bag') {
+      ui.app = 'market';
+      ui.marketTab = 'bag';
+    } else if (app) {
+      ui.app = app;
+    }
     if (app === 'chat' && target) {
       addWeChatFriend(target);
       ui.activeChatTarget = target;
