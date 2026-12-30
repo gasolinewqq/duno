@@ -2,6 +2,7 @@
 
 import { getSTContext } from './mvu.js';
 import { loadConfig, saveGalleryImage } from './storage.js';
+import { ensureCrossoverTagInPrompt } from './worldbook.js';
 
 const _imgQueue = [];
 let _activeJob = null;
@@ -148,7 +149,11 @@ export async function generateViaChatu8(prompt, meta = {}) {
   const ctx = getSTContext();
   const es = ctx.eventSource;
   const reqId = 'dp-c8-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
-  const fullPrompt = (cfg.imgPrefix ? cfg.imgPrefix.trim() + ' ' : '') + String(prompt || '').trim();
+  const targetName = String(meta.target || '').trim();
+  const basePrompt = targetName ? ensureCrossoverTagInPrompt(prompt, targetName) : String(prompt || '').trim();
+  const pref = String(cfg.imgPrefix || '').trim();
+  const hasPrefAlready = pref && basePrompt.toLowerCase().includes('very aesthetic') && basePrompt.toLowerCase().includes('masterpiece');
+  const fullPrompt = (!hasPrefAlready && pref ? pref + ' ' : '') + basePrompt;
   const negPrompt = String(meta.negative || cfg.imgNegative || '').trim();
 
   const dataUrl = await new Promise((resolve, reject) => {

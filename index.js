@@ -13,7 +13,7 @@ import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, 
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt, clearWorldbookCaches } from './modules/worldbook.js';
+import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt, ensureCrossoverTagInPrompt, clearWorldbookCaches } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
@@ -505,7 +505,7 @@ function updateImageQueueBar() {
   `;
 }
 
-function queueImageTask({ label, toastMsg, run, onDone }) {
+function queueImageTask({ label, toastMsg, run, onDone, silentToast = false }) {
   const qBefore = getImageQueueState();
   enqueueChatu8Job({
     label,
@@ -523,9 +523,11 @@ function queueImageTask({ label, toastMsg, run, onDone }) {
     showToast(err?.message || '无法加入智绘姬生图队列', true);
   });
   updateImageQueueBar();
-  showToast(qBefore.totalRemaining > 0
-    ? `${toastMsg || label}已加入智绘姬队列（前面还有 ${qBefore.totalRemaining} 张，可继续点击其他生图！）`
-    : `${toastMsg || label}已后台开始生图，可继续浏览或点下一张！`);
+  if (!silentToast) {
+    showToast(qBefore.totalRemaining > 0
+      ? `${toastMsg || label}已加入智绘姬队列（前面还有 ${qBefore.totalRemaining} 张，可继续点击其他生图！）`
+      : `${toastMsg || label}已后台开始生图，可继续浏览或点下一张！`);
+  }
 }
 
 async function runBusy(text, fn) {
@@ -962,23 +964,47 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'bounty-gen-img') {
+  if (act === 'bounty-gen-img' || act === 'bounty-gen-core-only') {
     const idx = el.dataset.idx;
     const title = el.dataset.title;
     const nm = el.dataset.name;
     const raw = (document.getElementById(`dp-bounty-nai-${idx}`)?.value || '').trim();
-    const clean = raw ? sanitizeNai45Tags(raw) : '';
+    const clean = raw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(raw), nm || '') : '';
     if (clean) {
       await writeMvuVars((d) => {
         if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = clean;
       });
       if (nm) upsertCharacterArchive({ name: nm, naiPrompt: clean });
     }
+    const sd = readMvuVars().stat_data;
+    const rels = act === 'bounty-gen-img'
+      ? (Array.isArray(sd.暗网委托?.[title]?.相关人员档案) ? sd.暗网委托[title].相关人员档案 : []).filter(rp => rp && rp.姓名 && rp.姓名 !== nm)
+      : [];
+    const batch = rels.length > 0;
     queueImageTask({
-      label: `${nm || title}·悬赏立绘`,
-      toastMsg: `【${nm || title}】悬赏立绘`,
+      label: `${nm || title}·核心立绘`,
+      toastMsg: `【${nm || title}】核心立绘`,
+      silentToast: batch,
       run: () => generateIntelPortrait(nm, clean)
     });
+    const seen = new Set([nm]);
+    let relQueued = 0;
+    for (const rp of rels) {
+      if (seen.has(rp.姓名)) continue;
+      seen.add(rp.姓名);
+      const rPrompt = rp.生图提示词 ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rp.生图提示词), rp.姓名) : '';
+      if (rPrompt) upsertCharacterArchive({ name: rp.姓名, naiPrompt: rPrompt });
+      queueImageTask({
+        label: `${rp.姓名}·关联人物`,
+        toastMsg: `【${rp.姓名}】立绘`,
+        silentToast: true,
+        run: () => generateIntelPortrait(rp.姓名, rPrompt)
+      });
+      relQueued++;
+    }
+    if (batch) {
+      showToast(`已一键入队：核心【${nm || title}】+ ${relQueued} 名相关人物（共 ${relQueued + 1} 张，顶部可查看队列进度）`);
+    }
     return;
   }
   if (act === 'bounty-gen-rel-img') {
@@ -1061,26 +1087,58 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'intel-gen-img' || act === 'archive-gen-img') {
+  if (act === 'intel-gen-img' || act === 'intel-gen-core-only' || act === 'archive-gen-img') {
     const nm = el.dataset.name;
     const idx = el.dataset.idx;
     const edited = act === 'archive-gen-img'
       ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim()
       : (idx != null ? (document.getElementById(`dp-intel-nai-${idx}`)?.value || '').trim() : '');
-    const clean = edited ? sanitizeNai45Tags(edited) : '';
+    const clean = edited ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(edited), nm || '') : '';
     if (clean) {
-      if (act === 'intel-gen-img') {
+      if (act === 'intel-gen-img' || act === 'intel-gen-core-only') {
         await writeMvuVars((d) => {
           if (d.暗网情报库?.[nm]) d.暗网情报库[nm].生图英文提示词 = clean;
         });
       }
       upsertCharacterArchive({ name: nm, naiPrompt: clean });
     }
+    let rels = [];
+    if (act === 'intel-gen-img') {
+      const sd = readMvuVars().stat_data;
+      const d = sd.暗网情报库?.[nm] || {};
+      const st = loadPhoneState();
+      rels = Array.isArray(d.相关人员档案) && d.相关人员档案.length
+        ? d.相关人员档案
+        : Object.values(st.characterArchive || {})
+            .filter(x => x && x.name && x.name !== nm && String(x.relation || '').startsWith(`${nm}的`))
+            .map(x => ({ 姓名: x.name, 生图提示词: x.naiPrompt || '' }));
+      rels = rels.filter(rp => rp && rp.姓名 && rp.姓名 !== nm);
+    }
+    const batch = rels.length > 0;
     queueImageTask({
       label: `${nm}·立绘`,
       toastMsg: `【${nm}】立绘`,
+      silentToast: batch,
       run: () => generateIntelPortrait(nm, clean)
     });
+    const seen = new Set([nm]);
+    let relQueued = 0;
+    for (const rp of rels) {
+      if (seen.has(rp.姓名)) continue;
+      seen.add(rp.姓名);
+      const rPrompt = rp.生图提示词 ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rp.生图提示词), rp.姓名) : '';
+      if (rPrompt) upsertCharacterArchive({ name: rp.姓名, naiPrompt: rPrompt });
+      queueImageTask({
+        label: `${rp.姓名}·情报关联`,
+        toastMsg: `【${rp.姓名}】立绘`,
+        silentToast: true,
+        run: () => generateIntelPortrait(rp.姓名, rPrompt)
+      });
+      relQueued++;
+    }
+    if (batch) {
+      showToast(`已一键入队：核心【${nm}】+ ${relQueued} 名相关人物（共 ${relQueued + 1} 张，顶部可查看队列进度）`);
+    }
     return;
   }
   if (act === 'intel-gen-rel-img') {

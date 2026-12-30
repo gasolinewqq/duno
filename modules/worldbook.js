@@ -734,19 +734,126 @@ export const CROSSOVER_CHAR_NAI_MAP = {
   '斑鸠': 'ikaruga (senran kagura)', '雪泉': 'yumi (senran kagura)',
   '山城恋': 'yamashiro ren (mato seihei no slave)', '优衣': 'yui (princess connect!)',
   '佐佐木咲恋': 'saren (princess connect!)', '姬宫真步': 'maho (princess connect!)', '星野静流': 'shizuru (princess connect!)',
-  '花海咲季': 'hanami saki (idolmaster)', '花海佑芽': 'hanami ume (idolmaster)', '雨夜燕': 'amaya tsubame (idolmaster)', '姬崎莉波': 'himesaki rinami (idolmaster)'
+  '花海咲季': 'hanami saki (idolmaster)', '花海佑芽': 'hanami ume (idolmaster)', '雨夜燕': 'amaya tsubame (idolmaster)', '姬崎莉波': 'himesaki rinami (idolmaster)',
+  // 棕色尘埃2 Brown Dust 2
+  '墨菲亚': 'morpeah (brown dust 2)', '奥利维尔': 'olivier (brown dust 2)', '威廉明娜': 'wilhelmina (brown dust 2)',
+  '伊柯利普斯': 'eclipse (brown dust 2)', '安洁莉卡': 'angelica (brown dust 2)', '卢班希亚': 'luvencia (brown dust 2)',
+  '格兰希特': 'granhildr (brown dust 2)', '泰瑞丝': 'teresse (brown dust 2)', '提尔': 'tyr (brown dust 2)',
+  '班塔纳': 'ventana (brown dust 2)', '米卡艾拉': 'michaela (brown dust 2)', '罗安': 'loen (brown dust 2)',
+  '莉亚特里斯': 'liatris (brown dust 2)', '西尔维娅': 'sylvia (brown dust 2)', '达丽安': 'darian (brown dust 2)',
+  '露比雅': 'rubia (brown dust 2)', '戴安娜': 'diana (brown dust 2)',
+  // 补充 NIKKE / 原神 / 崩铁 / 绝区零 / 约战 / 哥杀 / IS
+  '鲁德米拉': 'ludmilla (nikke)', '娜由塔': 'nayuta (nikke)', '阿尔卡娜': 'arcana (nikke)', '薇尔维特': 'velvet (nikke), bunny ears',
+  '尼可': 'nicole (genshin impact), elf ears', '菈乌玛': 'lauma (genshin impact), antlers',
+  '真珠': 'pearl (honkai: star rail)', '希希芙': 'shishifu (zenless zone zero)',
+  '风待八舞': 'yamai kazamachi (date a live)', '剑之圣女': 'sword maiden (goblin slayer)', '五反田兰': 'gotanda ran (infinite stratos)'
 };
+
+const SERIES_COPYRIGHT_MAP = {
+  'blue archive': 'blue archive',
+  'zenless zone zero': 'zenless zone zero',
+  'nikke': 'goddess of victory: nikke',
+  'azur lane': 'azur lane',
+  'genshin impact': 'genshin impact',
+  'honkai: star rail': 'honkai: star rail',
+  'brown dust 2': 'brown dust 2',
+  'date a live': 'date a live',
+  'sword art online': 'sword art online',
+  'infinite stratos': 'infinite stratos',
+  'high school dxd': 'high school dxd',
+  'seishun buta yarou': 'seishun buta yarou',
+  'saekano': 'saenai heroine no sodatekata',
+  'sono bisque doll wa koi wo suru': 'sono bisque doll wa koi wo suru',
+  'youkoso jitsuryoku': 'youkoso jitsuryoku shijou shugi no kyoushitsu e',
+  'toaru kagaku no railgun': 'toaru majutsu no index, toaru kagaku no railgun',
+  'danganronpa': 'danganronpa (series)',
+  'amagi brilliant park': 'amagi brilliant park',
+  'spy x family': 'spy x family',
+  'sousou no frieren': 'sousou no frieren',
+  'street fighter': 'street fighter',
+  'league of legends': 'league of legends',
+  'senran kagura': 'senran kagura',
+  'mato seihei no slave': 'mato seihei no slave',
+  'princess connect!': 'princess connect!',
+  'idolmaster': 'gakuen idolmaster, idolmaster',
+  'goblin slayer': 'goblin slayer!'
+};
+
+function expandCrossoverWithSeries(rawTag) {
+  const t = String(rawTag || '').trim();
+  if (!t) return '';
+  const m = t.match(/\(([^)]+)\)/);
+  if (!m) return t;
+  const seriesKey = m[1].trim().toLowerCase();
+  const copyright = SERIES_COPYRIGHT_MAP[seriesKey] || seriesKey;
+  if (!copyright) return t;
+  const parts = t.split(',').map(x => x.trim()).filter(Boolean);
+  const lowerAll = parts.map(x => x.toLowerCase());
+  const copyTokens = copyright.split(',').map(x => x.trim()).filter(Boolean);
+  const missing = copyTokens.filter(ct => !lowerAll.includes(ct.toLowerCase()));
+  if (!missing.length) return parts.join(', ');
+  // Insert standalone copyright/series tag right after the character tag!
+  parts.splice(1, 0, ...missing);
+  return parts.join(', ');
+}
+
+function normCharKey(s = '') {
+  return String(s || '')
+    .replace(/[（(][^）)]*[）)]/g, '')
+    .replace(/[·•・\s_-]+/g, '')
+    .trim();
+}
 
 export function findCrossoverCharTag(name = '') {
   const n = String(name || '').trim();
   if (!n) return '';
-  if (CROSSOVER_CHAR_NAI_MAP[n]) return CROSSOVER_CHAR_NAI_MAP[n];
+  if (CROSSOVER_CHAR_NAI_MAP[n]) return expandCrossoverWithSeries(CROSSOVER_CHAR_NAI_MAP[n]);
   const base = n.replace(/[（(][^）)]*[）)]/g, '').trim();
-  if (CROSSOVER_CHAR_NAI_MAP[base]) return CROSSOVER_CHAR_NAI_MAP[base];
+  if (CROSSOVER_CHAR_NAI_MAP[base]) return expandCrossoverWithSeries(CROSSOVER_CHAR_NAI_MAP[base]);
+  const normBase = normCharKey(n);
+  if (!normBase) return '';
+  // Extract alias inside parens too, e.g. 康士坦丝
+  const parenM = n.match(/[（(]([^）)]+)[）)]/);
+  const parenNorm = parenM ? normCharKey(parenM[1]) : '';
   for (const [k, v] of Object.entries(CROSSOVER_CHAR_NAI_MAP)) {
-    if (k.startsWith(base) && base.length >= 2) return v;
+    const nk = normCharKey(k);
+    if (nk === normBase || (parenNorm && nk === parenNorm)) return expandCrossoverWithSeries(v);
+    const kpM = k.match(/[（(]([^）)]+)[）)]/);
+    if (kpM && normCharKey(kpM[1]) === normBase) return expandCrossoverWithSeries(v);
+    // Allow prefix match ONLY when dictionary key has a middle dot/full Western surname (e.g. 薇薇安·班希 -> 薇薇安)
+    if (normBase.length >= 2 && /[·•（(]/.test(k) && nk.startsWith(normBase)) return expandCrossoverWithSeries(v);
   }
   return '';
+}
+
+export function ensureCrossoverTagInPrompt(rawPrompt, charName = '') {
+  const base = sanitizeNai45Tags(rawPrompt || '');
+  const fullTag = sanitizeNai45Tags(findCrossoverCharTag(charName));
+  if (!fullTag) return base;
+  const tagParts = fullTag.split(',').map(x => x.trim()).filter(Boolean);
+  const charToken = tagParts[0] || '';
+  const seriesToken = tagParts[1] || '';
+  const baseTokens = base ? base.split(',').map(x => x.trim()).filter(Boolean) : [];
+  const lowerSet = new Set(baseTokens.map(t => t.toLowerCase()));
+  const hasChar = charToken && lowerSet.has(charToken.toLowerCase());
+  const hasSeries = !seriesToken || lowerSet.has(seriesToken.toLowerCase());
+  if (hasChar && hasSeries) return base;
+
+  // Remove any bare/partial duplicate of the character or series tokens so we insert the full canonical pair cleanly
+  const charBare = charToken.replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase();
+  const filtered = baseTokens.filter(t => {
+    const tl = t.toLowerCase();
+    if (tagParts.some(p => p.toLowerCase() === tl)) return false;
+    if (charBare && tl === charBare) return false;
+    return true;
+  });
+  const cleaned = filtered.join(', ');
+  if (!cleaned) return sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${fullTag}`);
+  const anchor = cleaned.match(/(1girl,\s*solo(?:,\s*very aesthetic)?(?:,\s*masterpiece)?(?:,\s*no text)?)/i);
+  if (anchor) {
+    return sanitizeNai45Tags(cleaned.replace(anchor[1], `${anchor[1]}, ${fullTag}`));
+  }
+  return sanitizeNai45Tags(`1girl, solo, ${fullTag}, ${cleaned}`);
 }
 
 export function buildCharacterNaiFromWorldbook(ch) {
@@ -848,23 +955,25 @@ export function resolveRaceWeightTag(raceOrText = '') {
   return rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
 }
 
-export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '') {
+export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '', charName = '') {
   const base = sanitizeNai45Tags(rawPrompt || '1girl, solo, very aesthetic, masterpiece, no text');
   const raceWeight = sanitizeNai45Tags(resolveRaceWeightTag(raceOrText + ' ' + base));
+  let res = base;
   // If user already has ::weight:: around race keywords, preserve/upgrade; otherwise insert weighted race block right after no text/solo
-  if (/\d\.\d+::[^:]*(japanese|caucasian|slavic|mediterranean|latina|dark-skinned|ebony|hafu|eurasian)/.test(base)) {
-    return base;
+  if (!/\d\.\d+::[^:]*(japanese|caucasian|slavic|mediterranean|latina|dark-skinned|ebony|hafu|eurasian)/.test(base)) {
+    const cleaned = base
+      .replace(/\b(japanese anime woman|japanese woman|caucasian|slavic beauty|mediterranean woman|latina|dark-skinned beauty|eurasian hafu beauty)\b\s*,?\s*/gi, '')
+      .replace(/,\s*,+/g, ', ')
+      .replace(/^,\s*|,\s*$/g, '');
+    if (!cleaned) res = sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${raceWeight}`);
+    else {
+      const anchor = cleaned.match(/(1girl,\s*solo(?:,\s*very aesthetic)?(?:,\s*masterpiece)?(?:,\s*no text)?)/i);
+      res = anchor
+        ? sanitizeNai45Tags(cleaned.replace(anchor[1], `${anchor[1]}, ${raceWeight}`))
+        : sanitizeNai45Tags(`${raceWeight}, ${cleaned}`);
+    }
   }
-  const cleaned = base
-    .replace(/\b(japanese anime woman|japanese woman|caucasian|slavic beauty|mediterranean woman|latina|dark-skinned beauty|eurasian hafu beauty)\b\s*,?\s*/gi, '')
-    .replace(/,\s*,+/g, ', ')
-    .replace(/^,\s*|,\s*$/g, '');
-  if (!cleaned) return sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${raceWeight}`);
-  const anchor = cleaned.match(/(1girl,\s*solo(?:,\s*very aesthetic)?(?:,\s*masterpiece)?(?:,\s*no text)?)/i);
-  if (anchor) {
-    return sanitizeNai45Tags(cleaned.replace(anchor[1], `${anchor[1]}, ${raceWeight}`));
-  }
-  return sanitizeNai45Tags(`${raceWeight}, ${cleaned}`);
+  return charName ? ensureCrossoverTagInPrompt(res, charName) : res;
 }
 
 export function buildNai45Prompt(sk, extraScene = '') {

@@ -539,7 +539,7 @@ export async function drawClubMemberEjs(clubName, kind = 'member') {
 export async function generateClubMemberImage(name) {
   const ch = collectUnifiedCharacters().find(c => c.name === name);
   const basePrompt = ch?.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, school clubroom, sheer pantyhose, curvy volumetric figure';
-  const prompt = applyRaceWeightsToPrompt(basePrompt, `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`);
+  const prompt = applyRaceWeightsToPrompt(basePrompt, `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`, name);
   // generateViaChatu8 already saves into IndexedDB and returns rec ({ id, dataUrl, ... })!
   const rec = await generateViaChatu8(prompt, { target: name, tag: '社团成员立绘' });
   if (rec && rec.id) saveCharacterMedia(name, rec.id, true);

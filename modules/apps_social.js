@@ -484,7 +484,7 @@ export async function apiLiveAction(roomId, cost, actionText) {
   if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-12), ...sanitizeDanmakuArr(res.弹幕)];
   room.progress = Math.min(100, (room.progress || 0) + (Number(res.亲密进度增量) || 10));
   if (res.可约线下) room.directDateCost = Math.max(15, (Number(room.directDateCost) || 35) - 8);
-  if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`);
+  if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`, room.streamer);
   savePhoneState(st);
   return room;
 }
@@ -496,7 +496,7 @@ export async function generateLiveRoomImage(roomId, customPrompt = '') {
   if (customPrompt && String(customPrompt).trim()) {
     room.naiPrompt = sanitizeNai45Tags(customPrompt);
   }
-  const prompt = applyRaceWeightsToPrompt(room.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting', `${room.raceLabel || ''} ${room.faceHair || ''}`);
+  const prompt = applyRaceWeightsToPrompt(room.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting', `${room.raceLabel || ''} ${room.faceHair || ''}`, room.streamer);
   const rec = await generateViaChatu8(prompt, { target: room.streamer, tag: '夜场直播(NAI v4.5)' });
   if (rec && rec.id) {
     room.lastImgId = rec.id;

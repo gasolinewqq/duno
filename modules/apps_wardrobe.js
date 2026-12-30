@@ -271,7 +271,7 @@ export function composeOutfitNaiPrompt(charObj, item, damageStage = 0) {
   const outfitTags = item?.naiTags || chineseOutfitToNaiTags(item?.title, item?.desc, item?.tags);
   const dmgTag = SILK_DAMAGE_NAI[Math.max(0, Math.min(4, Number(damageStage) || 0))] || '';
   const merged = sanitizeNai45Tags([...new Set([...charCore, ...outfitTags.split(',').map(x => x.trim()), dmgTag, 'seductive posture', 'indoor lighting'].filter(Boolean))].join(', '));
-  return applyRaceWeightsToPrompt(merged, `${charObj?.raceLabel || ''} ${charObj?.faceHair || ''}`);
+  return applyRaceWeightsToPrompt(merged, `${charObj?.raceLabel || ''} ${charObj?.faceHair || ''}`, charObj?.name || '');
 }
 
 export function renderWardrobeApp(ui) {

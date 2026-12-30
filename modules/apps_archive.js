@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook } from './worldbook.js';
+import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 
 let _wbCharListCache = [];
@@ -188,7 +188,7 @@ export function collectUnifiedCharacters() {
   return [...map.values()].map(ch => ({
     ...ch,
     isCrossover: !!(ch.isCrossover || findCrossoverCharTag(ch.name)),
-    naiPrompt: ch.naiPrompt || buildCharacterNaiFromWorldbook(ch)
+    naiPrompt: ensureCrossoverTagInPrompt(ch.naiPrompt || buildCharacterNaiFromWorldbook(ch), ch.name)
   })).sort((a, b) => {
     if (a.priority !== b.priority) return a.priority - b.priority;
     return (b.updatedAt || 0) - (a.updatedAt || 0);
