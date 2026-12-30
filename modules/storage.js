@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 7;
+export const DEFAULT_PROMPTS_VERSION = 8;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -266,7 +266,12 @@ ${CHAR_YAML_CORE_RULES}
 4. 可转悬赏字段报酬严格写为「XX暗网点 + X声望」；生图提示词严格符合 NovelAI V4.5 (N5) 规范。
 
 严格返回单个合法 JSON 对象：
-{"帖子":[{"标题":"...","板块":"偷拍泄密|悬赏竞标|暗网八卦|名门秘闻","发帖人":"匿名代号","关联人物":"角色名","正文":"120~180字极度色情反差感匿名爆料帖","热评":["1L: ...","2L: ...","3L: ..."],"可转悬赏":{"等级":"B","魔导阶级":"二阶魔导士","完成难度":"★★★","要求":"具体悬赏要求","报酬":"26暗网点 + 9声望"},"生图英文提示词":"1girl, solo, very aesthetic, masterpiece, no text, candid shot, ..."}]}`
+{"帖子":[{"标题":"...","板块":"偷拍泄密|悬赏竞标|暗网八卦|名门秘闻","发帖人":"匿名代号","关联人物":"角色名","正文":"120~180字极度色情反差感匿名爆料帖","热评":["1L: ...","2L: ...","3L: ..."],"可转悬赏":{"等级":"B","魔导阶级":"二阶魔导士","完成难度":"★★★","要求":"具体悬赏要求","报酬":"26暗网点 + 9声望"},"生图英文提示词":"1girl, solo, very aesthetic, masterpiece, no text, candid shot, ..."}]}`,
+
+  wardrobeGen: `你是《现代魔导学院》暗网高定服饰设计师（严格遵循《着装与外貌铁律》：禁胸罩 + 高导魔极薄半透面料显肉感 + 蕾丝内裤 + 过膝/连裤丝袜 + 长手套 + 适配鞋履）。
+根据玩家需求设计一套细节拉满、极具色气张力与材质反差的套装，并输出配套 NovelAI V4.5 (N5) 全小写空格分词标签！
+严格返回单个合法 JSON 对象：
+{"套装名":"...","风格":"都会系|和风系|古风系|夜场私密","分类":"套装|制服|礼服|私密情趣","上衣款式":"...","丝袜款型":"...","丝袜颜色":"...","丝袜材质质感":"...","手套款型":"...","手套颜色":"...","高跟款式":"...","高跟跟高cm":10,"外搭":"无或具体轻薄真丝开衫描述","内裤款式":"...","套装详情":"90~150字包含上装/下装/袜/鞋/质感剪裁的详尽说明","标签":["丝袜","高跟鞋"],"生图英文标签":"sheer blouse, tight pencil skirt, glossy black pantyhose, elbow gloves, high heels, no bra"}`
 };
 
 let _cfgCache = null;
@@ -346,6 +351,7 @@ function normalizeState(raw) {
     bets: Array.isArray(r.bets) ? r.bets : [],
     cadTargets: r.cadTargets && typeof r.cadTargets === 'object' ? r.cadTargets : {},
     clubRoster: r.clubRoster && typeof r.clubRoster === 'object' ? r.clubRoster : {},
+    wardrobeItems: Array.isArray(r.wardrobeItems) ? r.wardrobeItems : [],
     deduceState: r.deduceState && typeof r.deduceState === 'object' ? r.deduceState : null,
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),

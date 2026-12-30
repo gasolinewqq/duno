@@ -277,7 +277,8 @@ export function renderSettingsApp(ui) {
     deduceExpand: '系统推演 第2/3步：120帧导演细纲与讨论修改',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖',
-    customItem: '黑市高定 / 情趣道具锻造'
+    customItem: '黑市高定 / 情趣道具锻造',
+    wardrobeGen: '私人衣柜 · 高定/情趣服装设计'
   };
 
   return `
@@ -402,7 +403,7 @@ export function renderSettingsApp(ui) {
           <span class="dp-badge ${cfg.syncEventsToPrompt !== false ? 'emerald' : 'danger'}">${cfg.syncEventsToPrompt !== false ? '自动注入开启' : '已关闭'}</span>
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px">
-          <input type="checkbox" id="dp-sync-bridge-on" data-act="set-toggle-sync" ${cfg.syncEventsToPrompt !== false ? 'checked' : ''}> 自动将手机约会/CAD遥控/委托/追踪目标注入酒馆正文上下文
+          <input type="checkbox" id="dp-sync-bridge-on" ${cfg.syncEventsToPrompt !== false ? 'checked' : ''}> 自动将手机约会/CAD遥控/委托/追踪目标注入酒馆正文上下文
         </label>
         <div class="dp-kv">
           <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.connected ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.events.length} 事件 / ${lwb.facts.length} 事实）` : '当前聊天未检测到小白X记忆'}</div>

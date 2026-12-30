@@ -448,12 +448,12 @@ export async function bookLiveDate(roomId, mode = 'date') {
   if (!Array.isArray(st.chats[room.streamer])) st.chats[room.streamer] = [];
   st.chats[room.streamer].push({
     id: 'm_' + Date.now(),
-    sender: room.streamer,
+    from: room.streamer,
     text: mode === 'overnight'
       ? `金主爸爸真的包夜啦…人家现在下面已经湿透了，发个地址或时间，今晚穿着这身油亮丝袜直接跪在门边等您干烂！`
       : `收到您的 ${cost} 暗网点私约券啦~ 这场播完我就戴着震动器偷偷去见您，加密微信随时联系我哦♥`,
     action: '直播镜头前羞红着脸咬唇偷看打赏提示',
-    ts: Date.now()
+    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   });
   st.historyLog.push({ ts: Date.now(), tag: '暗网约会', text: `砸下 ${cost} 暗网点与【${room.streamer}】达成${label}` });
   savePhoneState(st);

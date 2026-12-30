@@ -388,7 +388,13 @@ export async function dispatchFallenWork(name, mode = 'escort') {
   addWeChatFriend(name);
   const st = loadPhoneState();
   if (!Array.isArray(st.chats[name])) st.chats[name] = [];
-  st.chats[name].push({ id: 'm_' + Date.now(), sender: name, text: reportMsg, action: `完成${info.label}后发来湿润骚照与转账截图 (+${earned}暗网点)`, ts: Date.now() });
+  st.chats[name].push({
+    id: 'm_' + Date.now(),
+    from: name,
+    text: reportMsg,
+    action: `完成${info.label}后发来湿润骚照与转账截图 (+${earned}暗网点)`,
+    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  });
   st.historyLog.push({ ts: Date.now(), tag: '身价变现', text: `派遣【${name}】${info.label}，赚取 +${earned} 暗网点` });
   savePhoneState(st);
   pushPendingMainEvent(`暗网身价派遣·${name}`, summary);
@@ -500,7 +506,13 @@ export async function triggerCadRemote(name, mode, cost = 0, sceneNote = '') {
   if (res.语音求饶) {
     addWeChatFriend(name);
     if (!Array.isArray(st.chats[name])) st.chats[name] = [];
-    st.chats[name].push({ id: 'm_' + Date.now(), sender: name, text: res.语音求饶, action: `CAD暗频震动中：${res.CAD新状态 || mode}`, ts: Date.now() });
+    st.chats[name].push({
+      id: 'm_' + Date.now(),
+      from: name,
+      text: res.语音求饶,
+      action: `CAD暗频震动中：${res.CAD新状态 || mode}`,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    });
   }
   savePhoneState(st);
   pushPendingMainEvent(`CAD 远程调校·${name}`, res.正文同步摘要 || res.即时反应.slice(0, 80));

@@ -271,6 +271,7 @@ ${esc(ch.rawYaml)}
           <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}导入头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
           <label class="dp-btn sm" style="cursor:pointer">${ico('image')}导入相册照<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
           <button class="dp-btn primary sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI4.5 生图</button>
+          <button class="dp-btn sm" data-act="wd-jump" data-name="${esc(ch.name)}">${ico('wardrobe')}衣柜更衣</button>
           <button class="dp-btn gold sm" data-act="archive-rewrite-yaml" data-name="${esc(ch.name)}">${ico('spark')}母猪化YAML扩写写世界书</button>
           ${!ch.isMvuLive ? `<button class="dp-btn sm" data-act="archive-push-mvu" data-name="${esc(ch.name)}">${ico('plus')}建档入MVU状态栏</button>` : ''}
           ${isFriend

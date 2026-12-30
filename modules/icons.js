@@ -43,7 +43,8 @@ export const ICONS = {
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
   users: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 19c1.1-2.8 3.2-4.2 6-4.2s4.9 1.4 6 4.2"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.8c2 .3 3.7 1.4 4.8 3.7"/></svg>',
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
-  flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.7 3.5 4.2 5.4 4.2 9.4A4.2 4.2 0 0 1 12 15.6a4.2 4.2 0 0 1-4.2-4.2c0-1.6.7-3 1.7-4.1-.3 1.7.7 2.8 1.8 2.8-.2-2.6.2-5.4.7-8.1Z"/><path d="M12 22c4.4 0 7.5-3 7.5-7.4 0-3-1.4-5.4-3-7.1"/></svg>'
+  flame: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c.7 3.5 4.2 5.4 4.2 9.4A4.2 4.2 0 0 1 12 15.6a4.2 4.2 0 0 1-4.2-4.2c0-1.6.7-3 1.7-4.1-.3 1.7.7 2.8 1.8 2.8-.2-2.6.2-5.4.7-8.1Z"/><path d="M12 22c4.4 0 7.5-3 7.5-7.4 0-3-1.4-5.4-3-7.1"/></svg>',
+  wardrobe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5a2 2 0 1 0-2-2c0 1.2 2 2 2 2Z"/><path d="M12 6.5 3.8 12.2a1.4 1.4 0 0 0 .8 2.5h14.8a1.4 1.4 0 0 0 .8-2.5L12 6.5Z"/><path d="M6 14.7v4.8h12v-4.8"/></svg>'
 };
 
 export function ico(name, cls = 'dp-ico') {

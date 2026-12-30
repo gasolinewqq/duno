@@ -39,6 +39,11 @@ import {
   renderClubsApp, saveClubToMvu, toggleInterestClubMvu, drawClubMemberEjs, generateClubMemberImage
 } from './modules/apps_clubs.js';
 import {
+  renderWardrobeApp, equipOutfitToCharacter, setCharacterSilkDamageMvu, cleanCharacterAppearanceMvu,
+  rollEjsOutfitAndEquip, previewOutfitNai, apiGenerateWardrobeOutfit, importZhenxinWardrobeJson,
+  composeOutfitNaiPrompt, chineseOutfitToNaiTags
+} from './modules/apps_wardrobe.js';
+import {
   renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
 } from './modules/apps_studio.js';
@@ -48,6 +53,7 @@ const APP_META = [
   { id: 'intel', name: '情报档案', icon: 'intel', tone: 'dp-tone-violet' },
   { id: 'market', name: '黑市商城', icon: 'market', tone: 'dp-tone-gold' },
   { id: 'clubs', name: '社团中枢', icon: 'users', tone: 'dp-tone-emerald' },
+  { id: 'wardrobe', name: '私人衣柜', icon: 'wardrobe', tone: 'dp-tone-pink' },
   { id: 'archive', name: '人物档案库', icon: 'archive', tone: 'dp-tone-cyan' },
   { id: 'live', name: '夜场直播', icon: 'live', tone: 'dp-tone-pink' },
   { id: 'chat', name: '加密微信', icon: 'chat', tone: 'dp-tone-emerald' },
@@ -83,6 +89,11 @@ const ui = {
   clubTab: 'my',
   clubCat: '全部',
   activeClub: '',
+  wardrobeTab: 'dress',
+  wardrobeTarget: '',
+  wardrobeStyle: '全部',
+  wardrobeSearch: '',
+  wardrobeEditId: '',
   cadTarget: '',
   deduceAdvice: '',
   deduceData: null,
@@ -333,7 +344,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.9.0</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.9.5</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -398,6 +409,9 @@ async function preloadVisibleMedia() {
     if (r.coverImgId) ids.push(r.coverImgId);
     if (r.lastImgId) ids.push(r.lastImgId);
     if (Array.isArray(r.imgIds)) ids.push(...r.imgIds);
+  }
+  for (const wd of st.wardrobeItems || []) {
+    if (wd && wd.imgId) ids.push(wd.imgId);
   }
   for (const rec of Object.values(st.characterArchive || {})) {
     if (rec.avatarId) ids.push(rec.avatarId);
@@ -470,7 +484,7 @@ async function renderScreen(opts = {}) {
   const selStart = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionStart : null;
   const selEnd = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionEnd : null;
 
-  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs') {
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe') {
     await preloadWorldbookCharacters();
   }
   await preloadVisibleMedia();
@@ -516,6 +530,7 @@ async function renderScreen(opts = {}) {
     else if (ui.app === 'intel') html = renderIntelApp(ui);
     else if (ui.app === 'market') html = renderMarketApp(ui);
     else if (ui.app === 'clubs') html = renderClubsApp(ui);
+    else if (ui.app === 'wardrobe') html = renderWardrobeApp(ui);
     else if (ui.app === 'archive') html = renderArchiveApp(ui);
     else if (ui.app === 'auction') html = renderAuctionApp();
     else if (ui.app === 'live') html = renderLiveApp();
@@ -1221,6 +1236,137 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+
+  /* --- Wardrobe Hub --- */
+  if (act === 'wd-jump') {
+    ui.app = 'wardrobe';
+    ui.wardrobeTab = 'dress';
+    ui.wardrobeTarget = el.dataset.name || '';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-tab') { ui.wardrobeTab = el.dataset.tab; await renderScreen({ force: true }); return; }
+  if (act === 'wd-style') { ui.wardrobeStyle = el.dataset.val; await renderScreen({ force: true }); return; }
+  if (act === 'wd-equip') {
+    const res = await equipOutfitToCharacter(el.dataset.name, el.dataset.id);
+    showToast(res.wroteMvu ? `已为【${el.dataset.name}】换上【${res.item.title}】并同步 MVU 外观与衣柜！` : `已为【${el.dataset.name}】换上【${res.item.title}】（档案与正文联动已更新）！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-silk-dmg') {
+    await setCharacterSilkDamageMvu(el.dataset.name, Number(el.dataset.lvl));
+    showToast(`【${el.dataset.name}】丝袜破损阶段已同步至 MVU！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-clean-mvu') {
+    await cleanCharacterAppearanceMvu(el.dataset.name);
+    showToast(`【${el.dataset.name}】已完成沐浴补妆与更换全新丝袜！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-random-ejs') {
+    const it = await rollEjsOutfitAndEquip(el.dataset.name);
+    showToast(`已通过 EJS 抽选【${it.title}】并为【${el.dataset.name || '衣柜'}】穿上！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-add-ejs-outfit') {
+    const it = await rollEjsOutfitAndEquip('');
+    showToast(`已通过 EJS 抽选新增套装【${it.title}】到衣柜库！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-preview-nai') {
+    await runBusy(`正在按【${el.dataset.name || '新服装'}】组装 NAI v4.5 标签生图...`, async () => {
+      await previewOutfitNai(el.dataset.name, el.dataset.id);
+      showToast('换装 NAI 生图完成，已存入私密相册与角色图集！');
+    });
+    return;
+  }
+  if (act === 'wd-copy-nai') {
+    const st = loadPhoneState();
+    const it = (st.wardrobeItems || []).find(x => x.id === el.dataset.id);
+    const ch = el.dataset.name ? collectUnifiedCharacters().find(c => c.name === el.dataset.name) : null;
+    const dmg = Number(readMvuVars().stat_data?.魔导士?.[el.dataset.name]?.外观?.丝袜破损阶段 ?? 0);
+    const prompt = composeOutfitNaiPrompt(ch, it, dmg);
+    await handleAction({ dataset: { act: 'copy-text', text: prompt } });
+    return;
+  }
+  if (act === 'wd-api-gen') {
+    const req = (document.getElementById('dp-wd-api-req')?.value || '').trim();
+    if (!req) { showToast('请先输入想设计的服装款式'); return; }
+    await runBusy('正在通过 API 设计暗网高定新套装...', async () => {
+      const it = await apiGenerateWardrobeOutfit(req);
+      ui.wardrobeTab = 'manage';
+      showToast(`定制成功：【${it.title}】已加入衣柜库！`);
+    });
+    return;
+  }
+  if (act === 'wd-edit-item') {
+    ui.wardrobeEditId = el.dataset.id || '';
+    ui.wardrobeTab = 'edit';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-cancel-edit') {
+    ui.wardrobeEditId = '';
+    ui.wardrobeTab = 'manage';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-save-item') {
+    const id = document.getElementById('dp-wd-f-id')?.value || ('wd_' + Date.now().toString(36));
+    const title = (document.getElementById('dp-wd-f-title')?.value || '').trim();
+    if (!title) { showToast('请填写服装名称'); return; }
+    const style = document.getElementById('dp-wd-f-style')?.value || '都会系';
+    const zone = document.getElementById('dp-wd-f-zone')?.value || '日常';
+    const silkType = (document.getElementById('dp-wd-f-silk')?.value || '超薄油亮连裤袜').trim();
+    const silkColor = (document.getElementById('dp-wd-f-silkcol')?.value || '纯黑').trim();
+    const gloves = (document.getElementById('dp-wd-f-gloves')?.value || '真丝及肘长手套').trim();
+    const shoes = (document.getElementById('dp-wd-f-shoes')?.value || '尖头细高跟').trim();
+    const panty = (document.getElementById('dp-wd-f-panty')?.value || '半透蕾丝内裤').trim();
+    const desc = (document.getElementById('dp-wd-f-desc')?.value || '').trim();
+    const rawNai = (document.getElementById('dp-wd-f-nai')?.value || '').trim();
+    const naiTags = rawNai ? sanitizeNai45Tags(rawNai) : chineseOutfitToNaiTags(title, `${desc} ${silkColor}${silkType} ${gloves} ${shoes}`, [style]);
+
+    const st = loadPhoneState();
+    const list = Array.isArray(st.wardrobeItems) ? [...st.wardrobeItems] : [];
+    const idx = list.findIndex(x => x.id === id);
+    const obj = {
+      ...(idx >= 0 ? list[idx] : {}),
+      id, title, style, category: zone === '藏品' ? '私密情趣' : '套装', zone,
+      top: title, silkType, silkColor, silkTexture: '极薄透肉', gloves, glovesColor: silkColor,
+      shoes, heelCm: 10, outer: '无', panty, desc, tags: [style, silkColor + silkType], naiTags
+    };
+    if (idx >= 0) list[idx] = obj; else list.unshift(obj);
+    st.wardrobeItems = list;
+    savePhoneState(st);
+    ui.wardrobeEditId = '';
+    ui.wardrobeTab = 'manage';
+    showToast(`已保存【${title}】到衣柜库！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-del-item') {
+    const st = loadPhoneState();
+    st.wardrobeItems = (st.wardrobeItems || []).filter(x => x.id !== el.dataset.id);
+    savePhoneState(st);
+    showToast('已从衣柜库删除该服装');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-export-json') {
+    const st = loadPhoneState();
+    const payload = { format: 'wardrobe-items', version: 1, items: st.wardrobeItems || [] };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `sakurain-wardrobe-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    showToast('已导出衣柜 JSON 文件');
+    return;
+  }
   if (act === 'ledger-checkin') {
     const got = await doDailyCheckin();
     showToast(`暗网每日签到成功！领取 +${got} 暗网点`);
@@ -1482,7 +1628,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.9.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.9.5)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1701,6 +1847,21 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.id === 'dp-wd-char-sel') {
+          ui.wardrobeTarget = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-wd-import-json' && t.files && t.files[0]) {
+          const file = t.files[0];
+          await runBusy('正在导入甄心甄意衣柜 JSON 并转换 NAI4.5 标签...', async () => {
+            const jsonObj = JSON.parse(await file.text());
+            const cnt = await importZhenxinWardrobeJson(jsonObj);
+            showToast(`成功导入 ${cnt} 套服装并自动生成 NAI4.5 标签！`);
+          });
+          t.value = '';
+          return;
+        }
         if (t.id === 'dp-wb-ctx-count') {
           const c = loadConfig();
           c.contextMsgCount = Math.max(0, Math.min(30, Math.round(Number(t.value) || 0)));
@@ -1737,6 +1898,10 @@ function mountDarkPhone() {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
           window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-archive-search' }), 200);
+        } else if (e.target.id === 'dp-wd-search') {
+          ui.wardrobeSearch = e.target.value;
+          clearTimeout(window.__dpSearchT);
+          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wd-search' }), 200);
         }
       });
 
@@ -1784,7 +1949,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.9.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.9.5] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
