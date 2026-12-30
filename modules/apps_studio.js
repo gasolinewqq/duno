@@ -1,25 +1,107 @@
-// Studio & System Apps: Multi-Worldbook Workshop (Full-Screen AI Chat Editor + Multi-Book Coexistence + Diff Preview + Undo) & Terminal Settings
+// Studio & System Apps: Multi-Worldbook Workshop (True Full-Screen AI Chat + <LorebookEdit>/JSON Ops + Multi-Book Coexistence + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
 import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
-import { readMvuVars, buildMainPromptSyncPreview } from './mvu.js';
+import { readMvuVars, buildMainPromptSyncPreview, getSTContext } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
-import { callDarknetLLM, fetchModelList } from './llm.js';
+import { callDarknetLLM, streamDarknetLLM, fetchModelList } from './llm.js';
 import { detectChatu8Status } from './chatu8.js';
 import {
   listWorldbooks, resolveActiveBookNames, getBookEntriesList, getSelectedContextForAPI,
-  applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook, isRecommendedCoreComment
+  applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook,
+  isRecommendedCoreComment, parseLorebookOpsFromReply
 } from './worldbook.js';
 
-function parseOpsFromReply(text) {
-  const m = String(text || '').match(/```json_ops\s*([\s\S]*?)```/i);
-  if (!m) return null;
+function getRecentStoryExcerpt(limit = 8) {
   try {
-    const arr = JSON.parse(m[1].trim());
-    return Array.isArray(arr) ? arr : null;
+    const ctx = getSTContext();
+    const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
+    const slice = chat.slice(-Math.max(1, Number(limit) || 8));
+    if (!slice.length) return '';
+    return slice.map(m => {
+      const who = m.is_user ? (ctx.name1 || '主角') : (m.name || ctx.name2 || 'AI');
+      const txt = String(m.mes || '').replace(/<details[\s\S]*?<\/details>/gi, '').trim();
+      return `[${who}]: ${txt.slice(0, 700)}`;
+    }).join('\n\n');
   } catch {
-    return null;
+    return '';
   }
+}
+
+export function getApiBadgeInfo(cfg = null) {
+  const c = cfg || loadConfig();
+  if (c.apiMode === 'st') return { cls: 'gold', label: '酒馆主连 (ST转发)' };
+  if (c.apiUrl && c.apiModel) return { cls: 'emerald', label: `浏览器直连 · ${String(c.apiModel).slice(0, 22)}` };
+  return { cls: 'danger', label: '未配置直连 API' };
+}
+
+export function renderLoreChatMessagesHtml(chatHist, editBook, uiState = {}) {
+  if (!chatHist || chatHist.length === 0) {
+    return `
+      <div class="dp-empty" style="margin-top:20px">
+        这里是<b>世界书 AI 架构师</b>工作台（支持 &lt;LorebookEdit&gt; 精准补丁与 json_ops）！<br><br>
+        你可以直接问设定、查漏洞，或让 AI 动笔改书：<br>
+        • 「梳理一下当前世界书里的规则条目，看看哪些和最新设定冲突」<br>
+        • 「帮我按母猪化完整 YAML 格式新建一位三阶女教官条目」<br>
+        • 「把 UID:12 里的性格或服装改得更反差色情（只改对应段落）」
+      </div>`;
+  }
+  const editIdx = Number.isInteger(uiState.wbEditIdx) ? uiState.wbEditIdx : -1;
+  return chatHist.map((m, idx) => {
+    const isUser = m.role === 'user';
+    const isEditing = isUser && editIdx === idx;
+    const isPending = !!m.pending;
+    const hasErr = !!m.error;
+    return `
+      <div class="dp-chat-msg ${isUser ? 'is-user' : 'is-ai'} ${hasErr ? 'is-err' : ''}" data-msg-idx="${idx}">
+        <div class="dp-chat-msg-head">
+          <span class="dp-chat-msg-role">${isUser ? '我' : '世界书 AI 架构师'}${isPending ? ' · 正在生成…' : ''}</span>
+          <div class="dp-chat-msg-actions">
+            ${isUser && !isEditing ? `
+              <button class="dp-msg-act-btn" data-act="wb-msg-edit" data-idx="${idx}" title="修改内容并截断重发">✏️ 修改重发</button>
+              <button class="dp-msg-act-btn" data-act="wb-msg-resend" data-idx="${idx}" title="直接重发本条">↻ 重发</button>
+            ` : ''}
+            ${!isUser && !isPending ? `
+              <button class="dp-msg-act-btn" data-act="wb-msg-copy" data-idx="${idx}" title="复制回复内容">📋 复制</button>
+              <button class="dp-msg-act-btn" data-act="wb-msg-regen" data-idx="${idx}" title="重新生成本条回复">🔄 重生成</button>
+            ` : ''}
+            ${!isPending ? `<button class="dp-msg-act-btn danger" data-act="wb-msg-del" data-idx="${idx}" title="删除本条">🗑</button>` : ''}
+          </div>
+        </div>
+        ${isEditing ? `
+          <div class="dp-inline-edit-box">
+            <textarea class="dp-textarea" id="dp-wb-edit-ta" rows="4" style="min-height:84px">${esc(m.text || '')}</textarea>
+            <div class="dp-row" style="margin-top:6px;justify-content:flex-end">
+              <button class="dp-btn sm" data-act="wb-msg-edit-cancel">取消</button>
+              <button class="dp-btn primary sm" data-act="wb-msg-edit-save" data-idx="${idx}">保存并重发</button>
+            </div>
+          </div>
+        ` : `
+          ${hasErr ? `
+            <div class="dp-chat-err-box">
+              <div><b>⚠️ 请求未成功：</b>${esc(m.error)}</div>
+              <div class="dp-row" style="margin-top:7px">
+                <button class="dp-btn primary sm" data-act="wb-msg-regen" data-idx="${idx}">🔄 重试</button>
+                <button class="dp-btn sm" data-act="open-app" data-app="settings">⚙️ 检查API设置</button>
+              </div>
+            </div>
+          ` : `
+            <div class="dp-body-txt" style="white-space:pre-wrap;font-size:12.5px;line-height:1.68">${esc(m.text || (isPending ? '正在直连 API 等待首字返回…' : ''))}</div>
+          `}
+        `}
+        ${Array.isArray(m.ops) && m.ops.length ? `
+          <div class="dp-kv" style="margin-top:8px;border-color:rgba(234,182,118,0.45)">
+            <div style="color:#fde68a;font-weight:700;margin-bottom:5px">待确认世界书变更方案（共 ${m.ops.length} 项 · 写入《${esc(editBook)}》）</div>
+            ${m.ops.map(op => `<div style="margin-bottom:3px">• <b>${esc(String(op.action || '').toUpperCase())}</b> ${esc(op.comment || (op.uid != null ? 'UID:' + op.uid : ''))}</div>`).join('')}
+            <div class="dp-row" style="margin-top:8px">
+              ${m.applied
+                ? `<span class="dp-badge emerald">已写入世界书（顶部可一键撤销）</span>`
+                : `<button class="dp-btn emerald sm" data-act="wb-apply-ops" data-idx="${idx}">${ico('check')}确认写入世界书</button>`}
+            </div>
+          </div>` : ''}
+      </div>
+    `;
+  }).join('');
 }
 
 /* ==================== 9. 世界书工坊 (Full-Screen AI Chat + Multi-Worldbook Coexistence) ==================== */
@@ -31,68 +113,62 @@ export async function renderLorebookApp(ui) {
   let editBook = (cfg.editBook && books.includes(cfg.editBook))
     ? cfg.editBook
     : (activeBooks[0] || books[0] || '');
+  if (editBook && cfg.editBook !== editBook) {
+    cfg.editBook = editBook;
+    saveConfig(cfg);
+  }
 
   const tab = ui.loreTab || 'ai';
   const ctxSummary = await getSelectedContextForAPI();
   const entries = editBook ? await getBookEntriesList(editBook) : [];
   const chatHist = st.loreChatHistory || [];
   const undoCount = (st.loreUndoStack || []).length;
-
   const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
+  const apiBadge = getApiBadgeInfo(cfg);
+  const compH = Math.max(48, Math.min(420, Number(ui.composerHeight || cfg.composerHeight) || 88));
 
-  // Full-Screen Flush AI Worldbook Chat View (same expansive viewport as WeChat!)
+  // Full-Screen Flush AI Worldbook Chat View
   if (tab === 'ai') {
     return `
       <div class="dp-wc-wrap">
         <div class="dp-lore-topbar">
-          <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:6px;flex-wrap:nowrap">
+          <div class="dp-row" style="justify-content:space-between;gap:5px;margin-bottom:6px;flex-wrap:nowrap">
             <select class="dp-select" id="dp-wb-edit-select" style="flex:1;min-width:0;padding:6px 9px;font-size:12px">
-              ${books.length === 0 ? `<option value="">未检测到酒馆世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>写入目标：${esc(b)}</option>`).join('')}
+              ${books.length === 0 ? `<option value="">未检测到酒馆世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>目标：${esc(b)}</option>`).join('')}
             </select>
-            <label class="dp-btn primary sm" style="cursor:pointer;flex:0 0 auto" title="导入新世界书并存">${ico('upload')}导入新书<input type="file" id="dp-wb-import-new" accept=".json,application/json" style="display:none"></label>
+            <button class="dp-btn primary sm" data-act="open-fs-chat" data-mode="lorebook" title="打开占满整个屏幕的真·全屏对话窗口">🖥️ 全屏对话</button>
             ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo" title="撤销上次修改">${ico('undo')}(${undoCount})</button>` : ''}
           </div>
           <div class="dp-tabs" style="margin-bottom:0">
-            <button class="dp-tab active" data-act="wb-tab" data-val="ai">${ico('spark')}AI 全屏对话</button>
-            <button class="dp-tab" data-act="wb-tab" data-val="books">多本并存 & 上下文 (${ctxCount}条)</button>
+            <button class="dp-tab active" data-act="wb-tab" data-val="ai">${ico('spark')}AI 对话</button>
+            <button class="dp-tab" data-act="wb-tab" data-val="books">多本并存 (${ctxSummary.booksCount || 0})</button>
             <button class="dp-tab" data-act="wb-tab" data-val="entries">条目 (${entries.length})</button>
           </div>
         </div>
 
         <div class="dp-lore-stream" id="dp-lore-stream">
-          <div class="dp-sub" style="text-align:center;padding:3px 6px;border-bottom:1px solid var(--dp-line);margin-bottom:4px">
-            已挂载 <b style="color:#f9a8d4">${ctxSummary.booksCount || 0} 本</b>世界书（参考 ${ctxSummary.count} 条 / ~${ctxSummary.tokens} tok）
+          <div class="dp-row" style="justify-content:space-between;padding:4px 6px;border-bottom:1px solid var(--dp-line);margin-bottom:4px;font-size:11px">
+            <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
+            <label style="display:flex;align-items:center;gap:4px;color:var(--dp-sub);cursor:pointer">
+              <input type="checkbox" id="dp-wb-inc-story" data-act="wb-toggle-story" ${cfg.loreIncludeStory ? 'checked' : ''}> 附带最近剧情(${ctxCount}条)
+            </label>
           </div>
-          ${chatHist.length === 0 ? `
-            <div class="dp-empty" style="margin-top:24px">
-              这里是全屏世界书 AI 架构师对话台！<br><br>
-              你可以直接在这里让 AI：<br>
-              • 「帮我按母猪化完整 YAML 格式新建一位三阶女教官条目」<br>
-              • 「把某个角色条目里的性格或服装改得更反差色情」<br>
-              • 「对比我挂载的多本世界书，帮我补全设定或删除冗余条目」
-            </div>` : chatHist.map((m, idx) => `
-            <div style="padding:10px 12px;border-radius:13px;background:${m.role === 'user' ? '#1b2438' : '#141724'};border:1px solid ${m.role === 'user' ? 'rgba(86,204,242,0.34)' : 'var(--dp-line)'}">
-              <div class="dp-sub" style="font-weight:700;color:${m.role === 'user' ? '#bae6fd' : '#f9a8d4'};margin-bottom:4px">${m.role === 'user' ? '我' : '世界书 AI 架构师'}</div>
-              <div class="dp-body-txt" style="white-space:pre-wrap;font-size:12.5px;line-height:1.65">${esc(m.text)}</div>
-              ${Array.isArray(m.ops) && m.ops.length ? `
-                <div class="dp-kv" style="margin-top:8px;border-color:rgba(234,182,118,0.42)">
-                  <div style="color:#fde68a;font-weight:700;margin-bottom:5px">待确认世界书变更方案（共 ${m.ops.length} 项 · 写入《${esc(editBook)}》）</div>
-                  ${m.ops.map(op => `<div style="margin-bottom:3px">• <b>${esc(String(op.action || '').toUpperCase())}</b> ${esc(op.comment || (op.uid != null ? 'UID:' + op.uid : ''))}</div>`).join('')}
-                  <div class="dp-row" style="margin-top:8px">
-                    ${m.applied
-                      ? `<span class="dp-badge emerald">已写入世界书（顶部可一键撤销）</span>`
-                      : `<button class="dp-btn emerald sm" data-act="wb-apply-ops" data-idx="${idx}">${ico('check')}确认写入世界书</button>`}
-                  </div>
-                </div>` : ''}
-            </div>`).join('')}
+          ${renderLoreChatMessagesHtml(chatHist, editBook, ui)}
         </div>
 
         <div class="dp-wc-composer">
+          <div class="dp-composer-resizer" data-resize-target="dp-wb-chat-input" title="按住向上/向下拖动调节输入框高度">
+            <span class="dp-resizer-grip"></span>
+            <div class="dp-resizer-btns">
+              <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-wb-chat-input" data-delta="-36" title="调矮输入区">－</button>
+              <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-wb-chat-input" data-delta="48" title="拉高输入区">＋</button>
+            </div>
+          </div>
           <div class="dp-wc-input-row">
-            <textarea class="dp-textarea" id="dp-wb-chat-input" rows="2" placeholder="向世界书 AI 架构师下达指令（支持长文需求）..." style="min-height:42px;max-height:110px;padding:8px 10px;flex:1"></textarea>
+            <textarea class="dp-textarea dp-resizable-ta" id="dp-wb-chat-input" placeholder="向世界书 AI 架构师提问或下达修改指令（Ctrl+Enter 或点发送，拖动上方横条可上下拉高）..." style="height:${compH}px;min-height:48px;max-height:420px;padding:8px 10px;flex:1"></textarea>
             <div style="display:flex;flex-direction:column;gap:5px;flex:0 0 auto">
-              <button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>
-              ${chatHist.length ? `<button class="dp-btn sm" data-act="wb-chat-clear" style="font-size:10.5px;padding:3px 8px">清空</button>` : ''}
+              ${ui.streaming ? `<button class="dp-btn danger sm" data-act="abort-stream">🛑 停止</button>` : `<button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>`}
+              ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="wb-chat-clear" style="font-size:10.5px;padding:3px 8px">清空</button>` : ''}
             </div>
           </div>
         </div>
@@ -236,47 +312,198 @@ export async function renderLorebookApp(ui) {
   `;
 }
 
-export async function apiWorldbookChat(userText) {
+async function buildWorldbookChatMessages(editBook, historySlice) {
   const cfg = loadConfig();
-  const editBook = cfg.editBook || cfg.selectedBook;
-  if (!editBook) throw new Error('请先选择或导入目标世界书');
-  const st = loadPhoneState();
-  st.loreChatHistory.push({ role: 'user', text: userText });
-  savePhoneState(st);
+  const entries = editBook ? await getBookEntriesList(editBook) : [];
+  const lastUsers = historySlice.filter(m => m.role === 'user').slice(-2).map(m => String(m.text || '')).join('\n').toLowerCase();
 
-  const entries = await getBookEntriesList(editBook);
-  const queryLower = userText.toLowerCase();
+  // Extract explicit UID references like #123 or UID:123 or uid 123
+  const uidHits = new Set();
+  for (const mm of lastUsers.matchAll(/(?:uid\s*[:：]?\s*|#)(\d+)/gi)) {
+    uidHits.add(Number(mm[1]));
+  }
+
   const sortedEntries = [...entries].sort((a, b) => {
-    const aHit = (queryLower.includes(a.comment.toLowerCase()) || a.key.some(k => k && queryLower.includes(k.toLowerCase()))) ? 1 : 0;
-    const bHit = (queryLower.includes(b.comment.toLowerCase()) || b.key.some(k => k && queryLower.includes(k.toLowerCase()))) ? 1 : 0;
-    if (aHit !== bHit) return bHit - aHit;
+    const aDirect = (uidHits.has(a.uid) || (a.comment && lastUsers.includes(a.comment.toLowerCase())) || a.key.some(k => k && lastUsers.includes(k.toLowerCase()))) ? 1 : 0;
+    const bDirect = (uidHits.has(b.uid) || (b.comment && lastUsers.includes(b.comment.toLowerCase())) || b.key.some(k => k && lastUsers.includes(k.toLowerCase()))) ? 1 : 0;
+    if (aDirect !== bDirect) return bDirect - aDirect;
     const aCore = isRecommendedCoreComment(a.comment, a.disable) ? 1 : 0;
     const bCore = isRecommendedCoreComment(b.comment, b.disable) ? 1 : 0;
     if (aCore !== bCore) return bCore - aCore;
     return a.uid - b.uid;
   });
-  const directory = sortedEntries.map(e => `UID:${e.uid}|${e.comment}|${e.key.slice(0, 3).join(',')}`).join('\n').slice(0, 12000);
+
+  const directory = sortedEntries
+    .map(e => `UID:${e.uid} | ${e.constant ? '常驻' : (e.disable ? '禁用' : '触发')} | ${e.comment} | key:[${e.key.slice(0, 4).join(',')}]`)
+    .join('\n')
+    .slice(0, 14000);
+
   const matchedFull = sortedEntries
-    .filter(e => e.key.some(k => k && queryLower.includes(k.toLowerCase())) || (e.comment && queryLower.includes(e.comment.split('/')[1]?.toLowerCase() || '___')))
-    .slice(0, 3)
-    .map(e => `### [命中原文 UID:${e.uid}] ${e.comment}\n${e.content.slice(0, 3000)}`)
+    .filter(e =>
+      uidHits.has(e.uid)
+      || (e.comment && lastUsers.includes(e.comment.toLowerCase()))
+      || (e.comment && e.comment.split('/').some(seg => seg.trim().length >= 2 && lastUsers.includes(seg.trim().toLowerCase())))
+      || e.key.some(k => k && k.length >= 2 && lastUsers.includes(k.toLowerCase()))
+    )
+    .slice(0, 5)
+    .map(e => `### [命中原文 · ${editBook} | UID:${e.uid}] ${e.comment}\n关键词: ${e.key.join(', ')}\n${String(e.content || '').slice(0, 4200)}`)
     .join('\n\n');
+
   const wbCtx = await getSelectedContextForAPI();
-  const recent = st.loreChatHistory.slice(-6).map(m => `${m.role === 'user' ? '玩家' : 'AI'}: ${m.text}`).join('\n');
+  const sysParts = [cfg.prompts.loreChat];
+  if (cfg.loreIncludeStory) {
+    const story = getRecentStoryExcerpt(Number(cfg.contextMsgCount) || 8);
+    if (story) sysParts.push(`=== 最近主聊天正文记录（供参考，最新的在最后）===\n${story}`);
+  }
 
-  const prompt = `当前写入目标世界书：《${editBook}》（共 ${entries.length} 条）\n优先索引目录：\n${directory}\n\n${matchedFull ? `直接命中当前提问的条目原文：\n${matchedFull}\n\n` : ''}当前勾选的多世界书参考内容：\n${wbCtx.text.slice(0, 7000)}\n\n对话记录：\n${recent}`;
-  const reply = await callDarknetLLM(cfg.prompts.loreChat, prompt, { jsonMode: false, maxTokens: 3800 });
-  const ops = parseOpsFromReply(reply);
+  const messages = [{ role: 'system', content: sysParts.filter(Boolean).join('\n\n') }];
+  const recentTurns = historySlice.slice(-14);
+  for (const m of recentTurns) {
+    if (!m || m.error || m.pending || !String(m.text || '').trim()) continue;
+    messages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text) });
+  }
 
-  const st2 = loadPhoneState();
-  st2.loreChatHistory.push({ role: 'assistant', text: reply, ops, applied: false });
-  savePhoneState(st2);
-  return { reply, ops };
+  const snapshotLines = [
+    `════ 世界书快照（每次发送自动重读，唯一权威）════`,
+    `当前写入目标世界书：《${editBook || '未选择'}》（共 ${entries.length} 条；已挂载参考书 ${wbCtx.booksCount || 0} 本 / ${wbCtx.count || 0} 条）`,
+    `--- 目标世界书条目索引目录 ---`,
+    directory || '（暂无条目）'
+  ];
+  if (matchedFull) {
+    snapshotLines.push('', '--- 命中当前对话的条目原文 ---', matchedFull);
+  }
+  if (wbCtx.text) {
+    snapshotLines.push('', '--- 已勾选挂载的参考世界书条目 ---', wbCtx.text.slice(0, 12000));
+  }
+  snapshotLines.push('════ 快照结束 · 锚点与 UID 只能从本快照逐字复制 ════');
+
+  messages.push({ role: 'system', content: snapshotLines.join('\n') });
+  return messages;
+}
+
+async function runWorldbookChatFromHistory(opts = {}) {
+  const cfg = loadConfig();
+  const books = await listWorldbooks();
+  const activeBooks = await resolveActiveBookNames();
+  const editBook = (cfg.editBook && books.includes(cfg.editBook))
+    ? cfg.editBook
+    : (cfg.selectedBook && books.includes(cfg.selectedBook))
+      ? cfg.selectedBook
+      : (activeBooks[0] || books[0] || '');
+
+  const st = loadPhoneState();
+  const histSnapshot = (st.loreChatHistory || []).filter(m => !m.pending && !m.error);
+  const assistantIdx = st.loreChatHistory.length;
+  st.loreChatHistory.push({ role: 'assistant', text: '', pending: true, ops: null, applied: false });
+  savePhoneState(st);
+  if (opts.onUpdate) opts.onUpdate({ assistantIdx, text: '', done: false });
+
+  try {
+    if (!editBook) throw new Error('未检测到任何 SillyTavern 世界书，请先在「多本并存」页导入或挂载世界书');
+    if (cfg.editBook !== editBook) { cfg.editBook = editBook; saveConfig(cfg); }
+    const messages = await buildWorldbookChatMessages(editBook, histSnapshot);
+    let lastEmit = 0;
+    const reply = await streamDarknetLLM(messages, { maxTokens: Math.max(2400, Number(cfg.maxTokens) || 3800) }, (_delta, full) => {
+      const stLive = loadPhoneState();
+      if (stLive.loreChatHistory[assistantIdx]) {
+        stLive.loreChatHistory[assistantIdx].text = full;
+        savePhoneState(stLive);
+      }
+      const now = Date.now();
+      if (opts.onUpdate && now - lastEmit >= 90) {
+        lastEmit = now;
+        opts.onUpdate({ assistantIdx, text: full, done: false });
+      }
+    });
+    const ops = parseLorebookOpsFromReply(reply);
+    const stDone = loadPhoneState();
+    if (stDone.loreChatHistory[assistantIdx]) {
+      stDone.loreChatHistory[assistantIdx] = { role: 'assistant', text: reply, ops, applied: false };
+      savePhoneState(stDone);
+    }
+    if (opts.onUpdate) opts.onUpdate({ assistantIdx, text: reply, ops, done: true });
+    return { reply, ops };
+  } catch (err) {
+    const errMsg = err?.message || String(err);
+    const stErr = loadPhoneState();
+    if (stErr.loreChatHistory[assistantIdx]) {
+      const partial = stErr.loreChatHistory[assistantIdx].text || '';
+      stErr.loreChatHistory[assistantIdx] = {
+        role: 'assistant',
+        text: partial,
+        error: errMsg,
+        ops: null,
+        applied: false
+      };
+      savePhoneState(stErr);
+    }
+    if (opts.onUpdate) opts.onUpdate({ assistantIdx, error: errMsg, done: true });
+    throw err;
+  }
+}
+
+export async function apiWorldbookChat(userText, opts = {}) {
+  const txt = String(userText || '').trim();
+  if (!txt) return null;
+  const st = loadPhoneState();
+  // Clean up any trailing unfinished pending/error bubble before adding a new turn
+  while (st.loreChatHistory.length && st.loreChatHistory[st.loreChatHistory.length - 1].pending) {
+    st.loreChatHistory.pop();
+  }
+  st.loreChatHistory.push({ role: 'user', text: txt });
+  savePhoneState(st);
+  return runWorldbookChatFromHistory(opts);
+}
+
+export async function editAndResendLoreChat(idx, newText, opts = {}) {
+  const txt = String(newText || '').trim();
+  if (!txt) throw new Error('修改内容不能为空');
+  const st = loadPhoneState();
+  if (!st.loreChatHistory[idx] || st.loreChatHistory[idx].role !== 'user') throw new Error('目标消息不存在');
+  st.loreChatHistory[idx] = { role: 'user', text: txt };
+  st.loreChatHistory.splice(idx + 1);
+  savePhoneState(st);
+  return runWorldbookChatFromHistory(opts);
+}
+
+export async function resendLoreChat(idx, opts = {}) {
+  const st = loadPhoneState();
+  if (!st.loreChatHistory[idx] || st.loreChatHistory[idx].role !== 'user') throw new Error('目标消息不存在');
+  st.loreChatHistory.splice(idx + 1);
+  savePhoneState(st);
+  return runWorldbookChatFromHistory(opts);
+}
+
+export async function regenLoreChat(idx, opts = {}) {
+  const st = loadPhoneState();
+  if (!st.loreChatHistory[idx]) throw new Error('目标消息不存在');
+  // Truncate from this assistant message onward and regenerate from preceding user message
+  let userIdx = -1;
+  for (let i = idx - 1; i >= 0; i--) {
+    if (st.loreChatHistory[i]?.role === 'user') { userIdx = i; break; }
+  }
+  if (userIdx === -1) throw new Error('找不到对应的玩家提问消息');
+  st.loreChatHistory.splice(userIdx + 1);
+  savePhoneState(st);
+  return runWorldbookChatFromHistory(opts);
+}
+
+export function deleteLoreChatMsg(idx) {
+  const st = loadPhoneState();
+  if (idx >= 0 && idx < st.loreChatHistory.length) {
+    st.loreChatHistory.splice(idx, 1);
+    savePhoneState(st);
+  }
 }
 
 export async function applyLoreChatOps(msgIdx) {
   const cfg = loadConfig();
-  const editBook = cfg.editBook || cfg.selectedBook;
+  const books = await listWorldbooks();
+  const activeBooks = await resolveActiveBookNames();
+  const editBook = (cfg.editBook && books.includes(cfg.editBook))
+    ? cfg.editBook
+    : (activeBooks[0] || books[0] || '');
+  if (!editBook) throw new Error('未选择目标写入世界书');
   const st = loadPhoneState();
   const msg = st.loreChatHistory[msgIdx];
   if (!msg || !Array.isArray(msg.ops) || !msg.ops.length) throw new Error('没有可执行的世界书变更指令');
@@ -303,13 +530,13 @@ export function renderSettingsApp(ui) {
     bounty: '悬赏 4 单批量刷新（含相关人员档案）',
     intel: '情报档案定制（6赛道 + 母猪化YAML + NAI4.5）',
     loreWriteChar: '人物母猪化 YAML 完整重构模板',
-    loreChat: 'AI 全屏对话增改世界书（含母猪化YAML）',
+    loreChat: 'AI 全屏对话增改世界书（<LorebookEdit> + 母猪化YAML）',
     live: '夜场直播互动（8~10多样弹幕 + NAI4.5权重）',
     liveGenBatch: 'API 原创生成 6 位夜场主播',
     cadRemote: 'CAD 暗频远程调校系统',
     betBatch: '里·樱华地下暗盘赌局生成',
-    deduce: '系统推演 第1步：战略选路大纲',
-    deduceExpand: '系统推演 第2/3步：120帧导演细纲与讨论修改',
+    deduce: '系统推演 第1步：多阶段深度战略选路大纲',
+    deduceExpand: '系统推演 第2/3步：120帧4K微链细纲与分段多轮提示词',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖（含真实盖楼）',
     forumBump: '暗网论坛AI网友/当事人跟帖',
@@ -317,6 +544,7 @@ export function renderSettingsApp(ui) {
     customItem: '黑市高定 / 情趣道具锻造',
     wardrobeGen: '私人衣柜 · 高定/情趣服装设计'
   };
+  const apiBadge = getApiBadgeInfo(cfg);
 
   return `
     <div class="dp-tabs dp-tabs-wrap">
@@ -328,13 +556,17 @@ export function renderSettingsApp(ui) {
 
     ${tab === 'api' ? `
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:8px">推理引擎模式</div>
-        <div class="dp-grid-2" style="margin-bottom:10px">
-          <button class="dp-btn ${cfg.apiMode === 'custom' ? 'primary' : ''} sm" data-act="set-api-mode" data-mode="custom">独立反代 API（推荐）</button>
-          <button class="dp-btn ${cfg.apiMode === 'st' ? 'primary' : ''} sm" data-act="set-api-mode" data-mode="st">酒馆主连接静默生成</button>
+        <div class="dp-card-head" style="margin-bottom:8px">
+          <div class="dp-card-title">推理引擎模式</div>
+          <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
         </div>
-        ${cfg.apiMode === 'custom' ? `
-          <div class="dp-field"><span class="dp-label">API Base URL（支持 OpenAI 兼容 /v1）</span><input class="dp-input" id="dp-api-url" value="${esc(cfg.apiUrl)}" placeholder="https://api.example.com/v1"></div>
+        <div class="dp-grid-2" style="margin-bottom:10px">
+          <button class="dp-btn ${cfg.apiMode !== 'st' ? 'primary' : ''} sm" data-act="set-api-mode" data-mode="custom">浏览器直连 API（不经酒馆转发）</button>
+          <button class="dp-btn ${cfg.apiMode === 'st' ? 'primary' : ''} sm" data-act="set-api-mode" data-mode="st">酒馆主连接（经ST后端）</button>
+        </div>
+        ${cfg.apiMode !== 'st' ? `
+          <div class="dp-sub" style="margin-bottom:8px;color:#9ee8c7">✔ 直连模式：插件直接从浏览器发送 fetch 请求到下方端点，完全不经过 SillyTavern 服务端转发。</div>
+          <div class="dp-field"><span class="dp-label">API Base URL（OpenAI 兼容地址）</span><input class="dp-input" id="dp-api-url" value="${esc(cfg.apiUrl)}" placeholder="https://api.example.com/v1"></div>
           <div class="dp-field"><span class="dp-label">API Key</span><input class="dp-input" type="password" id="dp-api-key" value="${esc(cfg.apiKey)}" placeholder="sk-..."></div>
           <div class="dp-field">
             <span class="dp-label">模型名称</span>
@@ -345,11 +577,24 @@ export function renderSettingsApp(ui) {
             <div class="dp-field"><span class="dp-label">Temperature</span><input class="dp-input" id="dp-api-temp" type="number" step="0.05" value="${cfg.temperature}"></div>
             <div class="dp-field"><span class="dp-label">Max Tokens</span><input class="dp-input" id="dp-api-max" type="number" step="200" value="${cfg.maxTokens}"></div>
           </div>
+          <div class="dp-field">
+            <span class="dp-label">消息格式加固（防 Gemini/Claude 中转 HTTP 400）</span>
+            <select class="dp-select" id="dp-api-postproc">
+              <option value="auto" ${(cfg.msgPostProc || 'auto') === 'auto' ? 'selected' : ''}>自动合并同角色（默认推荐）</option>
+              <option value="strict" ${cfg.msgPostProc === 'strict' ? 'selected' : ''}>严格交替（合并同角色 + 折叠尾部system，防Gemini拒收）</option>
+              <option value="merge" ${cfg.msgPostProc === 'merge' ? 'selected' : ''}>仅合并相邻同角色</option>
+              <option value="off" ${cfg.msgPostProc === 'off' ? 'selected' : ''}>关闭（原样发送）</option>
+            </select>
+          </div>
+          <div class="dp-col" style="gap:5px;margin-bottom:10px;font-size:12px">
+            <label style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="dp-api-stream" ${cfg.useStream !== false ? 'checked' : ''}> 启用流式实时输出（SSE，支持非流式JSON自动回退）</label>
+            <label style="display:flex;align-items:center;gap:7px"><input type="checkbox" id="dp-api-rawurl" ${cfg.rawUrlMode ? 'checked' : ''}> 地址原样使用（不自动拼接 /v1，特殊中转报404时勾选）</label>
+          </div>
           <div class="dp-row">
             <button class="dp-btn sm" data-act="set-fetch-models">拉取模型列表</button>
             <button class="dp-btn gold sm" data-act="set-test-api">测试连通</button>
             <button class="dp-btn primary sm" data-act="set-save-api">保存配置</button>
-          </div>` : `<div class="dp-sub">当前使用 SillyTavern 主连接静默生成（无需单独填 Key）。</div>`}
+          </div>` : `<div class="dp-sub">当前使用 SillyTavern 主连接静默生成（将经由酒馆后端发出请求）。若希望完全绕过酒馆服务器，请切换为「浏览器直连 API」。</div>`}
       </div>
 
       <div class="dp-card accent">
@@ -470,8 +715,8 @@ export function renderSettingsApp(ui) {
   `;
 }
 
-export async function fetchModelsSafe(url, key) {
-  return fetchModelList(url, key);
+export async function fetchModelsSafe(url, key, rawUrlMode = null) {
+  return fetchModelList(url, key, rawUrlMode);
 }
 
 export async function runApiQuickTest() {

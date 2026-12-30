@@ -1392,6 +1392,152 @@ export function rollFullSkeleton(pools, opts = {}) {
   return sk;
 }
 
+export async function findWorldbookRuleExcerpts(keywords = []) {
+  const books = await resolveActiveBookNames();
+  if (!books.length) return [];
+  const kws = (Array.isArray(keywords) ? keywords : [keywords]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
+  if (!kws.length) return [];
+  const hits = [];
+  const seen = new Set();
+  for (const bookName of books) {
+    const list = await getBookEntriesList(bookName);
+    for (const e of list) {
+      if (e.disable) continue;
+      const cm = String(e.comment || '').toLowerCase();
+      if (kws.some(kw => cm.includes(kw)) && !seen.has(e.comment)) {
+        seen.add(e.comment);
+        hits.push({ bookName, uid: e.uid, comment: e.comment, content: e.content });
+      }
+    }
+  }
+  return hits;
+}
+
+function extractFenceBlock(text, fenceName) {
+  const re = new RegExp(`<<<${fenceName}\\s*\\r?\\n([\\s\\S]*?)\\r?\\n?${fenceName}>>>`, 'i');
+  const m = text.match(re);
+  if (!m) return { body: null, rest: text };
+  return {
+    body: m[1],
+    rest: text.slice(0, m.index) + text.slice(m.index + m[0].length)
+  };
+}
+
+function parseBoolOpt(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'true' || s === '1' || s === 'yes' || s === '是') return true;
+  if (s === 'false' || s === '0' || s === 'no' || s === '否') return false;
+  return undefined;
+}
+
+function splitKeyList(val) {
+  if (Array.isArray(val)) return val.map(x => String(x).trim()).filter(Boolean);
+  return String(val || '').split(/[,，]/).map(x => x.trim()).filter(Boolean);
+}
+
+// Parse BOTH story-oracle style <LorebookEdit> blocks AND legacy ```json_ops``` arrays
+export function parseLorebookOpsFromReply(reply) {
+  const text = String(reply || '');
+  const ops = [];
+
+  const lbRe = /<LorebookEdit>([\s\S]*?)<\/LorebookEdit>/gi;
+  let m;
+  while ((m = lbRe.exec(text)) !== null) {
+    let inner = m[1];
+    const cFence = extractFenceBlock(inner, 'content');
+    inner = cFence.rest;
+    const rFence = extractFenceBlock(inner, 'replace');
+    inner = rFence.rest;
+
+    const headers = {};
+    let absorb = null;
+    for (const rawLine of inner.split('\n')) {
+      const line = rawLine.trim();
+      const mm = line.match(/^([A-Za-z_]+)\s*[:：]\s*(.*)$/);
+      if (mm) {
+        headers[mm[1].toLowerCase()] = mm[2];
+        absorb = mm[1].toLowerCase() === 'anchor' ? 'anchor' : null;
+        continue;
+      }
+      if (!line) { if (absorb !== 'anchor') absorb = null; continue; }
+      if (absorb) headers[absorb] += '\n' + line;
+    }
+
+    const action = String(headers.action || '').trim().toLowerCase();
+    if (!['create', 'patch', 'edit', 'replace', 'append', 'prepend', 'delete'].includes(action)) continue;
+    const uid = headers.uid != null && String(headers.uid).trim() !== '' ? parseInt(String(headers.uid).trim(), 10) : null;
+    const op = { action };
+    if (headers.book && headers.book.trim()) op.book = headers.book.trim();
+    if (uid != null && !Number.isNaN(uid)) op.uid = uid;
+    if (headers.comment != null && headers.comment.trim()) op.comment = headers.comment.trim();
+    if (headers.key != null && headers.key.trim() && headers.key.trim() !== '保持不变') op.key = splitKeyList(headers.key);
+    if (headers.keysecondary != null && headers.keysecondary.trim() && headers.keysecondary.trim() !== '保持不变') op.keysecondary = splitKeyList(headers.keysecondary);
+    const cst = parseBoolOpt(headers.constant);
+    if (cst !== undefined) op.constant = cst;
+    const dis = parseBoolOpt(headers.disable);
+    if (dis !== undefined) op.disable = dis;
+    if (headers.order != null && Number.isFinite(Number(headers.order))) op.order = Number(headers.order);
+    if (headers.position != null && Number.isFinite(Number(headers.position))) op.position = Number(headers.position);
+    if (cFence.body != null) op.content = cFence.body;
+    if (action === 'patch') {
+      op.old = String(headers.anchor || '').trim();
+      op.new = rFence.body != null ? rFence.body : (cFence.body != null ? cFence.body : '');
+    }
+    ops.push(op);
+  }
+
+  if (ops.length) return ops;
+
+  const jsonMatch = text.match(/```json_ops\s*([\s\S]*?)```/i);
+  if (jsonMatch) {
+    try {
+      const arr = JSON.parse(jsonMatch[1].trim());
+      if (Array.isArray(arr) && arr.length) return arr;
+    } catch {}
+  }
+  return null;
+}
+
+function applyPatchToContent(source, anchor, replacement) {
+  const src = String(source || '');
+  const anc = String(anchor || '');
+  const rep = String(replacement || '');
+  if (!anc) return null;
+
+  // 1. Exact match
+  const idx = src.indexOf(anc);
+  if (idx >= 0) {
+    return src.slice(0, idx) + rep + src.slice(idx + anc.length);
+  }
+
+  // 2. Interval anchor: "start || end"
+  if (anc.includes('||')) {
+    const parts = anc.split('||').map(s => s.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const startSeg = parts[0];
+      const endSeg = parts[parts.length - 1];
+      const sIdx = src.indexOf(startSeg);
+      if (sIdx >= 0) {
+        const eIdx = src.indexOf(endSeg, sIdx + startSeg.length);
+        if (eIdx >= 0) {
+          return src.slice(0, sIdx) + rep + src.slice(eIdx + endSeg.length);
+        }
+      }
+    }
+  }
+
+  // 3. Whitespace-flexible match
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tokens = anc.trim().split(/\s+/).map(escRe);
+  if (tokens.length >= 2) {
+    try {
+      const fuzzy = new RegExp(tokens.join('\\s+'));
+      if (fuzzy.test(src)) return src.replace(fuzzy, () => rep);
+    } catch {}
+  }
+  return null;
+}
+
 /* --- Native Worldbook Write Ops with Full Snapshot Undo --- */
 export async function applyWorldbookOps(bookName, ops) {
   const mod = await getWorldInfoApi();
@@ -1413,10 +1559,13 @@ export async function applyWorldbookOps(bookName, ops) {
             return data.entries[nextUid];
           })();
       entry.comment = String(op.comment || '新建条目');
-      entry.key = Array.isArray(op.key) ? op.key : (op.key ? [String(op.key)] : []);
-      entry.constant = !!op.constant;
+      entry.key = Array.isArray(op.key) ? op.key : splitKeyList(op.key);
+      if (Array.isArray(op.keysecondary)) entry.keysecondary = op.keysecondary;
+      entry.constant = typeof op.constant === 'boolean' ? op.constant : (entry.key.length === 0);
       entry.selective = !entry.constant;
-      entry.disable = false;
+      entry.disable = typeof op.disable === 'boolean' ? op.disable : false;
+      if (typeof op.order === 'number') entry.order = op.order;
+      if (typeof op.position === 'number') entry.position = op.position;
       entry.content = String(op.content || '');
       entry.excludeRecursion = true;
       entry.preventRecursion = true;
@@ -1424,21 +1573,37 @@ export async function applyWorldbookOps(bookName, ops) {
     } else if (act === 'patch') {
       const target = data.entries[op.uid];
       if (!target) { logs.push(`跳过：未找到 UID:${op.uid}`); continue; }
-      const oldStr = String(op.old || '');
-      if (!oldStr || !String(target.content || '').includes(oldStr)) {
-        logs.push(`跳过：UID:${op.uid} 未匹配到原文片段`);
+      const oldStr = String(op.old || op.anchor || '');
+      const patched = applyPatchToContent(target.content, oldStr, op.new != null ? op.new : (op.replace || ''));
+      if (patched === null) {
+        logs.push(`跳过：UID:${op.uid} 未匹配到原文锚点`);
         continue;
       }
-      target.content = String(target.content).replace(oldStr, String(op.new || ''));
+      target.content = patched;
       logs.push(`局部补丁修改 [${target.comment}] (UID:${op.uid})`);
+    } else if (act === 'append' || act === 'prepend') {
+      const target = data.entries[op.uid];
+      if (!target) { logs.push(`跳过：未找到 UID:${op.uid}`); continue; }
+      const chunk = String(op.content || '');
+      if (!chunk.trim()) { logs.push(`跳过：UID:${op.uid} 追加正文为空`); continue; }
+      const cur = String(target.content || '');
+      target.content = act === 'append' ? (cur ? cur + '\n' + chunk : chunk) : (cur ? chunk + '\n' + cur : chunk);
+      logs.push(`${act === 'append' ? '末尾追加' : '开头前插'} [${target.comment}] (UID:${op.uid})`);
     } else if (act === 'replace' || act === 'edit') {
       const target = data.entries[op.uid];
       if (!target) { logs.push(`跳过：未找到 UID:${op.uid}`); continue; }
       if (op.comment != null) target.comment = String(op.comment);
       if (Array.isArray(op.key)) target.key = op.key;
-      if (typeof op.constant === 'boolean') target.constant = op.constant;
+      if (Array.isArray(op.keysecondary)) target.keysecondary = op.keysecondary;
+      if (typeof op.constant === 'boolean') {
+        target.constant = op.constant;
+        target.selective = !op.constant;
+      }
+      if (typeof op.disable === 'boolean') target.disable = op.disable;
+      if (typeof op.order === 'number') target.order = op.order;
+      if (typeof op.position === 'number') target.position = op.position;
       if (op.content != null) target.content = String(op.content);
-      logs.push(`覆盖更新 [${target.comment}] (UID:${op.uid})`);
+      logs.push(`更新条目 [${target.comment}] (UID:${op.uid})`);
     } else if (act === 'delete') {
       const target = data.entries[op.uid];
       if (!target) { logs.push(`跳过：未找到 UID:${op.uid}`); continue; }

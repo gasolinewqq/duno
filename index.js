@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.2.5 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.3.0 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -15,6 +15,7 @@ import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
 import {
+  listWorldbooks, resolveActiveBookNames,
   getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment,
   sanitizeNai45Tags, applyRaceWeightsToPrompt, ensureCrossoverTagInPrompt, clearWorldbookCaches,
   buildCharacterNaiFromWorldbook
@@ -40,7 +41,10 @@ import {
 import {
   renderRankingsApp, rollBuiltinBets, apiRefreshBets, placeBet, settleBet, dispatchFallenWork,
   renderCadApp, triggerCadRemote,
-  renderDeduceApp, apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce, saveDeduceToMvu,
+  renderDeduceApp, renderDeduceChatMessagesHtml, renderExpandedBlueprintHtml,
+  apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce,
+  editAndResendDeduceChat, resendDeduceChat, regenDeduceChat, deleteDeduceChatMsg,
+  saveDeduceToMvu,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -63,7 +67,9 @@ import {
   getOutfitPresetZhInfo, getModifierZhInfo
 } from './modules/presets_library.js';
 import {
-  renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
+  renderLorebookApp, renderLoreChatMessagesHtml, getApiBadgeInfo,
+  apiWorldbookChat, editAndResendLoreChat, resendLoreChat, regenLoreChat, deleteLoreChatMsg,
+  applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
 } from './modules/apps_studio.js';
 
@@ -136,6 +142,13 @@ const ui = {
   vaultPickCtx: null,
   deduceAdvice: '',
   deduceData: null,
+  deduceFocus: '',
+  deduceEditIdx: -1,
+  wbEditIdx: -1,
+  fsChatMode: '',      // '' | 'deduce' | 'lorebook'
+  fsDeduceTab: 'chat', // 'chat' | 'blueprint' (on narrow screens)
+  streaming: false,
+  composerHeight: 0,
   loreTab: 'ai',
   loreSearch: '',
   setTab: 'api',
@@ -868,11 +881,353 @@ async function renderScreen(opts = {}) {
   document.querySelectorAll('.dp-dock-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.app === ui.app);
   });
+  if (ui.fsChatMode) {
+    renderFullscreenOverlay().catch(() => {});
+  }
+}
+
+async function renderFullscreenOverlay() {
+  const ov = document.getElementById('dp-fs-overlay');
+  if (!ov) return;
+  const mode = ui.fsChatMode;
+  if (!mode) {
+    ov.classList.remove('open');
+    ov.innerHTML = '';
+    return;
+  }
+
+  // Preserve draft input text if user was typing
+  const prevTa = ov.querySelector('#dp-fs-chat-input');
+  const prevDraft = prevTa ? prevTa.value : '';
+  const prevSelStart = prevTa ? prevTa.selectionStart : null;
+  const prevSelEnd = prevTa ? prevTa.selectionEnd : null;
+  const wasFocused = prevTa && document.activeElement === prevTa;
+
+  const cfg = loadConfig();
+  const st = loadPhoneState();
+  const apiBadge = getApiBadgeInfo(cfg);
+  const compH = Math.max(48, Math.min(480, Number(ui.composerHeight || cfg.composerHeight) || 104));
+
+  ov.classList.add('open');
+
+  if (mode === 'deduce') {
+    const dState = st.deduceState || {};
+    const expanded = dState.expanded || null;
+    const chatHist = Array.isArray(dState.chatHistory) ? dState.chatHistory : [];
+    const tab = ui.fsDeduceTab || 'chat';
+    const route = dState.routesData?.推演路线?.[dState.activeRouteIdx] || null;
+    ov.innerHTML = `
+      <div class="dp-fs-header">
+        <div class="dp-fs-title-wrap">
+          <div class="dp-fs-title">🎬 120帧4K 导演室 · 全屏讨论与改稿工作台</div>
+          <div class="dp-fs-sub">
+            <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
+            ${route ? `<span class="dp-badge violet">路线：${esc(String(route.路线名 || '').slice(0, 22))}</span>` : ''}
+          </div>
+        </div>
+        <div class="dp-row" style="gap:6px;flex:0 0 auto">
+          <div class="dp-fs-mobile-tabs">
+            <button class="dp-btn sm ${tab === 'chat' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="chat">💬 讨论 (${chatHist.length})</button>
+            <button class="dp-btn sm ${tab === 'blueprint' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="blueprint">📜 细纲/提示词</button>
+          </div>
+          ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="deduce-chat-clear">清空讨论</button>` : ''}
+          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">⚙️</button>
+          <button class="dp-btn rose sm" data-act="close-fs-chat">✕ 退出全屏</button>
+        </div>
+      </div>
+
+      <div class="dp-fs-body dp-fs-split ${tab === 'blueprint' ? 'show-blueprint' : 'show-chat'}">
+        <div class="dp-fs-pane dp-fs-chat-pane">
+          <div class="dp-fs-stream" id="dp-fs-stream">
+            ${renderDeduceChatMessagesHtml(chatHist, ui)}
+          </div>
+          <div class="dp-fs-composer">
+            <div class="dp-composer-resizer" data-resize-target="dp-fs-chat-input" title="按住向上/向下拖动自由调节输入框高度">
+              <span class="dp-resizer-grip"></span>
+              <span class="dp-resizer-hint">▲ 上下拉高输入框 ▼</span>
+              <div class="dp-resizer-btns">
+                <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-fs-chat-input" data-delta="-44" title="调矮">－</button>
+                <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-fs-chat-input" data-delta="56" title="拉高">＋</button>
+              </div>
+            </div>
+            <div class="dp-wc-input-row">
+              <textarea class="dp-textarea dp-resizable-ta" id="dp-fs-chat-input" data-fs-mode="deduce" placeholder="和导演 AI 深度讨论节奏、接近方案、道具获取、微链/链中链细节或要求直接改稿（Ctrl+Enter 发送，向上拖动上方横条可拉高输入框）..." style="height:${compH}px;min-height:48px;max-height:480px;flex:1"></textarea>
+              <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto">
+                ${ui.streaming
+                  ? `<button class="dp-btn danger" data-act="abort-stream">🛑 停止</button>`
+                  : `<button class="dp-btn primary" data-act="fs-chat-send">${ico('send')}发送</button>`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dp-fs-pane dp-fs-blueprint-pane" id="dp-fs-blueprint">
+          ${renderExpandedBlueprintHtml(expanded)}
+        </div>
+      </div>
+    `;
+  } else if (mode === 'lorebook') {
+    const books = await listWorldbooks();
+    const activeBooks = await resolveActiveBookNames();
+    let editBook = (cfg.editBook && books.includes(cfg.editBook))
+      ? cfg.editBook
+      : (activeBooks[0] || books[0] || '');
+    if (editBook && cfg.editBook !== editBook) { cfg.editBook = editBook; saveConfig(cfg); }
+    const chatHist = st.loreChatHistory || [];
+    const undoCount = (st.loreUndoStack || []).length;
+    const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
+
+    ov.innerHTML = `
+      <div class="dp-fs-header">
+        <div class="dp-fs-title-wrap">
+          <div class="dp-fs-title">📚 世界书 AI 架构师 · 真全屏工作台</div>
+          <div class="dp-fs-sub">
+            <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
+            <select class="dp-select" id="dp-fs-wb-select" style="padding:3px 8px;font-size:11.5px;width:auto;max-width:240px">
+              ${books.length === 0 ? `<option value="">未检测到世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>目标：${esc(b)}</option>`).join('')}
+            </select>
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--dp-sub);cursor:pointer">
+              <input type="checkbox" id="dp-fs-wb-story" data-act="wb-toggle-story" ${cfg.loreIncludeStory ? 'checked' : ''}> 附带最近剧情(${ctxCount}条)
+            </label>
+          </div>
+        </div>
+        <div class="dp-row" style="gap:6px;flex:0 0 auto">
+          ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo">${ico('undo')}撤销(${undoCount})</button>` : ''}
+          ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="wb-chat-clear">清空对话</button>` : ''}
+          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">⚙️</button>
+          <button class="dp-btn rose sm" data-act="close-fs-chat">✕ 退出全屏</button>
+        </div>
+      </div>
+
+      <div class="dp-fs-body">
+        <div class="dp-fs-pane dp-fs-chat-pane" style="max-width:1040px;margin:0 auto;width:100%">
+          <div class="dp-fs-stream" id="dp-fs-stream">
+            ${renderLoreChatMessagesHtml(chatHist, editBook, ui)}
+          </div>
+          <div class="dp-fs-composer">
+            <div class="dp-composer-resizer" data-resize-target="dp-fs-chat-input" title="按住向上/向下拖动自由调节输入框高度">
+              <span class="dp-resizer-grip"></span>
+              <span class="dp-resizer-hint">▲ 上下拉高输入框 ▼</span>
+              <div class="dp-resizer-btns">
+                <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-fs-chat-input" data-delta="-44" title="调矮">－</button>
+                <button type="button" class="dp-resizer-step" data-act="resize-composer" data-target="dp-fs-chat-input" data-delta="56" title="拉高">＋</button>
+              </div>
+            </div>
+            <div class="dp-wc-input-row">
+              <textarea class="dp-textarea dp-resizable-ta" id="dp-fs-chat-input" data-fs-mode="lorebook" placeholder="输入世界书提问或增改要求（支持 <LorebookEdit> 精准补丁与多轮追问；Ctrl+Enter 发送，向上拖动上方横条可拉高输入框）..." style="height:${compH}px;min-height:48px;max-height:480px;flex:1"></textarea>
+              <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto">
+                ${ui.streaming
+                  ? `<button class="dp-btn danger" data-act="abort-stream">🛑 停止</button>`
+                  : `<button class="dp-btn primary" data-act="fs-chat-send">${ico('send')}发送</button>`}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const streamEl = ov.querySelector('#dp-fs-stream');
+  if (streamEl) streamEl.scrollTop = streamEl.scrollHeight;
+  const newTa = ov.querySelector('#dp-fs-chat-input');
+  if (newTa && prevDraft) {
+    newTa.value = prevDraft;
+    if (wasFocused) {
+      newTa.focus({ preventScroll: true });
+      if (prevSelStart != null) {
+        try { newTa.setSelectionRange(prevSelStart, prevSelEnd ?? prevSelStart); } catch {}
+      }
+    }
+  }
+}
+
+function refreshLiveChatUI(mode) {
+  const st = loadPhoneState();
+  const cfg = loadConfig();
+  if (mode === 'lorebook') {
+    const editBook = cfg.editBook || cfg.selectedBook || '';
+    const html = renderLoreChatMessagesHtml(st.loreChatHistory || [], editBook, ui);
+    const s1 = document.getElementById('dp-lore-stream');
+    if (s1) {
+      const topNotice = s1.firstElementChild;
+      const keepTop = topNotice && !topNotice.classList.contains('dp-chat-msg') && !topNotice.classList.contains('dp-empty')
+        ? topNotice.outerHTML : '';
+      s1.innerHTML = keepTop + html;
+      s1.scrollTop = s1.scrollHeight;
+    }
+    if (ui.fsChatMode === 'lorebook') {
+      const sFs = document.getElementById('dp-fs-stream');
+      if (sFs) { sFs.innerHTML = html; sFs.scrollTop = sFs.scrollHeight; }
+    }
+  } else if (mode === 'deduce') {
+    const dState = st.deduceState || {};
+    const html = renderDeduceChatMessagesHtml(dState.chatHistory || [], ui);
+    const s1 = document.getElementById('dp-deduce-inline-stream');
+    if (s1) { s1.innerHTML = html; s1.scrollTop = s1.scrollHeight; }
+    if (ui.fsChatMode === 'deduce') {
+      const sFs = document.getElementById('dp-fs-stream');
+      if (sFs) { sFs.innerHTML = html; sFs.scrollTop = sFs.scrollHeight; }
+      const bp = document.getElementById('dp-fs-blueprint');
+      if (bp && dState.expanded) bp.innerHTML = renderExpandedBlueprintHtml(dState.expanded);
+    }
+  }
+}
+
+async function runStreamedChat(mode, taskFn) {
+  if (ui.streaming) { showToast('当前正在生成回复，可点「停止」中止'); return; }
+  ui.streaming = true;
+  if (mode === 'lorebook') ui.wbEditIdx = -1;
+  if (mode === 'deduce') ui.deduceEditIdx = -1;
+  if (ui.fsChatMode === mode) await renderFullscreenOverlay();
+  else await renderScreen({ force: true });
+  try {
+    const res = await taskFn({
+      onUpdate: () => refreshLiveChatUI(mode)
+    });
+    if (mode === 'lorebook' && res && Array.isArray(res.ops) && res.ops.length) {
+      showToast(`AI 已生成 ${res.ops.length} 项世界书变更，请点绿色按钮确认写入`);
+    } else if (mode === 'deduce' && res && res.revised) {
+      showToast('已同步更新 120帧4K 分幕细纲与各幕输入词！');
+    }
+  } catch (err) {
+    console.error(`[DarkPhone ${mode} chat]`, err);
+    showToast(`请求失败：${err?.message || err}`, 4200);
+  } finally {
+    ui.streaming = false;
+    await renderScreen({ force: true });
+    if (ui.fsChatMode) await renderFullscreenOverlay();
+  }
+}
+
+function setComposerHeightPx(px, targetId = '') {
+  const maxH = Math.max(200, Math.floor(window.innerHeight * 0.56));
+  const clamped = Math.max(48, Math.min(maxH, Math.round(Number(px) || 96)));
+  ui.composerHeight = clamped;
+  const c = loadConfig();
+  c.composerHeight = clamped;
+  saveConfig(c);
+  if (targetId) {
+    const ta = document.getElementById(targetId);
+    if (ta) ta.style.height = clamped + 'px';
+  }
+  document.querySelectorAll('.dp-resizable-ta').forEach(ta => {
+    ta.style.height = clamped + 'px';
+  });
+}
+
+let _resizerBound = false;
+function initComposerResizer() {
+  if (_resizerBound) return;
+  _resizerBound = true;
+  let active = null;
+
+  document.addEventListener('pointerdown', (e) => {
+    const handle = e.target && e.target.closest ? e.target.closest('.dp-composer-resizer') : null;
+    if (!handle) return;
+    if (e.target.closest('button')) return;
+    const tid = handle.dataset.resizeTarget || '';
+    const ta = (tid && document.getElementById(tid)) || handle.parentElement?.querySelector('textarea');
+    if (!ta) return;
+    e.preventDefault();
+    const startH = ta.getBoundingClientRect().height || Number(ui.composerHeight) || 96;
+    active = { ta, tid: ta.id || tid, startY: e.clientY, startH, handle };
+    handle.classList.add('dragging');
+    try { if (handle.setPointerCapture) handle.setPointerCapture(e.pointerId); } catch {}
+  });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!active) return;
+    // Dragging UP (clientY decreases) INCREASES textarea height; dragging DOWN decreases height!
+    const dy = active.startY - e.clientY;
+    const maxH = Math.max(220, Math.floor(window.innerHeight * 0.58));
+    const nextH = Math.max(48, Math.min(maxH, Math.round(active.startH + dy)));
+    active.ta.style.height = nextH + 'px';
+    active.lastH = nextH;
+  });
+
+  const endResize = () => {
+    if (!active) return;
+    active.handle.classList.remove('dragging');
+    if (Number.isFinite(active.lastH)) {
+      setComposerHeightPx(active.lastH, active.tid);
+    }
+    active = null;
+  };
+  document.addEventListener('pointerup', endResize);
+  document.addEventListener('pointercancel', endResize);
 }
 
 async function handleAction(el) {
   const act = el.dataset.act;
   if (!act) return;
+
+  if (act === 'open-fs-chat') {
+    ui.fsChatMode = el.dataset.mode || 'deduce';
+    if (ui.fsChatMode === 'deduce') ui.fsDeduceTab = 'chat';
+    await renderFullscreenOverlay();
+    return;
+  }
+  if (act === 'close-fs-chat') {
+    ui.fsChatMode = '';
+    ui.wbEditIdx = -1;
+    ui.deduceEditIdx = -1;
+    await renderFullscreenOverlay();
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'open-app-from-fs') {
+    ui.fsChatMode = '';
+    ui.app = el.dataset.app || 'settings';
+    await renderFullscreenOverlay();
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'fs-deduce-tab') {
+    ui.fsDeduceTab = el.dataset.val || 'chat';
+    await renderFullscreenOverlay();
+    return;
+  }
+  if (act === 'abort-stream') {
+    abortActiveRequest();
+    ui.streaming = false;
+    showToast('已停止本次生成');
+    await renderScreen({ force: true });
+    if (ui.fsChatMode) await renderFullscreenOverlay();
+    return;
+  }
+  if (act === 'resize-composer') {
+    const tid = el.dataset.target || '';
+    const delta = Number(el.dataset.delta) || 0;
+    const ta = tid ? document.getElementById(tid) : null;
+    const cur = ta ? (ta.getBoundingClientRect().height || 96) : (Number(ui.composerHeight || loadConfig().composerHeight) || 96);
+    setComposerHeightPx(cur + delta, tid);
+    return;
+  }
+  if (act === 'fs-chat-send') {
+    const inp = document.getElementById('dp-fs-chat-input');
+    const txt = (inp?.value || '').trim();
+    if (!txt) { showToast('请输入内容后再发送'); return; }
+    if (inp) inp.value = '';
+    const mode = ui.fsChatMode || inp?.dataset.fsMode || 'deduce';
+    if (mode === 'lorebook') {
+      await runStreamedChat('lorebook', (opts) => apiWorldbookChat(txt, opts));
+    } else {
+      await runStreamedChat('deduce', (opts) => apiChatDeduce(txt, opts));
+    }
+    return;
+  }
+  if (act === 'fill-st-input') {
+    const fromId = el.dataset.fromId || '';
+    const targetEl = fromId ? document.getElementById(fromId) : null;
+    const txt = targetEl
+      ? ((typeof targetEl.value === 'string' && targetEl.value !== '') ? targetEl.value : (targetEl.textContent || ''))
+      : (el.dataset.text || '');
+    if (!txt.trim()) { showToast('没有可填入的内容'); return; }
+    const ok = pushCueToTavernInput(txt);
+    showToast(ok ? '已一键填入酒馆底部输入框！' : '未找到酒馆输入框，已为你复制到剪贴板');
+    if (!ok) await handleAction({ dataset: { act: 'copy-text', text: txt } });
+    return;
+  }
 
   if (act === 'close-phone') { ui.open = false; await renderScreen({ force: true }); return; }
   if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen({ force: true }); return; }
@@ -1986,46 +2341,94 @@ async function handleAction(el) {
     return;
   }
 
-  /* --- System Deduction (3-Stage Director Room) & Daily Check-in Ledger --- */
+  /* --- System Deduction (Multi-Stage Director Room) & Daily Check-in Ledger --- */
   if (act === 'deduce-analyze') {
-    await runBusy('第1步：导演 AI 正在读取上下文并规划 3 条长远剧情路线...', async () => {
-      const res = await apiAnalyzeDeduce();
+    const focusEl = document.getElementById('dp-deduce-focus');
+    const focusTxt = (focusEl?.value || ui.deduceFocus || '').trim();
+    ui.deduceFocus = focusTxt;
+    await runBusy('第1步：导演 AI 正在读取多任务详情/物品栏与上下文，推演 4 条多阶段深度战略路线...', async () => {
+      const res = await apiAnalyzeDeduce(focusTxt);
       ui.deduceData = res.structured;
       ui.deduceAdvice = res.markdown;
-      showToast('已生成 3 条长远路线！请任选一条展开「120帧导演细纲」');
+      showToast('已生成 4 条多阶段战略路线！任选一条展开「120帧4K微链细纲」');
     });
     return;
   }
   if (act === 'deduce-expand') {
     const idx = Number(el.dataset.idx);
-    await runBusy('第2步：正在按《120帧性爱导演细纲编写指南》精雕细纲与下一轮输入词...', async () => {
+    await runBusy('第2步：正在按《120帧性爱导演细纲编写指南》× 微链/链中链 拆解多幕细纲与各幕输入词...', async () => {
       const dState = await apiExpandDeduceRoute(idx);
       ui.deduceData = dState.routesData;
-      showToast('120帧导演细纲与两版下一轮输入词已生成！');
+      showToast('120帧4K分幕导演细纲与各幕专属输入词已生成！可点「打开真·全屏讨论」深度打磨');
     });
     return;
   }
   if (act === 'deduce-chat-send') {
     const inp = document.getElementById('dp-deduce-chat-input');
     const txt = (inp?.value || '').trim();
-    if (!txt) { showToast('请输入想和导演 AI 讨论修改的剧情意见'); return; }
+    if (!txt) { showToast('请输入想和导演 AI 讨论或修改的剧情意见'); return; }
     if (inp) inp.value = '';
-    await runBusy('导演 AI 正在按你的要求修改 120帧细纲与输入词...', async () => {
-      await apiChatDeduce(txt);
-      showToast('已按讨论意见更新 120帧细纲与下一轮输入词！');
-    });
+    await runStreamedChat('deduce', (opts) => apiChatDeduce(txt, opts));
+    return;
+  }
+  if (act === 'deduce-msg-edit') {
+    ui.deduceEditIdx = Number(el.dataset.idx);
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    const ta = document.getElementById('dp-deduce-edit-ta');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    return;
+  }
+  if (act === 'deduce-msg-edit-cancel') {
+    ui.deduceEditIdx = -1;
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-msg-edit-save') {
+    const idx = Number(el.dataset.idx);
+    const ta = document.getElementById('dp-deduce-edit-ta');
+    const newTxt = (ta?.value || '').trim();
+    if (!newTxt) { showToast('修改内容不能为空'); return; }
+    ui.deduceEditIdx = -1;
+    await runStreamedChat('deduce', (opts) => editAndResendDeduceChat(idx, newTxt, opts));
+    return;
+  }
+  if (act === 'deduce-msg-resend') {
+    const idx = Number(el.dataset.idx);
+    await runStreamedChat('deduce', (opts) => resendDeduceChat(idx, opts));
+    return;
+  }
+  if (act === 'deduce-msg-regen') {
+    const idx = Number(el.dataset.idx);
+    await runStreamedChat('deduce', (opts) => regenDeduceChat(idx, opts));
+    return;
+  }
+  if (act === 'deduce-msg-copy') {
+    const idx = Number(el.dataset.idx);
+    const txt = loadPhoneState().deduceState?.chatHistory?.[idx]?.text || '';
+    await handleAction({ dataset: { act: 'copy-text', text: txt } });
+    return;
+  }
+  if (act === 'deduce-msg-del') {
+    deleteDeduceChatMsg(Number(el.dataset.idx));
+    ui.deduceEditIdx = -1;
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'deduce-chat-clear') {
     const st = loadPhoneState();
     if (st.deduceState) st.deduceState.chatHistory = [];
     savePhoneState(st);
+    ui.deduceEditIdx = -1;
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
     await renderScreen({ force: true });
     return;
   }
   if (act === 'deduce-save-mvu') {
     await saveDeduceToMvu();
-    showToast('已把 3 条战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
+    showToast('已把多阶段战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
     await renderScreen({ force: true });
     return;
   }
@@ -2616,17 +3019,62 @@ async function handleAction(el) {
   if (act === 'wb-chat-send') {
     const inp = document.getElementById('dp-wb-chat-input');
     const txt = (inp?.value || '').trim();
-    if (!txt) { showToast('请输入你想让 AI 新增或修改的内容'); return; }
+    if (!txt) { showToast('请输入你想让 AI 查询、讨论或修改的内容'); return; }
     if (inp) inp.value = '';
-    await runBusy('世界书 AI 架构师思考中...', async () => {
-      const res = await apiWorldbookChat(txt);
-      showToast(res.ops ? `AI 已生成 ${res.ops.length} 项变更方案，请点绿色按钮确认写入` : 'AI 已回复');
-    });
+    await runStreamedChat('lorebook', (opts) => apiWorldbookChat(txt, opts));
+    return;
+  }
+  if (act === 'wb-msg-edit') {
+    ui.wbEditIdx = Number(el.dataset.idx);
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    const ta = document.getElementById('dp-wb-edit-ta');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    return;
+  }
+  if (act === 'wb-msg-edit-cancel') {
+    ui.wbEditIdx = -1;
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wb-msg-edit-save') {
+    const idx = Number(el.dataset.idx);
+    const ta = document.getElementById('dp-wb-edit-ta');
+    const newTxt = (ta?.value || '').trim();
+    if (!newTxt) { showToast('修改内容不能为空'); return; }
+    ui.wbEditIdx = -1;
+    await runStreamedChat('lorebook', (opts) => editAndResendLoreChat(idx, newTxt, opts));
+    return;
+  }
+  if (act === 'wb-msg-resend') {
+    const idx = Number(el.dataset.idx);
+    await runStreamedChat('lorebook', (opts) => resendLoreChat(idx, opts));
+    return;
+  }
+  if (act === 'wb-msg-regen') {
+    const idx = Number(el.dataset.idx);
+    await runStreamedChat('lorebook', (opts) => regenLoreChat(idx, opts));
+    return;
+  }
+  if (act === 'wb-msg-copy') {
+    const idx = Number(el.dataset.idx);
+    const txt = loadPhoneState().loreChatHistory?.[idx]?.text || '';
+    await handleAction({ dataset: { act: 'copy-text', text: txt } });
+    return;
+  }
+  if (act === 'wb-msg-del') {
+    deleteLoreChatMsg(Number(el.dataset.idx));
+    ui.wbEditIdx = -1;
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'wb-chat-clear') {
     const st = loadPhoneState(); st.loreChatHistory = []; savePhoneState(st);
-    await renderScreen();
+    ui.wbEditIdx = -1;
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'wb-apply-ops') {
@@ -2634,6 +3082,7 @@ async function handleAction(el) {
       const logs = await applyLoreChatOps(Number(el.dataset.idx));
       showToast(`写入完成：${logs.join('；')}`);
     });
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
     return;
   }
   if (act === 'wb-undo') {
@@ -2641,6 +3090,7 @@ async function handleAction(el) {
       const last = await undoWorldbookChange();
       showToast(`已撤销：《${last.bookName}》${last.summary}`);
     });
+    if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
     return;
   }
   if (act === 'wb-export') {
@@ -2654,7 +3104,7 @@ async function handleAction(el) {
 
   /* --- Settings Actions --- */
   if (act === 'set-tab') { ui.setTab = el.dataset.tab; await renderScreen({ force: true }); return; }
-  if (act === 'set-api-mode') { const c = loadConfig(); c.apiMode = el.dataset.mode; saveConfig(c); await renderScreen(); return; }
+  if (act === 'set-api-mode') { const c = loadConfig(); c.apiMode = el.dataset.mode; saveConfig(c); await renderScreen({ force: true }); return; }
   if (act === 'set-save-api') {
     const c = loadConfig();
     c.apiUrl = (document.getElementById('dp-api-url')?.value || '').trim();
@@ -2662,15 +3112,23 @@ async function handleAction(el) {
     c.apiModel = (document.getElementById('dp-api-model')?.value || '').trim();
     c.temperature = Number(document.getElementById('dp-api-temp')?.value) || 0.85;
     c.maxTokens = Number(document.getElementById('dp-api-max')?.value) || 3200;
+    const ppEl = document.getElementById('dp-api-postproc');
+    if (ppEl) c.msgPostProc = ppEl.value || 'auto';
+    const stEl = document.getElementById('dp-api-stream');
+    if (stEl) c.useStream = !!stEl.checked;
+    const rawEl = document.getElementById('dp-api-rawurl');
+    if (rawEl) c.rawUrlMode = !!rawEl.checked;
     saveConfig(c);
-    showToast('独立 API 配置已保存');
+    showToast('浏览器直连 API 配置已保存');
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'set-fetch-models') {
     const url = (document.getElementById('dp-api-url')?.value || '').trim();
     const key = (document.getElementById('dp-api-key')?.value || '').trim();
-    await runBusy('拉取模型列表中...', async () => {
-      ui.fetchedModels = await fetchModelsSafe(url, key);
+    const rawUrl = !!document.getElementById('dp-api-rawurl')?.checked;
+    await runBusy('浏览器直连拉取模型列表中...', async () => {
+      ui.fetchedModels = await fetchModelsSafe(url, key, rawUrl);
       showToast(`成功拉取 ${ui.fetchedModels.length} 个模型`);
     });
     return;
@@ -2830,7 +3288,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.2.5)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.3.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -2933,6 +3391,15 @@ function mountDarkPhone() {
         const act = t.dataset && t.dataset.act;
 
         // Multi-worldbook toggle checkbox
+        if (act === 'wb-toggle-story') {
+          const c = loadConfig();
+          c.loreIncludeStory = !!t.checked;
+          saveConfig(c);
+          showToast(c.loreIncludeStory ? '已开启：世界书 AI 对话附带最近正文剧情' : '已关闭：世界书 AI 对话仅聚焦世界书');
+          await renderScreen({ force: true });
+          if (ui.fsChatMode === 'lorebook') await renderFullscreenOverlay();
+          return;
+        }
         if (act === 'wb-toggle-book') {
           const book = t.dataset.book;
           const c = loadConfig();
@@ -3170,6 +3637,84 @@ function mountDarkPhone() {
         }
       });
 
+      shell.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          if (e.target && e.target.id === 'dp-wb-chat-input') {
+            e.preventDefault();
+            handleAction({ dataset: { act: 'wb-chat-send' } });
+          } else if (e.target && e.target.id === 'dp-deduce-chat-input') {
+            e.preventDefault();
+            handleAction({ dataset: { act: 'deduce-chat-send' } });
+          } else if (e.target && e.target.id === 'dp-wb-edit-ta' && ui.wbEditIdx >= 0) {
+            e.preventDefault();
+            handleAction({ dataset: { act: 'wb-msg-edit-save', idx: String(ui.wbEditIdx) } });
+          } else if (e.target && e.target.id === 'dp-deduce-edit-ta' && ui.deduceEditIdx >= 0) {
+            e.preventDefault();
+            handleAction({ dataset: { act: 'deduce-msg-edit-save', idx: String(ui.deduceEditIdx) } });
+          }
+        }
+      });
+
+      if (!document.getElementById('dp-fs-overlay')) {
+        const fsOv = document.createElement('div');
+        fsOv.id = 'dp-fs-overlay';
+        fsOv.className = 'dp-fs-overlay';
+        document.body.appendChild(fsOv);
+
+        fsOv.addEventListener('click', (e) => {
+          const el = e.target.closest('[data-act]');
+          if (!el) return;
+          if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
+          handleAction(el);
+        });
+
+        fsOv.addEventListener('change', async (e) => {
+          const t = e.target;
+          if (!t) return;
+          if (t.id === 'dp-fs-wb-select') {
+            const c = loadConfig();
+            c.editBook = t.value;
+            c.selectedBook = t.value;
+            saveConfig(c);
+            clearWorldbookCaches();
+            await renderFullscreenOverlay();
+            await renderScreen({ force: true });
+            return;
+          }
+          if (t.dataset && t.dataset.act === 'wb-toggle-story') {
+            const c = loadConfig();
+            c.loreIncludeStory = !!t.checked;
+            saveConfig(c);
+            showToast(c.loreIncludeStory ? '已开启：附带最近正文剧情' : '已关闭：仅聚焦世界书');
+            await renderFullscreenOverlay();
+            return;
+          }
+        });
+
+        fsOv.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            if (ui.wbEditIdx >= 0) { ui.wbEditIdx = -1; renderFullscreenOverlay(); return; }
+            if (ui.deduceEditIdx >= 0) { ui.deduceEditIdx = -1; renderFullscreenOverlay(); return; }
+            handleAction({ dataset: { act: 'close-fs-chat' } });
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            if (e.target && e.target.id === 'dp-fs-chat-input') {
+              e.preventDefault();
+              handleAction({ dataset: { act: 'fs-chat-send' } });
+            } else if (e.target && e.target.id === 'dp-wb-edit-ta' && ui.wbEditIdx >= 0) {
+              e.preventDefault();
+              handleAction({ dataset: { act: 'wb-msg-edit-save', idx: String(ui.wbEditIdx) } });
+            } else if (e.target && e.target.id === 'dp-deduce-edit-ta' && ui.deduceEditIdx >= 0) {
+              e.preventDefault();
+              handleAction({ dataset: { act: 'deduce-msg-edit-save', idx: String(ui.deduceEditIdx) } });
+            }
+          }
+        });
+      }
+
+      initComposerResizer();
+
       shell.addEventListener('focusout', () => {
         setTimeout(() => {
           if (!ui.deferredRender || !ui.open) return;
@@ -3215,7 +3760,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.2.5] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.3.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
