@@ -2,13 +2,13 @@
 
 import { ico, esc } from './icons.js';
 import {
-  loadPhoneState, savePhoneState, upsertCharacterArchive, pushPendingMainEvent, getCachedImageUrl
+  loadPhoneState, savePhoneState, upsertCharacterArchive, pushPendingMainEvent, getCachedImageUrl, saveGalleryImage
 } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import {
   refreshParsedWorldbook, rollFullSkeleton, buildNai45Prompt, applyRaceWeightsToPrompt
 } from './worldbook.js';
-import { callImageGen } from './chatu8.js';
+import { generateViaChatu8 } from './chatu8.js';
 import { collectUnifiedCharacters, saveCharacterMedia, avatarHtml } from './apps_archive.js';
 
 export const WORLDBOOK_CLUBS = [
@@ -370,7 +370,8 @@ export async function generateClubMemberImage(name) {
   const ch = collectUnifiedCharacters().find(c => c.name === name);
   const basePrompt = ch?.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, school clubroom, sheer pantyhose, curvy volumetric figure';
   const prompt = applyRaceWeightsToPrompt(basePrompt, `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`);
-  const dataUrl = await callImageGen(prompt);
-  const rec = await saveCharacterMedia(name, dataUrl, '社团成员立绘');
+  const dataUrl = await generateViaChatu8(prompt, { target: name, tag: '社团成员立绘' });
+  const rec = await saveGalleryImage({ target: name, tag: '社团成员立绘', dataUrl });
+  saveCharacterMedia(name, rec.id, true);
   return rec;
 }
