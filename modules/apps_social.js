@@ -73,6 +73,22 @@ export function shuffleRoomDanmaku(room) {
   return buildDiverseInitialDanmaku(room, { tag: room?.themeTag || '夜场私播' });
 }
 
+function sanitizeDanmakuArr(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.map(dm => {
+    let rw = String(dm?.打赏 || '').trim();
+    if (rw) {
+      rw = rw.replace(/(\d+)\s*(?:pt点?|pts?|点数|积分)/gi, '$1暗网点');
+      if (/^\d+$/.test(rw)) rw = `${rw}暗网点`;
+    }
+    return {
+      用户: String(dm?.用户 || '匿名观众'),
+      内容: String(dm?.内容 || '').replace(/(\d+)\s*(?:pt点?|pts?)/gi, '$1暗网点'),
+      打赏: rw
+    };
+  });
+}
+
 function getRoomDateCosts(room) {
   const baseDate = Math.max(20, Number(room.directDateCost) || 35);
   const discount = Math.min(15, Math.floor((Number(room.progress) || 0) * 0.18));
@@ -105,7 +121,10 @@ export function renderLiveApp() {
             <div class="dp-card-title">${esc(active.streamer)} · ${esc(active.title)}</div>
             <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 亲密破防进度 <b style="color:#f9a8d4">${active.progress || 0}%</b></div>
           </div>
-          <button class="dp-btn sm" data-act="live-exit">${ico('back')}大厅</button>
+          <div class="dp-row" style="gap:5px;flex:0 0 auto">
+            <button class="dp-btn danger sm" data-act="live-del-room" data-id="${active.id}" title="删除此直播间">${ico('trash')}</button>
+            <button class="dp-btn sm" data-act="live-exit">${ico('back')}大厅</button>
+          </div>
         </div>
 
         ${activeUrl ? `
@@ -229,6 +248,7 @@ export function renderLiveApp() {
                 <div class="dp-row" style="margin-top:5px;gap:5px">
                   <button class="dp-btn primary sm" style="flex:1" data-act="live-enter" data-id="${r.id}">进入</button>
                   <button class="dp-btn sm" data-act="live-gen-img" data-id="${r.id}" title="用 NAI v4.5 生图">${ico('image')}</button>
+                  <button class="dp-btn danger sm" data-act="live-del-room" data-id="${r.id}" title="单独删除此主播">${ico('trash')}</button>
                 </div>
               </div>
             </div>`;
@@ -307,59 +327,86 @@ export async function refreshLiveRooms(append = true) {
 }
 
 export async function appendApiLiveRooms(pref = '') {
+  const { pools } = await refreshParsedWorldbook();
   const cfg = loadConfig();
   const st = loadPhoneState();
   const existing = st.liveRooms || [];
-  const used = existing.map(r => r.streamer).slice(-12).join('、');
+  const usedNames = new Set(existing.map(r => r.streamer));
+  const ranks = ['未入阶/见习', '一阶魔导士', '一阶魔导士', '二阶魔导士', '二阶魔导士', '三阶魔导士'];
+  const wantsForeign = /黑皮|拉美|北欧|东欧|异域|混血|洋|洋马|金发|斯拉夫/.test(pref);
+
+  const skeletons = [];
+  for (let i = 0; i < 6; i++) {
+    const theme = LIVE_THEMES[(existing.length + i) % LIVE_THEMES.length];
+    const forceForeign = wantsForeign ? (i % 2 === 0 || i === 5) : (i === 3 || i === 5);
+    let sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
+    for (let retry = 0; retry < 6 && usedNames.has(sk.name); retry++) {
+      sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
+    }
+    usedNames.add(sk.name);
+    skeletons.push({ sk, rank: pick(ranks), theme, baseNai: buildNai45Prompt(sk, theme.scene) });
+  }
+
+  const skeletonPrompt = skeletons.map((item, idx) => (
+    `[${idx + 1}] 姓名:${item.sk.name} | 年龄:${item.sk.age} | 阶级:${item.rank} | 身份职业:${item.sk.identitySummary} | 血统人种:${item.sk.raceLabel} | 身材:${item.sk.body} | 意志:${item.sk.will} | 四维性格:${item.sk.personality} | 五官肌发:${item.sk.faceHair} | 穿搭:${item.sk.outfit} | 五维名器:${item.sk.meiki5d} | 参考N5底词:${item.baseNai}`
+  )).join('\n');
+
   const raw = await callDarknetLLM(
     cfg.prompts.liveGenBatch,
-    `用户定制偏好：${pref || '多样化（包含本土圣樱院学生/教官/人妻名媛与拉美/黑皮/北欧异域美女）'}\n避开已存在主播名：${used || '无'}`,
-    { jsonMode: true, maxTokens: 3800 }
+    `用户定制偏好：${pref || '无特定偏重，请充分发挥这6位EJS随机性格与身份的反差魅力'}\n\n必须严格锚定的 6 份 EJS 真随机抽签角色骨架（不可修改姓名、年龄、职业、人种、身材、四维性格、五维名器）：\n${skeletonPrompt}`,
+    { jsonMode: true, maxTokens: 4800 }
   );
   const parsed = extractJsonBlock(raw);
   const arr = Array.isArray(parsed?.主播列表) ? parsed.主播列表 : [];
   if (!arr.length) throw new Error('API 未能返回有效主播列表');
-  const added = arr.slice(0, 6).map((x, i) => {
-    const race = x.血统人种 || '本土和风系';
+
+  const added = skeletons.map((item, i) => {
+    const sk = item.sk;
+    const x = arr.find(row => row && row.姓名 === sk.name) || arr[i] || {};
     const naiPrompt = applyRaceWeightsToPrompt(
-      x.生图英文提示词 || '1girl, solo, very aesthetic, masterpiece, no text, livestream bedroom, sheer pantyhose, high heels',
-      `${race} ${x.外貌 || ''}`
+      x.生图英文提示词 || item.baseNai,
+      `${sk.raceLabel || ''} ${sk.faceHair || ''}`
     );
-    const baseDate = Math.max(20, Number(x.直约点数) || 35);
+    const baseDate = Math.max(20, Number(x.直约点数) || (28 + Math.floor(cryptoRandomFloat() * 18)));
+    const themeTag = x.主题标签 || item.theme.tag;
+    const dmList = Array.isArray(x.开播弹幕) && x.开播弹幕.length
+      ? sanitizeDanmakuArr(x.开播弹幕)
+      : buildDiverseInitialDanmaku(sk, { tag: themeTag });
     const room = {
       id: 'live_api_' + Date.now() + '_' + i,
-      streamer: x.姓名 || `夜场花魁_${i + 1}`,
-      age: x.年龄 || '20岁',
-      rank: x.魔导阶级 || '二阶魔导士',
-      role: x.身份职业 || '暗网认证 API 主播',
-      raceLabel: race,
-      body: x.身材 || '巨乳极臀型(J/6)',
-      will: '普通',
-      personality: x.性格 || '端庄反差极品母猪',
-      faceHair: x.外貌 || '',
-      outfit: x.穿搭 || '高定油亮丝袜长手套高跟',
-      meiki5d: x.五维名器 || '',
-      themeTag: 'API定制专场',
-      title: x.房间标题 || '深夜加密暗频私播',
+      streamer: sk.name,
+      age: sk.age,
+      rank: item.rank,
+      role: sk.identitySummary,
+      raceLabel: sk.raceLabel,
+      body: sk.body,
+      will: sk.will,
+      personality: sk.personality,
+      faceHair: sk.faceHair,
+      outfit: sk.outfit,
+      meiki5d: sk.meiki5d,
+      themeTag,
+      title: x.房间标题 || item.theme.title,
       naiPrompt,
       directDateCost: baseDate,
       overnightCost: Math.max(baseDate + 20, Number(x.包夜点数) || (baseDate + 25)),
       bookedDate: false,
-      scene: x.初始画面 || '正对着暗频镜头缓缓拉开衬衫扣子，饱满奶浪随呼吸颤动。',
-      danmaku: Array.isArray(x.开播弹幕) && x.开播弹幕.length ? x.开播弹幕 : buildDiverseInitialDanmaku({ name: x.姓名, body: x.身材, raceLabel: race, dept: '圣樱院' }, { tag: 'API定制专场' }),
+      scene: x.初始画面 || `${sk.name}（${sk.age} · ${sk.identitySummary} · ${sk.body}）正在镜头前咬唇整理${sk.stockingColor || ''}丝袜，压抑着欲求不满的喘息凝视镜头。`,
+      danmaku: dmList,
       progress: 15,
       coverImgId: '',
       lastImgId: ''
     };
     upsertCharacterArchive({
       name: room.streamer,
-      source: '夜场直播主播(API)',
+      source: '夜场直播主播(API+EJS)',
       isApiGenerated: true,
       rank: room.rank,
       age: room.age,
-      role: room.role,
+      role: `${room.role} · 暗网主播(${room.themeTag})`,
       raceLabel: room.raceLabel,
       body: room.body,
+      will: room.will,
       personality: room.personality,
       faceHair: room.faceHair,
       outfit: room.outfit,
@@ -434,7 +481,7 @@ export async function apiLiveAction(roomId, cost, actionText) {
   const res = extractJsonBlock(raw);
   if (!res) throw new Error('直播间 API 未返回有效 JSON');
   room.scene = res.画面描写 || room.scene;
-  if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-12), ...res.弹幕];
+  if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-12), ...sanitizeDanmakuArr(res.弹幕)];
   room.progress = Math.min(100, (room.progress || 0) + (Number(res.亲密进度增量) || 10));
   if (res.可约线下) room.directDateCost = Math.max(15, (Number(room.directDateCost) || 35) - 8);
   if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`);

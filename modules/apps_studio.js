@@ -254,13 +254,14 @@ export function renderSettingsApp(ui) {
     liveGenBatch: 'API 原创生成 6 位夜场主播',
     cadRemote: 'CAD 暗频远程调校系统',
     betBatch: '里·樱华地下暗盘赌局生成',
+    deduce: '系统推演（正文上下文 + 恶俗母猪战术参谋）',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖',
     customItem: '黑市高定 / 情趣道具锻造'
   };
 
   return `
-    <div class="dp-tabs">
+    <div class="dp-tabs dp-tabs-wrap">
       <button class="dp-tab ${tab === 'api' ? 'active' : ''}" data-act="set-tab" data-tab="api">API & 破限</button>
       <button class="dp-tab ${tab === 'img' ? 'active' : ''}" data-act="set-tab" data-tab="img">NAI v4.5</button>
       <button class="dp-tab ${tab === 'prompt' ? 'active' : ''}" data-act="set-tab" data-tab="prompt">提示词工坊</button>

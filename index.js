@@ -30,7 +30,7 @@ import {
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
 import {
-  renderRankingsApp, apiRefreshBets, placeBet, settleBet,
+  renderRankingsApp, rollBuiltinBets, apiRefreshBets, placeBet, settleBet,
   renderCadApp, triggerCadRemote,
   renderDeduceApp, apiAnalyzeDeduce,
   renderLedgerApp, doDailyCheckin
@@ -79,6 +79,7 @@ const ui = {
   rankTab: 'fall',
   cadTarget: '',
   deduceAdvice: '',
+  deduceData: null,
   loreTab: 'ai',
   loreSearch: '',
   setTab: 'api',
@@ -326,7 +327,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8.1</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8.2</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -578,8 +579,31 @@ async function handleAction(el) {
   if (act === 'abort-api') { abortActiveRequest(); ui.busy = false; showToast('已中止当前请求'); await renderScreen(); return; }
   if (act === 'copy-text') {
     const fromId = el.dataset.fromId || '';
-    const txt = fromId ? (document.getElementById(fromId)?.value || '') : (el.dataset.text || '');
-    try { await navigator.clipboard.writeText(txt); showToast('已复制 NovelAI V4.5 提示词'); } catch { showToast('复制失败，请长按文本复制'); }
+    const targetEl = fromId ? document.getElementById(fromId) : null;
+    const txt = targetEl
+      ? ((typeof targetEl.value === 'string' && targetEl.value !== '') ? targetEl.value : (targetEl.textContent || ''))
+      : (el.dataset.text || '');
+    if (!txt) { showToast('没有可复制的内容'); return; }
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(txt);
+        ok = true;
+      }
+    } catch {}
+    if (!ok) {
+      try {
+        const tmp = document.createElement('textarea');
+        tmp.value = txt;
+        tmp.style.position = 'fixed';
+        tmp.style.left = '-9999px';
+        document.body.appendChild(tmp);
+        tmp.select();
+        ok = document.execCommand('copy');
+        tmp.remove();
+      } catch {}
+    }
+    showToast(ok ? '已复制到剪贴板' : '复制失败，请长按文本复制');
     return;
   }
 
@@ -849,6 +873,17 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'live-del-room') {
+    const rid = el.dataset.id;
+    const st = loadPhoneState();
+    const target = (st.liveRooms || []).find(r => r.id === rid);
+    st.liveRooms = (st.liveRooms || []).filter(r => r.id !== rid);
+    if (st.activeRoomId === rid) st.activeRoomId = '';
+    savePhoneState(st);
+    showToast(target ? `已删除【${target.streamer}】的直播间` : '已删除直播间');
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'live-shuffle-danmaku') {
     const st = loadPhoneState();
     const room = (st.liveRooms || []).find(r => r.id === el.dataset.id);
@@ -1029,6 +1064,12 @@ async function handleAction(el) {
 
   /* --- Rankings & Underground Betting --- */
   if (act === 'rank-tab') { ui.rankTab = el.dataset.tab; await renderScreen({ force: true }); return; }
+  if (act === 'bet-roll-local') {
+    rollBuiltinBets(true);
+    showToast('已免费随机换出 3 场暗盘赌局');
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'bet-refresh') {
     await runBusy('庄家正在开出 3 场地下暗盘...', async () => {
       await apiRefreshBets();
@@ -1068,9 +1109,11 @@ async function handleAction(el) {
 
   /* --- System Deduction & Daily Check-in Ledger --- */
   if (act === 'deduce-analyze') {
-    await runBusy('AI 战术参谋正在推演破局路线...', async () => {
-      ui.deduceAdvice = await apiAnalyzeDeduce();
-      showToast('战术推演完成');
+    await runBusy('AI 战术参谋正在读取上下文并推演恶俗破局路线...', async () => {
+      const res = await apiAnalyzeDeduce();
+      ui.deduceData = res.structured;
+      ui.deduceAdvice = res.markdown;
+      showToast('战术推演完成，已排版并支持一键复制');
     });
     return;
   }
@@ -1325,7 +1368,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.8.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.8.2)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1614,7 +1657,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.8.1] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.8.2] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
