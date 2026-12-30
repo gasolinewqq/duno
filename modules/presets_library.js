@@ -147,6 +147,226 @@ export const OUTFIT_PRESETS = [{"id":"O001","cat":"制服学院","name":"セー�
 
 const ANGLE_TAG_STRIP_RE = /\b(front view|back view|from behind|from side|from above|from below|three-quarter view|high angle|low angle|eye level|profile view|looking back over shoulder|upper body|close-up|full body|character sheet|multiple views|turnaround|looking at viewer)\b/gi;
 
+const TAG_ZH_DICT = [
+  [/serafuku/i, '经典学院水手服'],
+  [/sailor collar/i, '水手领剪裁'],
+  [/blazer/i, '修身学院西装外套'],
+  [/school uniform/i, '学院风正装制服'],
+  [/pleated skirt/i, '百褶短裙'],
+  [/plaid skirt/i, '格纹百褶短裙'],
+  [/pencil skirt/i, '高腰包臀一步裙'],
+  [/miniskirt|short skirt/i, '超短露腿迷你裙'],
+  [/long skirt/i, '修身及踝长裙'],
+  [/trench coat/i, '修身长款风衣'],
+  [/duffel coat/i, '学院牛角扣大衣'],
+  [/cardigan/i, '轻薄针织开衫'],
+  [/sweater|turtleneck/i, '贴身针织毛衣'],
+  [/white shirt|collared shirt|blouse/i, '轻薄修身衬衫'],
+  [/t-shirt|tank top|camisole/i, '清凉贴身上衣'],
+  [/denim|jeans/i, '紧身牛仔下装'],
+  [/shorts|short shorts/i, '超短热裤'],
+  [/business suit|office lady/i, '职场干练OL套装'],
+  [/evening gown/i, '华贵晚礼服长裙'],
+  [/wedding dress|bridal/i, '圣洁蕾丝婚纱礼服'],
+  [/mermaid dress/i, '包臀鱼尾修身剪裁'],
+  [/side slit|high slit/i, '侧面高开衩露腿设计'],
+  [/yukata|kimono/i, '和风改良和服/浴衣'],
+  [/obi/i, '束腰和风宽腰带'],
+  [/miko/i, '改良巫女服'],
+  [/bikini|swimsuit/i, '性感水着泳装'],
+  [/school swimsuit/i, '高叉学院竞速死库水'],
+  [/cheerleader/i, '活力啦啦队百褶服'],
+  [/tennis/i, '网球部运动短裙装'],
+  [/maid headdress|maid apron|maid/i, '女仆围裙蕾丝套装'],
+  [/nurse/i, '修身护士制服短裙'],
+  [/armor|breastplate|knight|paladin/i, '魔导幻想轻甲战袍'],
+  [/pajamas|nightgown|loungewear/i, '柔软居家轻纱睡衣'],
+  [/idol clothes/i, '闪耀舞台偶像打歌服'],
+  [/jirai kei|ryousangata/i, '甜美暗黑哥特/地雷系'],
+  [/military uniform|naval uniform|pilot suit/i, '英姿飒爽军装制服'],
+  [/cheongsam|qipao/i, '高开衩旗袍剪裁'],
+  [/thighhighs/i, '过膝长筒袜'],
+  [/pantyhose/i, '透肉连裤丝袜'],
+  [/garter/i, '吊带袜带'],
+  [/lace/i, '精致蕾丝花边'],
+  [/frills|ribbon|bow/i, '蝴蝶结与褶边点缀'],
+  [/floral print/i, '暗纹印花细节'],
+  [/off-shoulder/i, '露肩一字领'],
+  [/backless/i, '大面积露背'],
+  [/see-through|sheer/i, '极薄半透明质感']
+];
+
+const JP_NAME_ZH_REPLACE = [
+  [/セーラー服/g, '水手服'],
+  [/ブレザー/g, '学院西装制服'],
+  [/カーディガン/g, '针织开衫'],
+  [/ベスト/g, '马甲背心'],
+  [/夏服/g, '夏装'],
+  [/冬服/g, '冬装'],
+  [/体操服/g, '体操服'],
+  [/ブルマ/g, '紧身运动短裤'],
+  [/ハーフパンツ/g, '运动短裤'],
+  [/スクール水着/g, '学院竞速死库水'],
+  [/ジャージ/g, '运动拉链外套'],
+  [/白T/g, '白T恤'],
+  [/Tシャツ/g, '短袖T恤'],
+  [/デニム/g, '牛仔装'],
+  [/タンクトップ/g, '无袖背心'],
+  [/キャミソール/g, '细吊带背心'],
+  [/ショートパンツ/g, '热裤'],
+  [/ニット/g, '贴身针织衫'],
+  [/ロングスカート/g, '长裙'],
+  [/タイトスカート/g, '包臀短裙'],
+  [/ミニスカート/g, '迷你超短裙'],
+  [/ダッフルコート/g, '牛角扣大衣'],
+  [/トレンチコート/g, '修身长风衣'],
+  [/スーツ/g, 'OL西装套裙'],
+  [/ブラウス/g, '轻薄雪纺衬衫'],
+  [/シャツ/g, '修身衬衫'],
+  [/ウェディングドレス/g, '圣洁新娘婚纱'],
+  [/ウェディング/g, '婚纱'],
+  [/マーメイド/g, '鱼尾修身'],
+  [/イブニングドレス/g, '晚宴高开衩礼服'],
+  [/朝顔/g, '牵牛花纹'],
+  [/金魚/g, '金鱼纹'],
+  [/花火/g, '烟火祭典'],
+  [/ビキニ/g, '性感比基尼'],
+  [/三角/g, '系带三角'],
+  [/花柄/g, '碎花'],
+  [/テニスウェア/g, '网球短裙装'],
+  [/チアリーダー/g, '啦啦队制服'],
+  [/バレー部/g, '排球部紧身运动服'],
+  [/バスケ部/g, '篮球部运动装'],
+  [/メイド/g, '女仆装'],
+  [/クラシック/g, '经典'],
+  [/ミニ/g, '超短'],
+  [/ピンク/g, '樱花粉'],
+  [/ナース/g, '修身护士服'],
+  [/軽装/g, '轻甲'],
+  [/フルプレート/g, '全覆重甲'],
+  [/パジャマ/g, '软缎睡衣'],
+  [/水玉/g, '波点'],
+  [/ネグリジェ風ルームウェア/g, '蕾丝半透居家睡裙'],
+  [/スウェット上下/g, '休闲居家卫衣套装'],
+  [/ハロウィン/g, '万圣节魅惑'],
+  [/かぼちゃ/g, '南瓜'],
+  [/ゾンビナース/g, '破损战损护士'],
+  [/ミイラ/g, '绷带捆缚'],
+  [/アイドル/g, '偶像舞台装'],
+  [/フリル/g, '蕾丝荷叶边'],
+  [/地雷系/g, '哥特地雷系'],
+  [/量産型/g, '甜美公主系'],
+  [/将校/g, '高冷军官'],
+  [/野戦/g, '迷彩野战'],
+  [/パイロット/g, '紧身飞行员服'],
+  [/紺/g, '深绀'],
+  [/黒/g, '纯黑'],
+  [/白/g, '纯白'],
+  [/赤/g, '绯红'],
+  [/水色/g, '冰蓝'],
+  [/グレー/g, '银灰'],
+  [/ベージュ/g, '奶茶米色'],
+  [/＋/g, '配'],
+  [/・/g, '·']
+];
+
+export function getOutfitPresetZhInfo(preset) {
+  if (!preset) return null;
+  let zhTitle = String(preset.name || '');
+  for (const [re, rep] of JP_NAME_ZH_REPLACE) zhTitle = zhTitle.replace(re, rep);
+  const tags = String(preset.tags || '');
+  const parts = [];
+  for (const [re, desc] of TAG_ZH_DICT) {
+    if (re.test(tags) && !parts.includes(desc)) parts.push(desc);
+  }
+  const cat = preset.cat || '套装';
+  const style = /和风/.test(cat) ? '和风系'
+    : (/泳装|节日|偶像|哥特|职业Cos/.test(cat) || /bikini|maid|bunny|lingerie/i.test(tags)) ? '夜场私密'
+    : (/旗袍|cheongsam|qipao/i.test(tags)) ? '古风系'
+    : '都会系';
+  const zone = /泳装|节日|职业Cos|居家睡衣|偶像舞台/.test(cat) || /bikini|swimsuit|nightgown|maid|bunny|crotchless/i.test(tags) ? '藏品' : '日常';
+  const silkColor = /white thighhighs|white stockings/i.test(tags) ? '珍珠白' : '纯黑';
+  const silkType = /thighhighs/i.test(tags) ? '过膝长筒丝袜' : '超薄油亮连裤袜';
+  const shoes = /boots/i.test(tags) ? '及踝细跟短靴' : (/platform/i.test(tags) ? '厚底玛丽珍高跟' : '尖头细高跟');
+  const gloves = /gloves/i.test(tags) ? '真丝及肘长手套' : '标准贴臂长手套';
+  const panty = zone === '藏品' ? '半透蕾丝情趣内裤' : '半透蕾丝T字内裤';
+  const detailBody = parts.length ? parts.join('、') : `${cat}风格高定穿搭`;
+  const zhDesc = `【上装/连身】${zhTitle}（${cat}）：${detailBody}，紧致贴合身材曲线且禁胸罩半透剪裁。【袜履】搭配${silkColor}${silkType}与${shoes}、${gloves}。`;
+  return { zhTitle, zhDesc, style, zone, silkType, silkColor, shoes, gloves, panty };
+}
+
+const MODIFIER_ZH_MAP = {
+  oil_black: {
+    zh: '叠加高光油亮超薄黑丝连裤袜，丝滑水光反光紧裹双腿',
+    zone: '藏品', silkType: '超薄油亮连裤袜', silkColor: '纯黑'
+  },
+  garter_lace: {
+    zh: '叠加蕾丝吊袜带与过膝丝袜，勒出大腿软肉绝对领域',
+    zone: '藏品', silkType: '蕾丝绑带吊带长筒袜'
+  },
+  white_silk: {
+    zh: '叠加极薄透肉珍珠白过膝丝袜配吊带袜带',
+    zone: '藏品', silkType: '过膝长筒丝袜', silkColor: '珍珠白'
+  },
+  fishnet: {
+    zh: '叠加性感大网眼开档渔网连裤袜，网格紧勒臀腿',
+    zone: '藏品', silkType: '大网眼开档渔网袜', silkColor: '纯黑'
+  },
+  crotchless: {
+    zh: '叠加开档情趣透肉丝袜，私密处若隐若现',
+    zone: '藏品', silkType: '开档情趣透肉连裤袜'
+  },
+  latex: {
+    zh: '叠加高光泽紧身黑色漆皮材质，镜面反光极度包裹曲线',
+    zone: '藏品'
+  },
+  sheer_mesh: {
+    zh: '叠加极薄半透明雪纺薄纱剪裁（禁胸罩），乳晕与肌肤轮廓透出',
+    zone: '藏品'
+  },
+  qipao_slit: {
+    zh: '超高开衩露背旗袍剪裁，侧摆直抵腰胯、胸口挖空',
+    zone: '藏品', style: '古风系'
+  },
+  underboob: {
+    zh: '深V露下胸挂脖性感剪裁，饱满双乳下缘完全袒露',
+    zone: '藏品'
+  },
+  backless: {
+    zh: '挂脖大面积露背设计，光洁美背与腰窝一览无余',
+    zone: '藏品'
+  },
+  strappy_heels: {
+    zh: '搭配细跟缠腿绑带高跟鞋，纤细绑带环绕脚踝与小腿',
+    shoes: '细跟缠腿绑带高跟鞋'
+  },
+  elbow_gloves: {
+    zh: '佩戴高光真丝及肘贴臂长手套，优雅禁欲又情色',
+    gloves: '真丝及肘长手套'
+  },
+  bunny_leotard: {
+    zh: '高叉爆乳兔女郎连体衣剪裁，配兔耳与黑丝连裤袜',
+    zone: '藏品', style: '夜场私密'
+  },
+  maid_sheer: {
+    zh: '半透蕾丝围裙女仆装，心形胸口挖空配吊带丝袜',
+    zone: '藏品', style: '夜场私密'
+  },
+  pearl_thong: {
+    zh: '配饰珍珠链条极细丁字情趣内裤',
+    zone: '藏品', panty: '珍珠链条极细丁字内裤'
+  },
+  devil_lingerie: {
+    zh: '魅魔黑红漆皮情趣内衣风，配恶魔角翼与细尾',
+    zone: '藏品', style: '夜场私密', panty: '黑红蕾丝魅魔情趣内衣'
+  }
+};
+
+export function getModifierZhInfo(modObj) {
+  if (!modObj) return null;
+  return MODIFIER_ZH_MAP[modObj.id] || { zh: modObj.label };
+}
+
 export function applyPresetToPrompt(rawPrompt, opts = {}) {
   let base = sanitizeNai45Tags(rawPrompt || '1girl, solo, very aesthetic, masterpiece, no text');
   if (opts.replaceAngle) {
@@ -183,6 +403,7 @@ export function renderPromptLabHtml(opts = {}) {
   const raceText = opts.raceText || '';
   const sys = opts.poseSys || '全身单人・性感系';
   const outfitCat = opts.outfitCat || '全部';
+  const forWardrobe = !!opts.forWardrobe;
   const sysPoses = POSE_PRESETS.filter(p => p.sys === sys);
   const outfitCats = ['全部', ...new Set(OUTFIT_PRESETS.map(o => o.cat))];
   const shownOutfits = outfitCat === '全部' ? OUTFIT_PRESETS : OUTFIT_PRESETS.filter(o => o.cat === outfitCat);
@@ -191,7 +412,7 @@ export function renderPromptLabHtml(opts = {}) {
     <div class="dp-kv" style="margin-top:8px;border-color:rgba(86,204,242,0.34);background:#0c0f18">
       <div class="dp-row" style="justify-content:space-between;margin-bottom:6px">
         <b style="color:#7dd3fc">姿势(288) · 机位(7) · 服装(440) · 情趣材质词库</b>
-        <span class="dp-sub">点选直接注入下方提示词框</span>
+        <span class="dp-sub">${forWardrobe ? '点选自动填入名称/风格/丝袜/鞋履/中文描述与英文词' : '点选直接注入下方提示词框'}</span>
       </div>
 
       <div class="dp-chip-group" style="margin-bottom:6px">
@@ -216,7 +437,10 @@ export function renderPromptLabHtml(opts = {}) {
         </select>
         <div class="dp-wc-input-row" style="gap:4px">
           <select class="dp-select" id="dp-lab-outfit-sel">
-            ${shownOutfits.map(o => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('')}
+            ${shownOutfits.map(o => {
+              const info = getOutfitPresetZhInfo(o);
+              return `<option value="${esc(o.id)}">${esc(info?.zhTitle || o.name)} [${esc(o.cat)}]</option>`;
+            }).join('')}
           </select>
           <button type="button" class="dp-btn gold sm" data-act="lab-apply-outfit" data-target-id="${esc(targetId)}" data-char="${esc(charName)}" data-race="${esc(raceText)}">+服装</button>
         </div>

@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.2.1 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.2.2 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -48,9 +48,14 @@ import {
   composeOutfitNaiPrompt, chineseOutfitToNaiTags,
   attachImageToOutfit, switchOutfitImage, setOutfitCoverImage, removeOutfitActiveImage,
   splitOutfitIntoParts, saveMixMatchAsOutfit, equipMixMatchToCharacter, previewMixMatchNai,
-  generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS
+  generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
+  removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
+  buildMixSlotCandidates
 } from './modules/apps_wardrobe.js';
-import { applyPresetToPrompt } from './modules/presets_library.js';
+import {
+  applyPresetToPrompt, POSE_PRESETS, CAMERA_ANGLES, NSFW_STYLE_MODIFIERS, OUTFIT_PRESETS,
+  getOutfitPresetZhInfo, getModifierZhInfo
+} from './modules/presets_library.js';
 import {
   renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
@@ -453,11 +458,30 @@ async function openDarkPhoneLightbox(el) {
   renderLightbox();
 }
 
+function captureWardrobeDraftForm() {
+  const titleEl = document.getElementById('dp-wd-f-title');
+  if (!titleEl) return null;
+  return {
+    id: document.getElementById('dp-wd-f-id')?.value || '',
+    title: titleEl.value || '',
+    style: document.getElementById('dp-wd-f-style')?.value || '都会系',
+    zone: document.getElementById('dp-wd-f-zone')?.value || '日常',
+    silkType: document.getElementById('dp-wd-f-silk')?.value || '超薄油亮连裤袜',
+    silkColor: document.getElementById('dp-wd-f-silkcol')?.value || '纯黑',
+    gloves: document.getElementById('dp-wd-f-gloves')?.value || '真丝及肘长手套',
+    shoes: document.getElementById('dp-wd-f-shoes')?.value || '尖头细高跟',
+    panty: document.getElementById('dp-wd-f-panty')?.value || '半透蕾丝T字内裤',
+    desc: document.getElementById('dp-wd-f-desc')?.value || '',
+    naiTags: document.getElementById('dp-wd-f-nai')?.value || ''
+  };
+}
+
 async function openVaultPickerModal(pickCtx) {
   ui.vaultPickCtx = pickCtx;
   const modal = document.getElementById('dp-modal');
   if (!modal) return;
   const imgs = await listGalleryImages();
+  const shown = imgs.slice(0, 60);
   const modeLabelMap = {
     'char-avatar': `为【${pickCtx.name || '角色'}】更换头像`,
     'char-photo': `导入照片至【${pickCtx.name || '角色'}】档案相册`,
@@ -470,15 +494,15 @@ async function openVaultPickerModal(pickCtx) {
       <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
         <div>
           <div class="dp-card-title">${esc(modeLabelMap[pickCtx.mode] || '从私密相册选取图片')}</div>
-          <div class="dp-sub">共 ${imgs.length} 张相册图片（点击任意图片即可直接导入/应用）</div>
+          <div class="dp-sub">共 ${imgs.length} 张相册图片${imgs.length > shown.length ? `（显示最新 ${shown.length} 张）` : ''}（点击任意图片即可直接导入/应用）</div>
         </div>
         <button class="dp-btn sm" data-act="vault-pick-close">关闭</button>
       </div>
       ${imgs.length === 0 ? `<div class="dp-empty">私密相册暂无图片，请先在相册导入本地照片或使用 NAI 生图</div>` : `
         <div class="dp-vault-picker-grid">
-          ${imgs.map(im => `
+          ${shown.map(im => `
             <div class="dp-vault-pick-item" data-act="vault-pick-select" data-img-id="${esc(im.id)}">
-              <img src="${im.dataUrl}" alt="${esc(im.target || '')}">
+              <img src="${im.dataUrl}" alt="${esc(im.target || '')}" loading="lazy" decoding="async">
               <div class="dp-vault-pick-cap">${esc(im.target || '未命名')} · ${esc(im.tag || '')}</div>
             </div>
           `).join('')}
@@ -636,14 +660,21 @@ async function preloadVisibleMedia() {
   const ids = [];
   if (cfg.userAvatarId) ids.push(cfg.userAvatarId);
   for (const f of st.friends || []) if (f.avatarId) ids.push(f.avatarId);
-  for (const r of st.liveRooms || []) {
-    if (r.coverImgId) ids.push(r.coverImgId);
-    if (r.lastImgId) ids.push(r.lastImgId);
-    if (Array.isArray(r.imgIds)) ids.push(...r.imgIds);
+  if (ui.app === 'live') {
+    for (const r of st.liveRooms || []) {
+      if (r.coverImgId) ids.push(r.coverImgId);
+      if (r.lastImgId) ids.push(r.lastImgId);
+      if (Array.isArray(r.imgIds)) ids.push(...r.imgIds);
+    }
   }
-  for (const wd of st.wardrobeItems || []) {
-    if (wd && wd.imgId) ids.push(wd.imgId);
-    if (wd && Array.isArray(wd.imgIds)) ids.push(...wd.imgIds);
+  if (ui.app === 'wardrobe') {
+    if (st.wardrobeMixPreviewImgId) ids.push(st.wardrobeMixPreviewImgId);
+    if (ui.wardrobeDraftImgId) ids.push(ui.wardrobeDraftImgId);
+    const wdLimit = Number(ui.wardrobeLimit) || 40;
+    for (const wd of (st.wardrobeItems || []).slice(0, wdLimit)) {
+      if (wd && wd.imgId) ids.push(wd.imgId);
+      if (wd && Array.isArray(wd.imgIds)) ids.push(...wd.imgIds);
+    }
   }
   for (const rec of Object.values(st.characterArchive || {})) {
     if (rec.avatarId) ids.push(rec.avatarId);
@@ -720,7 +751,9 @@ async function renderScreen(opts = {}) {
   if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe') {
     await preloadWorldbookCharacters();
   }
-  await preloadVisibleMedia();
+  if (ui.app !== 'vault') {
+    await preloadVisibleMedia();
+  }
 
   const meta = APP_META.find(a => a.id === ui.app);
   const topPill = document.getElementById('dp-notch-pill');
@@ -778,7 +811,7 @@ async function renderScreen(opts = {}) {
     else if (ui.app === 'live') html = renderLiveApp();
     else if (ui.app === 'chat') html = renderChatApp(ui);
     else if (ui.app === 'forum') html = renderForumApp(ui);
-    else if (ui.app === 'vault') html = await renderVaultApp();
+    else if (ui.app === 'vault') html = await renderVaultApp(ui);
     else if (ui.app === 'rankings') html = renderRankingsApp(ui);
     else if (ui.app === 'cad') html = renderCadApp(ui);
     else if (ui.app === 'deduce') html = renderDeduceApp(ui);
@@ -1083,21 +1116,75 @@ async function handleAction(el) {
     if (!ta) { showToast('未找到目标提示词输入框'); return; }
     const charName = el.dataset.char || '';
     const raceText = el.dataset.race || '';
+    const isWardrobeForm = targetId === 'dp-wd-f-nai';
+    const fTitle = isWardrobeForm ? document.getElementById('dp-wd-f-title') : null;
+    const fStyle = isWardrobeForm ? document.getElementById('dp-wd-f-style') : null;
+    const fZone = isWardrobeForm ? document.getElementById('dp-wd-f-zone') : null;
+    const fSilk = isWardrobeForm ? document.getElementById('dp-wd-f-silk') : null;
+    const fSilkCol = isWardrobeForm ? document.getElementById('dp-wd-f-silkcol') : null;
+    const fGloves = isWardrobeForm ? document.getElementById('dp-wd-f-gloves') : null;
+    const fShoes = isWardrobeForm ? document.getElementById('dp-wd-f-shoes') : null;
+    const fPanty = isWardrobeForm ? document.getElementById('dp-wd-f-panty') : null;
+    const fDesc = isWardrobeForm ? document.getElementById('dp-wd-f-desc') : null;
+    const appendDescSegment = (seg) => {
+      if (!fDesc || !seg) return;
+      const cur = (fDesc.value || '').trim();
+      if (!cur.includes(seg)) fDesc.value = cur ? `${cur}\n${seg}` : seg;
+    };
+
     let next = ta.value;
     if (act === 'lab-apply-angle') {
+      const ang = CAMERA_ANGLES.find(a => a.id === el.dataset.angleId);
       next = applyPresetToPrompt(ta.value, { replaceAngle: true, angleId: el.dataset.angleId, charName, raceText });
-      showToast('已切换机位视角');
+      if (isWardrobeForm && ang) appendDescSegment(`【机位视角】${ang.label}（${ang.tags}）`);
+      showToast(`已切换机位视角：${ang?.label || ''}`);
     } else if (act === 'lab-apply-pose') {
       const poseId = document.getElementById('dp-lab-pose-sel')?.value || '';
+      const pose = POSE_PRESETS.find(p => p.id === poseId);
       next = applyPresetToPrompt(ta.value, { poseId, charName, raceText });
-      showToast('已注入姿势动作标签');
+      if (isWardrobeForm && pose) appendDescSegment(`【姿势动作】${pose.name}（${pose.cat}）`);
+      showToast(`已注入姿势：${pose?.name || ''}`);
     } else if (act === 'lab-apply-outfit') {
       const outfitId = document.getElementById('dp-lab-outfit-sel')?.value || '';
+      const preset = OUTFIT_PRESETS.find(o => o.id === outfitId);
       next = applyPresetToPrompt(ta.value, { outfitId, charName, raceText });
-      showToast('已注入 Danbooru 服装预设');
+      if (isWardrobeForm && preset) {
+        const info = getOutfitPresetZhInfo(preset);
+        if (info) {
+          if (fTitle && (!fTitle.value.trim() || fTitle.dataset.autoFilled === '1')) {
+            fTitle.value = info.zhTitle;
+            fTitle.dataset.autoFilled = '1';
+          }
+          if (fStyle) fStyle.value = info.style;
+          if (fZone) fZone.value = info.zone;
+          if (fSilk) fSilk.value = info.silkType;
+          if (fSilkCol) fSilkCol.value = info.silkColor;
+          if (fGloves) fGloves.value = info.gloves;
+          if (fShoes) fShoes.value = info.shoes;
+          if (fPanty) fPanty.value = info.panty;
+          if (fDesc) fDesc.value = info.zhDesc;
+        }
+        showToast(`已自动填入【${info?.zhTitle || preset.name}】名称、风格、袜履及中文详情！`);
+      } else {
+        showToast('已注入 Danbooru 服装预设');
+      }
     } else if (act === 'lab-apply-mod') {
+      const mod = NSFW_STYLE_MODIFIERS.find(m => m.id === el.dataset.modId);
       next = applyPresetToPrompt(ta.value, { modId: el.dataset.modId, charName, raceText });
-      showToast('已叠加情趣/材质标签');
+      if (isWardrobeForm && mod) {
+        const mInfo = getModifierZhInfo(mod);
+        if (mInfo?.zone && fZone) fZone.value = mInfo.zone;
+        if (mInfo?.style && fStyle) fStyle.value = mInfo.style;
+        if (mInfo?.silkType && fSilk) fSilk.value = mInfo.silkType;
+        if (mInfo?.silkColor && fSilkCol) fSilkCol.value = mInfo.silkColor;
+        if (mInfo?.gloves && fGloves) fGloves.value = mInfo.gloves;
+        if (mInfo?.shoes && fShoes) fShoes.value = mInfo.shoes;
+        if (mInfo?.panty && fPanty) fPanty.value = mInfo.panty;
+        appendDescSegment(`【材质/情趣细节】${mInfo?.zh || mod.label}`);
+        showToast(`已叠加【${mod.label}】到对应栏目与中文细节描述！`);
+      } else {
+        showToast('已叠加情趣/材质标签');
+      }
     }
     ta.value = next;
     return;
@@ -1692,6 +1779,11 @@ async function handleAction(el) {
     showToast(`已将帖子转为悬赏《${title}》！`);
     return;
   }
+  if (act === 'vault-show-more') {
+    ui.vaultLimit = (Number(ui.vaultLimit) || 24) + 24;
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'vault-del') {
     await deleteVaultImage(el.dataset.id);
     showToast('已从私密相册删除');
@@ -2022,6 +2114,69 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'wd-mvu-del') {
+    const nm = el.dataset.name || '';
+    const idx = Number(el.dataset.idx);
+    await removeMvuWardrobeEntry(nm, idx);
+    showToast(`已从【${nm}】MVU 角色衣柜中移除该套装！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-toggle-cur-prompt') {
+    ui.wdShowCurPrompt = !ui.wdShowCurPrompt;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-toggle-item-prompt') {
+    const id = el.dataset.id || '';
+    if (!ui.wdShowPromptMap || typeof ui.wdShowPromptMap !== 'object') ui.wdShowPromptMap = {};
+    ui.wdShowPromptMap[id] = !ui.wdShowPromptMap[id];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-gen-custom-nai') {
+    const nm = el.dataset.name || '';
+    const itemId = el.dataset.id || '';
+    const fromId = el.dataset.fromId || '';
+    const raw = (document.getElementById(fromId)?.value || '').trim();
+    if (!raw) { showToast('提示词不能为空'); return; }
+    queueImageTask({
+      label: `${nm || '定制'}·提示词生图`,
+      toastMsg: '自定义提示词生图',
+      run: () => previewCustomNaiPrompt(nm, raw, itemId)
+    });
+    return;
+  }
+  if (act === 'wd-draft-toggle-prompt') {
+    const d = captureWardrobeDraftForm();
+    if (d) ui.wardrobeDraftForm = d;
+    ui.wdDraftShowPrompt = !ui.wdDraftShowPrompt;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-draft-clear-img') {
+    const d = captureWardrobeDraftForm();
+    if (d) ui.wardrobeDraftForm = d;
+    ui.wardrobeDraftImgId = '';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-draft-preview') {
+    const d = captureWardrobeDraftForm();
+    if (!d) return;
+    ui.wardrobeDraftForm = d;
+    const charName = document.getElementById('dp-wd-draft-char')?.value || ui.wardrobeTarget || '';
+    queueImageTask({
+      label: `${d.title || '草稿'}·预览图`,
+      toastMsg: '添置草稿预览图',
+      run: async () => {
+        const res = await previewDraftOutfitNai(charName, d);
+        if (res?.rec?.id) ui.wardrobeDraftImgId = res.rec.id;
+        return res;
+      }
+    });
+    return;
+  }
   if (act === 'wd-mix-random') {
     const st = loadPhoneState();
     const items = st.wardrobeItems || [];
@@ -2029,13 +2184,13 @@ async function handleAction(el) {
     for (const slot of WARDROBE_SLOTS) {
       if (slot.key === 'dress' && Math.random() < 0.5) continue;
       if (slot.key === 'outer' && Math.random() < 0.45) continue;
-      const pool = items.filter(it => it.wearSlot === slot.key);
-      const pickPool = pool.length ? pool : items;
-      if (pickPool.length) next[slot.key] = pickPool[Math.floor(Math.random() * pickPool.length)].id;
+      if (next.dress && (slot.key === 'top' || slot.key === 'bottom')) continue;
+      const cands = buildMixSlotCandidates(slot.key, items);
+      if (cands.length) next[slot.key] = cands[Math.floor(Math.random() * cands.length)].value;
     }
     st.wardrobeMixSlots = next;
     savePhoneState(st);
-    showToast('已随机组合一套 8 槽位穿搭');
+    showToast('已随机组合一套纯净 8 槽位穿搭（按部位精准拆分）');
     await renderScreen({ force: true });
     return;
   }
@@ -2058,10 +2213,11 @@ async function handleAction(el) {
   if (act === 'wd-mix-preview') {
     const nm = el.dataset.name || '';
     const dmg = !!ui.wardrobePreviewWithDamage;
+    const customPrompt = (document.getElementById('dp-wd-mix-prompt-box')?.value || '').trim();
     queueImageTask({
       label: `${nm || '混搭'}·混搭预览`,
       toastMsg: '8槽混搭生图预览',
-      run: () => previewMixMatchNai(nm, dmg)
+      run: () => previewMixMatchNai(nm, dmg, customPrompt)
     });
     return;
   }
@@ -2154,12 +2310,16 @@ async function handleAction(el) {
   }
   if (act === 'wd-edit-item') {
     ui.wardrobeEditId = el.dataset.id || '';
+    ui.wardrobeDraftForm = null;
+    ui.wardrobeDraftImgId = '';
     ui.wardrobeTab = 'edit';
     await renderScreen({ force: true });
     return;
   }
   if (act === 'wd-cancel-edit') {
     ui.wardrobeEditId = '';
+    ui.wardrobeDraftForm = null;
+    ui.wardrobeDraftImgId = '';
     ui.wardrobeTab = 'manage';
     await renderScreen({ force: true });
     return;
@@ -2182,16 +2342,25 @@ async function handleAction(el) {
     const st = loadPhoneState();
     const list = Array.isArray(st.wardrobeItems) ? [...st.wardrobeItems] : [];
     const idx = list.findIndex(x => x.id === id);
+    const prevObj = idx >= 0 ? list[idx] : {};
+    const draftImgId = ui.wardrobeDraftImgId || '';
+    const prevImgs = Array.isArray(prevObj.imgIds) ? [...prevObj.imgIds] : [];
+    if (draftImgId && !prevImgs.includes(draftImgId)) prevImgs.unshift(draftImgId);
     const obj = {
-      ...(idx >= 0 ? list[idx] : {}),
+      ...prevObj,
       id, title, style, category: zone === '藏品' ? '私密情趣' : '套装', zone,
       top: title, silkType, silkColor, silkTexture: '极薄透肉', gloves, glovesColor: silkColor,
-      shoes, heelCm: 10, outer: '无', panty, desc, tags: [style, silkColor + silkType], naiTags
+      shoes, heelCm: 10, outer: '无', panty, desc, tags: [style, silkColor + silkType], naiTags,
+      imgId: draftImgId || prevObj.imgId || prevImgs[0] || '',
+      imgIds: prevImgs,
+      activeImgIdx: 0
     };
     if (idx >= 0) list[idx] = obj; else list.unshift(obj);
     st.wardrobeItems = list;
     savePhoneState(st);
     ui.wardrobeEditId = '';
+    ui.wardrobeDraftForm = null;
+    ui.wardrobeDraftImgId = '';
     ui.wardrobeTab = 'manage';
     showToast(`已保存【${title}】到衣柜库！`);
     await renderScreen({ force: true });
@@ -2199,9 +2368,11 @@ async function handleAction(el) {
   }
   if (act === 'wd-del-item') {
     const st = loadPhoneState();
+    const targetItem = (st.wardrobeItems || []).find(x => x.id === el.dataset.id);
     st.wardrobeItems = (st.wardrobeItems || []).filter(x => x.id !== el.dataset.id);
     savePhoneState(st);
-    showToast('已从衣柜库删除该服装');
+    const mvuCleaned = targetItem?.title ? await removeOutfitFromAllMvuWardrobes(targetItem.title) : 0;
+    showToast(mvuCleaned > 0 ? `已从衣柜库及 ${mvuCleaned} 条 MVU 衣柜记录中同步删除` : '已从衣柜库删除该服装');
     await renderScreen({ force: true });
     return;
   }
@@ -2522,7 +2693,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.2.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.2.2)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -2761,11 +2932,15 @@ function mountDarkPhone() {
           return;
         }
         if (t.id === 'dp-lab-pose-sys') {
+          const d = captureWardrobeDraftForm();
+          if (d) ui.wardrobeDraftForm = d;
           ui.labPoseSys = t.value;
           await renderScreen({ force: true });
           return;
         }
         if (t.id === 'dp-lab-outfit-cat') {
+          const d = captureWardrobeDraftForm();
+          if (d) ui.wardrobeDraftForm = d;
           ui.labOutfitCat = t.value;
           await renderScreen({ force: true });
           return;
@@ -2903,7 +3078,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.2.1] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.2.2] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

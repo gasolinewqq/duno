@@ -3,7 +3,7 @@
 import { ico, esc } from './icons.js';
 import {
   loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent, DEFAULT_PROMPTS,
-  listGalleryImages, deleteGalleryImage, getGalleryStats, pruneOrphanGalleryImages, clearAllGalleryImages,
+  listGalleryImages, deleteGalleryImage, computeGalleryStatsFromList, pruneOrphanGalleryImages, clearAllGalleryImages,
   getCachedImageUrl, upsertCharacterArchive, addWeChatFriend
 } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
@@ -1047,15 +1047,17 @@ export async function apiRefreshForum() {
 }
 
 /* ==================== 8. 私密相册与媒体库 (Vault) ==================== */
-export async function renderVaultApp() {
+export async function renderVaultApp(ui = {}) {
   const imgs = await listGalleryImages();
-  const stats = await getGalleryStats();
+  const stats = computeGalleryStatsFromList(imgs);
+  const limit = Number(ui.vaultLimit) || 24;
+  const shown = imgs.slice(0, limit);
   return `
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div>
           <div class="dp-card-title">私密加密相册（共 ${imgs.length} 张 · ${stats.mb} MB）</div>
-          <div class="dp-sub">存放智绘姬 (NAI v4.5) 生图成品与本地导入的头像/照片（存本机 IndexedDB，零聊天膨胀）</div>
+          <div class="dp-sub">存放智绘姬 (NAI v4.5) 生图成品与本地导入的头像/照片（存本机 IndexedDB，懒加载零卡顿）</div>
         </div>
         <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
       </div>
@@ -1067,9 +1069,9 @@ export async function renderVaultApp() {
     </div>
     ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在档案库 / 直播间 / 情报库一键生图保存</div>` : `
       <div class="dp-gallery-grid">
-        ${imgs.map((im, idx) => `
+        ${shown.map((im, idx) => `
           <div class="dp-gallery-card">
-            <img src="${im.dataUrl}" alt="${esc(im.target)}" style="cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">
+            <img src="${im.dataUrl}" alt="${esc(im.target)}" loading="lazy" decoding="async" style="cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">
             <div class="dp-gallery-meta">
               <div style="font-weight:700;color:var(--dp-text-0);cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">${esc(im.target)}</div>
               <div class="dp-row" style="justify-content:space-between;margin-top:4px">
@@ -1078,7 +1080,8 @@ export async function renderVaultApp() {
               </div>
             </div>
           </div>`).join('')}
-      </div>`}
+      </div>
+      ${imgs.length > shown.length ? `<button class="dp-btn sm full" style="margin-top:8px" data-act="vault-show-more">加载更多照片（当前 ${shown.length}/${imgs.length} 张）</button>` : ''}`}
   `;
 }
 

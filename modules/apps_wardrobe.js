@@ -272,43 +272,103 @@ export function removeOutfitActiveImage(itemId) {
   savePhoneState(st);
 }
 
-export function chineseOutfitToNaiTags(title = '', desc = '', tags = []) {
+export function chineseOutfitToNaiTags(title = '', desc = '', tags = [], opts = {}) {
+  const partOnly = opts?.partOnly || '';
   const s = `${title} ${desc} ${(tags || []).join(' ')}`;
-  const out = ['no bra'];
-  if (/旗袍/.test(s)) out.push('cheongsam, qipao, high slit');
-  if (/和服|振袖|巫女/.test(s)) out.push(/巫女/.test(s) ? 'miko attire, red hakama miniskirt' : 'short kimono, off-shoulder');
-  if (/女仆/.test(s)) out.push('maid outfit, maid headdress, lace apron');
-  if (/兔女郎/.test(s)) out.push('bunny suit, bunny ears, highleg leotard');
-  if (/泳衣|比基尼|死库水/.test(s)) out.push(/比基尼/.test(s) ? 'micro bikini' : 'highleg swimsuit');
-  if (/衬衫|通勤/.test(s)) out.push('sheer collared shirt, fitted blouse');
-  if (/包臀|短裙|A字|连衣裙/.test(s)) out.push(/长裙/.test(s) ? 'long fitted skirt' : 'tight pencil miniskirt');
-  if (/深V|露胸|露下胸/.test(s)) out.push(/露下胸/.test(s) ? 'underboob, cleavage cutout' : 'deep v-neck, plunging neckline');
-  if (/高叉/.test(s)) out.push('highleg');
-  if (/开档|开裆/.test(s)) out.push('crotchless');
-  if (/漆皮|油亮皮|胶衣/.test(s)) out.push('shiny latex, glossy patent leather');
-  if (/薄纱|透肉|半透明|网纱/.test(s)) out.push('see-through, sheer chiffon, translucent fabric');
-  if (/蕾丝/.test(s)) out.push('delicate lace trim');
-  if (/露肩|挂脖|露背/.test(s)) {
-    if (/挂脖/.test(s)) out.push('halterneck');
-    if (/露背/.test(s)) out.push('backless');
-    if (/露肩/.test(s)) out.push('off-shoulder');
+  const out = partOnly && ['socks', 'shoes', 'accessory', 'outer'].includes(partOnly) ? [] : ['no bra'];
+
+  // Strip shoe/heel patent-leather qualifiers before checking full-body latex!
+  const sNoShoes = s.replace(/漆皮[红底高跟细跟短靴凉鞋单鞋]+/g, '');
+  const sNoPanty = s.replace(/内[裤衣][:：]?[^\s｜，,。]*/g, '');
+
+  const wantGarment = !partOnly || ['top', 'bottom', 'dress', 'outer', 'outfit'].includes(partOnly);
+  const wantInner = !partOnly || partOnly === 'inner' || partOnly === 'outfit';
+  const wantSocks = !partOnly || partOnly === 'socks' || partOnly === 'outfit';
+  const wantShoes = !partOnly || partOnly === 'shoes' || partOnly === 'outfit';
+  const wantAcc = !partOnly || partOnly === 'accessory' || partOnly === 'outfit';
+
+  if (wantGarment) {
+    if (/水墨/.test(s)) out.push('ink wash floral pattern');
+    if (/新中式|盘扣|长衫|交领|汉元素/.test(s)) {
+      out.push('modern chinese clothes, mandarin collar, frog buttons');
+      if (/长衫|长袖/.test(s)) out.push('long sleeves');
+    } else if (/旗袍/.test(s)) {
+      out.push('cheongsam, qipao, high slit');
+    }
+    if (/和服|振袖|巫女/.test(s)) out.push(/巫女/.test(s) ? 'miko attire, red hakama miniskirt' : 'short kimono, off-shoulder');
+    if (/女仆/.test(s)) out.push('maid outfit, maid headdress, lace apron');
+    if (/兔女郎/.test(s)) out.push('bunny suit, bunny ears, highleg leotard');
+    if (/泳衣|比基尼|死库水/.test(s)) out.push(/比基尼/.test(s) ? 'micro bikini' : 'highleg swimsuit');
+    if (/衬衫|通勤/.test(s)) out.push('sheer collared shirt, fitted blouse');
+    if (/包臀/.test(s)) out.push('tight pencil miniskirt');
+    else if (/长裙/.test(s)) out.push('long fitted skirt');
+    else if (/短裙|百褶裙|A字|连衣裙/.test(s)) out.push('pleated miniskirt');
+    if (/深V|露胸|露下胸/.test(s)) out.push(/露下胸/.test(s) ? 'underboob, cleavage cutout' : 'deep v-neck, plunging neckline');
+    if (/高叉/.test(s)) out.push('highleg');
+    if (/开档|开裆/.test(s)) out.push('crotchless');
+    if (/漆皮|油亮皮|胶衣|乳胶/.test(sNoShoes)) out.push('shiny latex, glossy leather');
+    if (/透肤|极薄透肉|薄纱|半透明|网纱|轻纱|微透/.test(sNoPanty)) out.push('see-through, sheer chiffon, translucent fabric');
+    if (/蕾丝/.test(sNoPanty)) out.push('delicate lace trim');
+    if (/露肩|挂脖|露背/.test(s)) {
+      if (/挂脖/.test(s)) out.push('halterneck');
+      if (/露背/.test(s)) out.push('backless');
+      if (/露肩/.test(s)) out.push('off-shoulder');
+    }
+    if (/风衣|外套|西装|开衫|羽织|披肩/.test(s)) {
+      if (/西装/.test(s)) out.push('tailored blazer');
+      else if (/开衫|羽织|披肩/.test(s)) out.push('sheer open cardigan');
+      else out.push('open trench coat');
+    }
   }
-  if (/珍珠|水钻|链条/.test(s)) out.push(/珍珠/.test(s) ? 'pearl chain, jewelry' : 'rhinestone jewelry');
-  if (/蝙蝠|恶魔|魅魔/.test(s)) out.push('demon wings, demon tail');
-  if (/风衣|外套|西装/.test(s)) out.push(/西装/.test(s) ? 'tailored blazer' : 'open coat');
-  if (/白丝|白色.*袜|珍珠白/.test(s)) out.push('sheer white stockings');
-  else if (/肉丝|肉色/.test(s)) out.push('glossy nude pantyhose');
-  else if (/渔网/.test(s)) out.push('fishnet pantyhose');
-  else if (/吊带袜|吊袜带/.test(s)) out.push('garter belt, garter straps, thighhighs');
-  else if (/黑丝|黑色.*袜|丝袜|连裤袜/.test(s)) out.push('glossy sheer black pantyhose');
-  if (/手套/.test(s)) out.push(/白/.test(s) ? 'white elbow gloves' : 'black elbow gloves');
-  if (/高跟|乐福|短靴|凉鞋/.test(s)) {
-    if (/乐福/.test(s)) out.push('platform loafers');
-    else if (/短靴/.test(s)) out.push('heeled ankle boots');
-    else if (/绑带|缠腿/.test(s)) out.push('strappy high heels, ankle strap, stiletto heels');
-    else out.push('stiletto high heels');
+
+  if (wantInner) {
+    if (/丁字裤|T字裤/.test(s)) out.push('thong, lace panties');
+    else if (/情趣内衣|蕾丝内裤|内衣/.test(s)) out.push('sheer lace lingerie, panties');
+    if (/珍珠/.test(s)) out.push('pearl chain');
   }
-  if (/眼镜/.test(s)) out.push('glasses');
+
+  if (wantSocks) {
+    const sockSeg = (s.match(/(?:丝袜|袜品)[:：]?[^\s｜，,。]*|[^\s｜，,。]*(?:丝袜|连裤袜|长筒袜|吊带袜|吊袜带|渔网袜|白丝|黑丝|肉丝)[^\s｜，,。]*/g) || []).join(' ') || s;
+    if (/吊带袜|吊袜带|吊带长筒袜|吊带过膝|过膝/.test(sockSeg)) {
+      if (/白|珍珠白/.test(sockSeg)) out.push('sheer white thighhighs, garter straps');
+      else if (/炭灰|灰/.test(sockSeg)) out.push('sheer charcoal thighhighs, garter straps');
+      else if (/肉色|肤色/.test(sockSeg)) out.push('glossy nude thighhighs, garter straps');
+      else out.push('glossy sheer black thighhighs, garter straps');
+    } else if (/渔网/.test(sockSeg)) {
+      out.push('fishnet pantyhose');
+    } else if (/白丝|白色.*袜|珍珠白.*袜/.test(sockSeg)) {
+      out.push('sheer white pantyhose');
+    } else if (/肉丝|肉色.*袜/.test(sockSeg)) {
+      out.push('glossy nude pantyhose');
+    } else if (/黑丝|黑色.*袜|丝袜|连裤袜|水光丝/.test(sockSeg)) {
+      out.push('glossy sheer black pantyhose');
+    }
+  }
+
+  if (wantAcc) {
+    if (/手套/.test(s)) {
+      const gloveSeg = (s.match(/(?:长?手套)[:：]?[^\s｜，,。]*|[^\s｜，,。]*手套[^\s｜，,。]*/g) || []).join(' ') || s;
+      if (/纯黑|黑/.test(gloveSeg)) out.push(/真丝|丝绒|高光/.test(gloveSeg) ? 'black satin elbow gloves' : 'black elbow gloves');
+      else if (/白|珍珠白/.test(gloveSeg)) out.push(/真丝|丝绒|高光/.test(gloveSeg) ? 'white satin elbow gloves' : 'white elbow gloves');
+      else if (/酒红|红/.test(gloveSeg)) out.push('burgundy elbow gloves');
+      else out.push(/真丝|丝绒|高光/.test(gloveSeg) ? 'black satin elbow gloves' : 'black elbow gloves');
+    }
+    if (/珍珠|水钻|链条/.test(s)) out.push(/珍珠/.test(s) ? 'pearl chain, jewelry' : 'rhinestone jewelry');
+    if (/蝙蝠|恶魔|魅魔/.test(s)) out.push('demon wings, demon tail');
+    if (/眼镜/.test(s)) out.push('glasses');
+  }
+
+  if (wantShoes) {
+    if (/高跟|细跟|乐福|短靴|凉鞋|红底/.test(s)) {
+      const shoeSeg = (s.match(/(?:高跟|细跟|鞋)[:：]?[^\s｜，,。]*|[^\s｜，,。]*(?:高跟|乐福|短靴|凉鞋|红底)[^\s｜，,。]*/g) || []).join(' ') || s;
+      if (/乐福/.test(shoeSeg)) out.push('platform loafers');
+      else if (/短靴/.test(shoeSeg)) out.push('heeled ankle boots');
+      else if (/绑带|缠腿/.test(shoeSeg)) out.push('strappy high heels, ankle strap, stiletto heels');
+      else if (/红底/.test(shoeSeg)) out.push('patent leather red-bottom stiletto high heels');
+      else out.push('stiletto high heels');
+    }
+  }
+
   return sanitizeNai45Tags([...new Set(out)].join(', '));
 }
 
@@ -357,15 +417,30 @@ export function composeOutfitNaiPrompt(charObj, item, damageStage = 0) {
   // Strip ONLY old outfit tokens, preserve character tag + series tag + hair/eyes/skin/body weights!
   const charCore = baseChar.split(',').map(x => x.trim()).filter(tok => {
     if (!tok) return false;
-    return !/\b(shirt|blouse|skirt|dress|pantyhose|stockings|thighhighs|heels|boots|loafers|gloves|kimono|cheongsam|qipao|swimsuit|bunny|maid|sweater|trench coat|cardigan|garter|school uniform|pleated miniskirt|chinese clothes|japanese clothes)\b/i.test(tok);
+    return !/\b(shirt|blouse|skirt|miniskirt|dress|pantyhose|stockings|thighhighs|heels|boots|loafers|gloves|kimono|cheongsam|qipao|swimsuit|bikini|bunny|maid|sweater|trench coat|cardigan|garter|school uniform|chinese clothes|japanese clothes|latex|leather|lingerie|panties|thong|lace trim)\b/i.test(tok);
   });
   if (crossoverTag && !charCore.some(t => t.includes(crossoverTag.split(',')[0].trim()))) {
     charCore.splice(Math.min(5, charCore.length), 0, crossoverTag);
   }
-  const outfitTags = item?.naiTags || chineseOutfitToNaiTags(item?.title, item?.desc, item?.tags);
+  const outfitTags = item?.naiTags || chineseOutfitToNaiTags(item?.title, `${item?.top || ''} ${item?.desc || ''} ${item?.silkColor || ''}${item?.silkType || ''} ${item?.glovesColor || ''}${item?.gloves || ''} ${item?.shoes || ''} ${item?.panty || ''}`, item?.tags);
   const dmgTag = SILK_DAMAGE_NAI[Math.max(0, Math.min(4, Number(damageStage) || 0))] || '';
   const merged = sanitizeNai45Tags([...new Set([...charCore, ...outfitTags.split(',').map(x => x.trim()), dmgTag, 'seductive posture', 'indoor lighting'].filter(Boolean))].join(', '));
   return applyRaceWeightsToPrompt(merged, `${charObj?.raceLabel || ''} ${charObj?.faceHair || ''}`, charObj?.name || '');
+}
+
+export function buildCharacterCurrentOutfitPrompt(charObj, mvuApp, damageStage = 0) {
+  if (!mvuApp && !charObj) return '1girl, solo, very aesthetic, masterpiece, no text';
+  const fakeItem = mvuApp ? {
+    title: mvuApp.上衣款式 || charObj?.outfit || '日常穿搭',
+    top: mvuApp.上衣款式 || '',
+    desc: `上衣:${mvuApp.上衣款式 || ''} 丝袜:${mvuApp.丝袜颜色 || ''}${mvuApp.丝袜款型 || ''}(${mvuApp.丝袜材质质感 || ''}) 手套:${mvuApp.手套颜色 || ''}${mvuApp.手套款型 || ''} 高跟:${mvuApp.高跟款式 || ''} 内衣:${mvuApp.内裤款式 || ''}`,
+    tags: []
+  } : {
+    title: charObj?.outfit || '日常穿搭',
+    desc: charObj?.outfit || '',
+    tags: []
+  };
+  return composeOutfitNaiPrompt(charObj, fakeItem, damageStage);
 }
 
 export function renderWardrobeApp(ui) {
@@ -401,6 +476,31 @@ export function renderWardrobeApp(ui) {
   const stNow = loadPhoneState();
   const mixSlots = stNow.wardrobeMixSlots || {};
   const mixPreview = composeMixMatchSummary(mixSlots, items, targetChar, ui.wardrobePreviewWithDamage ? curDamage : 0);
+  const curOutfitPrompt = buildCharacterCurrentOutfitPrompt(targetChar, mvuApp, ui.wardrobePreviewWithDamage ? curDamage : 0);
+  const mixImgUrl = stNow.wardrobeMixPreviewImgId ? getCachedImageUrl(stNow.wardrobeMixPreviewImgId) : '';
+  const draft = ui.wardrobeDraftForm || null;
+  const draftImgUrl = ui.wardrobeDraftImgId ? getCachedImageUrl(ui.wardrobeDraftImgId) : '';
+  const fId = draft ? draft.id : (editingItem?.id || '');
+  const fTitle = draft ? draft.title : (editingItem?.title || '');
+  const fStyle = draft ? draft.style : (editingItem?.style || '都会系');
+  const fZone = draft ? draft.zone : (editingItem?.zone || '日常');
+  const fSilk = draft ? draft.silkType : (editingItem?.silkType || '超薄油亮连裤袜');
+  const fSilkCol = draft ? draft.silkColor : (editingItem?.silkColor || '纯黑');
+  const fGloves = draft ? draft.gloves : (editingItem?.gloves || '真丝及肘长手套');
+  const fShoes = draft ? draft.shoes : (editingItem?.shoes || '尖头细高跟');
+  const fPanty = draft ? draft.panty : (editingItem?.panty || '半透蕾丝T字内裤');
+  const fDesc = draft ? draft.desc : (editingItem?.desc || '');
+  const fNai = draft ? draft.naiTags : (editingItem?.naiTags || '');
+  const draftFullPrompt = composeOutfitNaiPrompt(targetChar, {
+    title: fTitle || '定制套装',
+    desc: fDesc,
+    silkType: fSilk,
+    silkColor: fSilkCol,
+    gloves: fGloves,
+    shoes: fShoes,
+    panty: fPanty,
+    naiTags: fNai ? sanitizeNai45Tags(fNai) : ''
+  }, 0);
 
   const triChips = [
     ['nsfw', 'NSFW私密'],
@@ -497,6 +597,19 @@ export function renderWardrobeApp(ui) {
               <div><b>当前记录穿搭：</b>${esc(targetChar.outfit || '暂未录入详细穿搭')}</div>
             `}
             <div style="margin-top:4px;font-family:monospace;font-size:10px;color:#bae6fd"><b>内置角色锚点词：</b>${esc(targetChar.naiPrompt || '')}</div>
+            <div class="dp-row" style="margin-top:6px;gap:5px">
+              <button class="dp-btn sm" data-act="wd-toggle-cur-prompt">${ui.wdShowCurPrompt ? '收起生图提示词' : '👁 显示当前穿搭完整生图词'}</button>
+              <button class="dp-btn sm" data-act="copy-text" data-text="${esc(curOutfitPrompt)}">${ico('copy')}复制生图词</button>
+            </div>
+            ${ui.wdShowCurPrompt ? `
+              <div style="margin-top:6px">
+                <textarea class="dp-textarea" id="dp-wd-cur-prompt-box" style="min-height:76px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(curOutfitPrompt)}</textarea>
+                <div class="dp-row" style="margin-top:5px;gap:5px">
+                  <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-from-id="dp-wd-cur-prompt-box">${ico('image')}按此提示词立即生图</button>
+                  <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-cur-prompt-box">${ico('copy')}复制修改后提示词</button>
+                </div>
+              </div>
+            ` : ''}
           </div>
 
           ${mvuApp ? `
@@ -523,9 +636,14 @@ export function renderWardrobeApp(ui) {
           </div>
 
           ${mvuWardrobeArr.length ? `
-            <div class="dp-kv" style="margin-top:8px;max-height:140px;overflow-y:auto">
+            <div class="dp-kv" style="margin-top:8px;max-height:175px;overflow-y:auto">
               <b style="color:#fde68a">MVU 角色双区衣柜（${mvuWardrobeArr.length}/8 套）：</b>
-              ${mvuWardrobeArr.map(line => `<div style="margin-top:3px;font-size:11px">• ${esc(line)}</div>`).join('')}
+              ${mvuWardrobeArr.map((line, idx) => `
+                <div class="dp-row" style="margin-top:4px;gap:6px;justify-content:space-between;align-items:flex-start;border-top:1px dashed rgba(255,255,255,0.08);padding-top:4px">
+                  <div style="font-size:11px;flex:1;min-width:0;word-break:break-word">• ${esc(line)}</div>
+                  <button class="dp-btn danger sm" style="flex:0 0 auto;padding:2px 7px;font-size:10px" data-act="wd-mvu-del" data-name="${esc(targetName)}" data-idx="${idx}">删</button>
+                </div>
+              `).join('')}
             </div>` : ''}
         ` : `<div class="dp-empty">暂无可选角色，请先从档案库或世界书加载角色</div>`}
       </div>
@@ -556,6 +674,8 @@ export function renderWardrobeApp(ui) {
 
       ${shownItems.map(it => {
         const canSplit = parseBracketParts(it.desc || '').length >= 2;
+        const showPrompt = !!(ui.wdShowPromptMap && ui.wdShowPromptMap[it.id]);
+        const fullPrompt = showPrompt ? composeOutfitNaiPrompt(targetChar, it, ui.wardrobePreviewWithDamage ? curDamage : 0) : '';
         return `
         <div class="dp-card">
           <div class="dp-row" style="gap:5px;margin-bottom:4px">
@@ -573,8 +693,19 @@ export function renderWardrobeApp(ui) {
             <button class="dp-btn primary sm" data-act="wd-preview-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('image')}生图预览</button>
             <button class="dp-btn gold sm" data-act="wd-multiview-item" data-id="${esc(it.id)}" data-name="${esc(targetName)}">多视角3图</button>
             ${canSplit ? `<button class="dp-btn sm" data-act="wd-split-parts" data-id="${esc(it.id)}">拆为单品</button>` : ''}
+            <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : '👁 显示词'}</button>
             <button class="dp-btn sm" data-act="wd-copy-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('copy')}复制词</button>
           </div>
+          ${showPrompt ? `
+            <div class="dp-kv" style="margin-top:6px;background:#0a0d16">
+              <div class="dp-sub" style="color:#7dd3fc;margin-bottom:3px">完整 NAI 4.5 生图提示词（可直接修改后生图）：</div>
+              <textarea class="dp-textarea" id="dp-wd-item-prompt-${esc(it.id)}" style="min-height:70px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(fullPrompt)}</textarea>
+              <div class="dp-row" style="margin-top:5px;gap:5px">
+                <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-id="${esc(it.id)}" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('image')}按此词生图并绑定此套装</button>
+                <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('copy')}复制</button>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `;
       }).join('')}
@@ -586,7 +717,7 @@ export function renderWardrobeApp(ui) {
         <div class="dp-card-head" style="margin-bottom:6px">
           <div>
             <div class="dp-card-title">8 槽位叠穿混搭台（部件组合协议）</div>
-            <div class="dp-sub">可从任意套装拆分出单品或导入单件，跨套装自由拼装专属穿搭并同步 MVU / 生图。</div>
+            <div class="dp-sub">自动从全部套装精准拆取对应部位（绝不把整套连衣裙混进外套/内衣/袜品），跨套装拼装并直接显示生图！</div>
           </div>
           <div class="dp-row" style="gap:5px">
             <button class="dp-btn gold sm" data-act="wd-mix-random">${ico('spark')}随机混搭</button>
@@ -594,22 +725,31 @@ export function renderWardrobeApp(ui) {
           </div>
         </div>
 
+        ${mixImgUrl ? `
+          <div class="dp-kv" style="margin-bottom:8px;padding:8px;background:#0a0d16;border-color:rgba(244,114,182,0.4)">
+            <div style="display:flex;align-items:center;gap:10px">
+              <img src="${mixImgUrl}" alt="混搭预览" style="width:92px;height:124px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.5);flex:0 0 auto;cursor:pointer" data-act="open-lightbox" data-img-id="${esc(stNow.wardrobeMixPreviewImgId)}" data-char="${esc(stNow.wardrobeMixPreviewTarget || targetName)}">
+              <div style="min-width:0;flex:1">
+                <div class="dp-card-title" style="color:#fbcfe8">最新混搭生图预览（点击大图）</div>
+                <div class="dp-sub" style="margin-top:3px">点击下方「保存为新套装」将自动把这张预览图绑定为新套装封面。</div>
+                <div class="dp-row" style="margin-top:6px;gap:5px">
+                  <button class="dp-btn gold sm" data-act="wd-mix-save">保存套装(带此图)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ` : ''}
+
         <div class="dp-grid-2">
           ${WARDROBE_SLOTS.map(slot => {
             const curId = mixSlots[slot.key] || '';
-            const slotItems = items.filter(it => {
-              const s = inferItemSlot(it);
-              if (s === slot.key) return true;
-              const parts = parseBracketParts(it.desc || '');
-              return parts.some(p => p.slot === slot.key);
-            });
-            const candidates = slotItems.length ? slotItems : items.slice(0, 30);
+            const candidates = buildMixSlotCandidates(slot.key, items);
             return `
               <div class="dp-field">
                 <span class="dp-label">${esc(slot.label)}（${candidates.length}可选）</span>
                 <select class="dp-select dp-wd-mix-sel" data-slot="${esc(slot.key)}">
                   <option value="">（留空不穿）</option>
-                  ${candidates.map(c => `<option value="${esc(c.id)}" ${c.id === curId ? 'selected' : ''}>${esc(c.title.slice(0, 22))}</option>`).join('')}
+                  ${candidates.map(c => `<option value="${esc(c.value)}" ${c.value === curId ? 'selected' : ''}>${esc(c.label.slice(0, 26))}</option>`).join('')}
                 </select>
               </div>
             `;
@@ -618,13 +758,17 @@ export function renderWardrobeApp(ui) {
 
         <div class="dp-kv" style="margin-top:6px">
           <div><b>当前混搭合成（${mixPreview.pickedCount} 个部位）：</b>${esc(mixPreview.zhSummary || '尚未选择任何部位单品')}</div>
-          <div style="margin-top:4px;font-family:monospace;font-size:10.5px;color:#bae6fd"><b>合成 NAI 4.5 提示词：</b>${esc(mixPreview.naiPrompt)}</div>
+          <div style="margin-top:6px">
+            <div class="dp-sub" style="color:#7dd3fc;margin-bottom:3px"><b>合成 NAI 4.5 提示词（可直接微调或复制）：</b></div>
+            <textarea class="dp-textarea" id="dp-wd-mix-prompt-box" style="min-height:68px;font-family:monospace;font-size:10.5px;color:#bae6fd">${esc(mixPreview.naiPrompt)}</textarea>
+          </div>
         </div>
 
         <div class="dp-row" style="margin-top:8px;gap:6px">
           <button class="dp-btn emerald sm" data-act="wd-mix-equip" data-name="${esc(targetName)}">${ico('wardrobe')}混搭穿到${esc(targetName ? targetName.slice(-2) : '她')}身上</button>
           <button class="dp-btn primary sm" data-act="wd-mix-preview" data-name="${esc(targetName)}">${ico('image')}混搭生图</button>
           <button class="dp-btn gold sm" data-act="wd-mix-save">保存为新套装</button>
+          <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-mix-prompt-box">${ico('copy')}复制混搭词</button>
         </div>
       </div>
     ` : ''}
@@ -649,6 +793,8 @@ export function renderWardrobeApp(ui) {
 
       ${items.slice(0, Number(ui.wardrobeLimit) || 40).map(it => {
         const canSplit = parseBracketParts(it.desc || '').length >= 2;
+        const showPrompt = !!(ui.wdShowPromptMap && ui.wdShowPromptMap[it.id]);
+        const fullPrompt = showPrompt ? composeOutfitNaiPrompt(targetChar, it, ui.wardrobePreviewWithDamage ? curDamage : 0) : '';
         return `
         <div class="dp-card">
           <div class="dp-card-head">
@@ -658,6 +804,7 @@ export function renderWardrobeApp(ui) {
             </div>
             <div class="dp-row" style="gap:5px;flex:0 0 auto">
               ${canSplit ? `<button class="dp-btn sm" data-act="wd-split-parts" data-id="${esc(it.id)}">拆分</button>` : ''}
+              <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : '👁 提示词'}</button>
               <button class="dp-btn sm" data-act="wd-edit-item" data-id="${esc(it.id)}">编辑</button>
               <button class="dp-btn danger sm" data-act="wd-del-item" data-id="${esc(it.id)}">${ico('trash')}</button>
             </div>
@@ -665,6 +812,16 @@ export function renderWardrobeApp(ui) {
           ${renderOutfitImageBox(it)}
           <div class="dp-sub" style="margin-top:5px">${esc((it.desc || '').slice(0, 140))}</div>
           <div class="dp-sub" style="margin-top:4px;font-family:monospace;color:#bae6fd;font-size:10.5px">${esc(it.naiTags || '')}</div>
+          ${showPrompt ? `
+            <div class="dp-kv" style="margin-top:6px;background:#0a0d16">
+              <div class="dp-sub" style="color:#7dd3fc;margin-bottom:3px">完整 NAI 4.5 生图提示词：</div>
+              <textarea class="dp-textarea" id="dp-wd-item-prompt-${esc(it.id)}" style="min-height:66px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(fullPrompt)}</textarea>
+              <div class="dp-row" style="margin-top:5px;gap:5px">
+                <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-id="${esc(it.id)}" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('image')}按此词生图并绑定</button>
+                <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('copy')}复制</button>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `;
       }).join('')}
@@ -682,38 +839,69 @@ export function renderWardrobeApp(ui) {
       </div>
 
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:8px">${editingItem ? `编辑服装：${esc(editingItem.title)}` : '手动添加新服装到衣柜'}</div>
-        <input type="hidden" id="dp-wd-f-id" value="${esc(editingItem?.id || '')}">
-        <div class="dp-field"><span class="dp-label">服装名称</span><input class="dp-input" id="dp-wd-f-title" value="${esc(editingItem?.title || '')}" placeholder="如：绯红高开衩丝绒旗袍"></div>
+        <div class="dp-card-title" style="margin-bottom:8px">${editingItem ? `编辑服装：${esc(editingItem.title)}` : '手动添加 / 词库快速拼装新服装'}</div>
+        <input type="hidden" id="dp-wd-f-id" value="${esc(fId)}">
+        <div class="dp-field"><span class="dp-label">服装名称</span><input class="dp-input" id="dp-wd-f-title" value="${esc(fTitle)}" placeholder="如：绯红高开衩丝绒旗袍（点下方词库+服装可自动填入）"></div>
         <div class="dp-grid-2">
           <div class="dp-field">
             <span class="dp-label">着装风格</span>
             <select class="dp-select" id="dp-wd-f-style">
-              ${['都会系', '和风系', '古风系', '夜场私密'].map(s => `<option value="${s}" ${(editingItem?.style || '都会系') === s ? 'selected' : ''}>${s}</option>`).join('')}
+              ${['都会系', '和风系', '古风系', '夜场私密'].map(s => `<option value="${s}" ${fStyle === s ? 'selected' : ''}>${s}</option>`).join('')}
             </select>
           </div>
           <div class="dp-field">
             <span class="dp-label">双区归属</span>
             <select class="dp-select" id="dp-wd-f-zone">
-              ${['日常', '藏品'].map(z => `<option value="${z}" ${(editingItem?.zone || '日常') === z ? 'selected' : ''}>${z}</option>`).join('')}
+              ${['日常', '藏品'].map(z => `<option value="${z}" ${fZone === z ? 'selected' : ''}>${z}</option>`).join('')}
             </select>
           </div>
         </div>
         <div class="dp-grid-2">
-          <div class="dp-field"><span class="dp-label">丝袜款型</span><input class="dp-input" id="dp-wd-f-silk" value="${esc(editingItem?.silkType || '超薄油亮连裤袜')}"></div>
-          <div class="dp-field"><span class="dp-label">丝袜颜色</span><input class="dp-input" id="dp-wd-f-silkcol" value="${esc(editingItem?.silkColor || '纯黑')}"></div>
+          <div class="dp-field"><span class="dp-label">丝袜款型</span><input class="dp-input" id="dp-wd-f-silk" value="${esc(fSilk)}"></div>
+          <div class="dp-field"><span class="dp-label">丝袜颜色</span><input class="dp-input" id="dp-wd-f-silkcol" value="${esc(fSilkCol)}"></div>
         </div>
         <div class="dp-grid-2">
-          <div class="dp-field"><span class="dp-label">长手套款式</span><input class="dp-input" id="dp-wd-f-gloves" value="${esc(editingItem?.gloves || '真丝及肘长手套')}"></div>
-          <div class="dp-field"><span class="dp-label">高跟鞋与跟高cm</span><input class="dp-input" id="dp-wd-f-shoes" value="${esc(editingItem?.shoes || '尖头细高跟')}"></div>
+          <div class="dp-field"><span class="dp-label">长手套款式</span><input class="dp-input" id="dp-wd-f-gloves" value="${esc(fGloves)}"></div>
+          <div class="dp-field"><span class="dp-label">高跟鞋与跟高cm</span><input class="dp-input" id="dp-wd-f-shoes" value="${esc(fShoes)}"></div>
         </div>
-        <div class="dp-field"><span class="dp-label">外搭与内裤（或留空默认）</span><input class="dp-input" id="dp-wd-f-panty" value="${esc(editingItem?.panty || '半透蕾丝T字内裤')}"></div>
-        <div class="dp-field"><span class="dp-label">中文细节描述</span><textarea class="dp-textarea" id="dp-wd-f-desc" style="min-height:80px">${esc(editingItem?.desc || '')}</textarea></div>
-        <div class="dp-field"><span class="dp-label">NovelAI V4.5 (N5) 英文服装标签（留空则自动由中文描述转换）</span><textarea class="dp-textarea" id="dp-wd-f-nai" style="min-height:66px;font-family:monospace;font-size:11px">${esc(editingItem?.naiTags || '')}</textarea></div>
-        ${renderPromptLabHtml({ targetId: 'dp-wd-f-nai', poseSys: ui.labPoseSys, outfitCat: ui.labOutfitCat })}
+        <div class="dp-field"><span class="dp-label">外搭与内裤（或留空默认）</span><input class="dp-input" id="dp-wd-f-panty" value="${esc(fPanty)}"></div>
+        <div class="dp-field"><span class="dp-label">中文细节描述（内置词库会自动生成【上装/连身】【袜履】【材质】描述）</span><textarea class="dp-textarea" id="dp-wd-f-desc" style="min-height:82px">${esc(fDesc)}</textarea></div>
+        <div class="dp-field"><span class="dp-label">NovelAI V4.5 (N5) 英文服装标签（留空则自动由中文描述转换）</span><textarea class="dp-textarea" id="dp-wd-f-nai" style="min-height:66px;font-family:monospace;font-size:11px">${esc(fNai)}</textarea></div>
+        ${renderPromptLabHtml({ targetId: 'dp-wd-f-nai', poseSys: ui.labPoseSys, outfitCat: ui.labOutfitCat, forWardrobe: true })}
+
+        <div class="dp-kv" style="margin-top:8px;background:#0a0d16">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:4px">
+            <b style="color:#fbcfe8">保存前先看生图效果 / 完整提示词预览</b>
+            <button type="button" class="dp-btn sm" data-act="wd-draft-toggle-prompt">${ui.wdDraftShowPrompt ? '收起完整词' : '👁 显示完整生图词'}</button>
+          </div>
+          <div class="dp-field" style="margin-bottom:6px">
+            <span class="dp-label">试穿模特角色（决定人种/发色/身材锚点，可选）</span>
+            <select class="dp-select" id="dp-wd-draft-char">
+              <option value="">-- 通用成人女性模特 --</option>
+              ${allChars.slice(0, 60).map(c => `<option value="${esc(c.name)}" ${c.name === targetName ? 'selected' : ''}>${esc(c.name)} · ${esc((c.rank || c.role || '').slice(0, 14))}</option>`).join('')}
+            </select>
+          </div>
+          ${ui.wdDraftShowPrompt ? `
+            <textarea class="dp-textarea" id="dp-wd-draft-full-prompt" style="min-height:68px;font-family:monospace;font-size:10.5px;color:#e0f2fe;margin-bottom:6px">${esc(draftFullPrompt)}</textarea>
+          ` : ''}
+          ${draftImgUrl ? `
+            <div style="display:flex;align-items:center;gap:10px;margin:6px 0">
+              <img src="${draftImgUrl}" alt="草稿预览" style="width:86px;height:114px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.5);cursor:pointer" data-act="open-lightbox" data-img-id="${esc(ui.wardrobeDraftImgId)}">
+              <div style="flex:1;min-width:0">
+                <div class="dp-sub" style="color:#a7f3d0;font-weight:700">预览图已就绪！点击「保存服装到衣柜」会自动把此图绑定为该套装封面。</div>
+                <button type="button" class="dp-btn danger sm" style="margin-top:5px" data-act="wd-draft-clear-img">放弃此预览图</button>
+              </div>
+            </div>
+          ` : ''}
+          <div class="dp-row" style="gap:6px">
+            <button type="button" class="dp-btn primary sm" data-act="wd-draft-preview">${ico('image')}保存前先生成预览图</button>
+            ${ui.wdDraftShowPrompt ? `<button type="button" class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-draft-full-prompt">${ico('copy')}复制完整词</button>` : ''}
+          </div>
+        </div>
+
         <div class="dp-row" style="margin-top:8px">
-          <button class="dp-btn emerald full" data-act="wd-save-item">保存服装到衣柜</button>
-          ${editingItem ? `<button class="dp-btn sm" data-act="wd-cancel-edit">取消编辑</button>` : ''}
+          <button class="dp-btn emerald full" data-act="wd-save-item">保存服装到衣柜${draftImgUrl ? '（自动附带预览图）' : ''}</button>
+          ${(editingItem || draft) ? `<button class="dp-btn sm" data-act="wd-cancel-edit">取消/清空</button>` : ''}
         </div>
       </div>
     ` : ''}
@@ -774,6 +962,74 @@ export async function equipOutfitToCharacter(targetName, itemId) {
 
   pushPendingMainEvent(`衣柜更衣·${targetName}`, `主角亲自为【${targetName}】挑选并换上了【${it.title}】（${it.style}，${it.silkColor || ''}${it.silkType || ''}，配${it.gloves || '长手套'}与${it.heelCm || 10}cm高跟）。`);
   return { wroteMvu, item: it, naiPrompt: nextPrompt };
+}
+
+export async function removeMvuWardrobeEntry(targetName, idx) {
+  if (!targetName) throw new Error('请先选择角色');
+  const i = Number(idx);
+  let removedLine = '';
+  await writeMvuVars((d) => {
+    const m = d.魔导士?.[targetName];
+    if (!m?.外观 || !Array.isArray(m.外观.衣柜)) return;
+    if (i >= 0 && i < m.外观.衣柜.length) {
+      removedLine = String(m.外观.衣柜[i] || '');
+      m.外观.衣柜.splice(i, 1);
+    }
+  });
+  return removedLine;
+}
+
+export async function removeOutfitFromAllMvuWardrobes(itemTitle) {
+  const cleanTitle = String(itemTitle || '').trim();
+  if (!cleanTitle) return 0;
+  let removedCount = 0;
+  try {
+    const sd = readMvuVars().stat_data;
+    if (!sd?.魔导士) return 0;
+    const hasMatch = Object.values(sd.魔导士).some(m => Array.isArray(m?.外观?.衣柜) && m.外观.衣柜.some(line => String(line).includes(cleanTitle)));
+    if (!hasMatch) return 0;
+    await writeMvuVars((d) => {
+      for (const m of Object.values(d.魔导士 || {})) {
+        if (m?.外观 && Array.isArray(m.外观.衣柜)) {
+          const before = m.外观.衣柜.length;
+          m.外观.衣柜 = m.外观.衣柜.filter(line => !String(line).includes(cleanTitle));
+          removedCount += Math.max(0, before - m.外观.衣柜.length);
+        }
+      }
+    });
+  } catch {}
+  return removedCount;
+}
+
+export async function previewCustomNaiPrompt(targetName, rawPrompt, itemId = '') {
+  const clean = sanitizeNai45Tags(rawPrompt || '');
+  if (!clean) throw new Error('提示词不能为空');
+  const ch = targetName ? collectUnifiedCharacters().find(c => c.name === targetName) : null;
+  const prompt = applyRaceWeightsToPrompt(clean, `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`, ch?.name || '');
+  const rec = await generateViaChatu8(prompt, { target: targetName || '穿搭定制', tag: '自定义提示词生图' });
+  if (rec && rec.id) {
+    if (itemId) attachImageToOutfit(itemId, rec.id, true);
+    if (targetName) saveCharacterMedia(targetName, rec.id, false);
+  }
+  return { rec, prompt };
+}
+
+export async function previewDraftOutfitNai(targetName, draftObj) {
+  const ch = targetName ? collectUnifiedCharacters().find(c => c.name === targetName) : null;
+  const fakeItem = {
+    title: draftObj?.title || '定制新套装',
+    desc: draftObj?.desc || '',
+    silkType: draftObj?.silkType || '',
+    silkColor: draftObj?.silkColor || '',
+    gloves: draftObj?.gloves || '',
+    shoes: draftObj?.shoes || '',
+    panty: draftObj?.panty || '',
+    naiTags: draftObj?.naiTags ? sanitizeNai45Tags(draftObj.naiTags) : ''
+  };
+  const prompt = composeOutfitNaiPrompt(ch, fakeItem, 0);
+  const rec = await generateViaChatu8(prompt, { target: targetName || fakeItem.title, tag: '添置草稿预览' });
+  if (rec && rec.id && targetName) saveCharacterMedia(targetName, rec.id, false);
+  return { rec, prompt };
 }
 
 export async function setCharacterSilkDamageMvu(targetName, lvl) {
@@ -896,24 +1152,127 @@ export async function apiGenerateWardrobeOutfit(requestText) {
   return newItem;
 }
 
+export function buildMixSlotCandidates(slotKey, allItems = []) {
+  const seenLabels = new Set();
+  const out = [];
+  const push = (value, label, item, segDesc) => {
+    const cleanLabel = String(label || '').trim();
+    if (!cleanLabel || seenLabels.has(cleanLabel)) return;
+    seenLabels.add(cleanLabel);
+    out.push({ value, label: cleanLabel, item, segDesc });
+  };
+
+  // 1) Explicit split single-part items or items matching wearSlot directly
+  for (const it of allItems) {
+    if (!it) continue;
+    const s = inferItemSlot(it);
+    if (s === slotKey) {
+      const parsed = parseBracketParts(it.desc || '').find(p => p.slot === slotKey);
+      push(it.id, it.title, it, parsed ? parsed.text : (it.desc || it.title));
+    }
+  }
+
+  // 2) Virtual single parts cleanly extracted from full outfits (zero cross-slot pollution!)
+  for (const it of allItems) {
+    if (!it) continue;
+    const parts = parseBracketParts(it.desc || '');
+    const matchPart = parts.find(p => p.slot === slotKey);
+
+    if (slotKey === 'outer') {
+      if (matchPart) push(`vpart::${it.id}::outer`, `${it.outer && it.outer !== '无' ? it.outer : it.title + '·外搭'}`, it, matchPart.text);
+      else if (it.outer && it.outer !== '无') push(`vpart::${it.id}::outer`, it.outer, it, it.outer);
+    } else if (slotKey === 'top') {
+      if (matchPart) push(`vpart::${it.id}::top`, `${it.top || it.title}（上装）`, it, matchPart.text);
+      else if (inferItemSlot(it) === 'outfit' && it.top && !/连体|旗袍|泳衣|兔女郎|女仆|毛衣裙|连衣裙/.test(`${it.top} ${it.title}`)) {
+        push(`vpart::${it.id}::top`, it.top, it, it.top);
+      }
+    } else if (slotKey === 'bottom') {
+      if (matchPart) push(`vpart::${it.id}::bottom`, `${it.title}·下装`, it, matchPart.text);
+      else if (/包臀|短裙|袴|短裤|热裤/.test(`${it.title} ${it.desc}`)) {
+        const m = String(it.desc || '').match(/配([^，。｜]*(?:包臀短裙|短裙|迷你裙|短袴|长裙|热裤)[^，。｜]*)/);
+        const seg = m ? m[1] : (/包臀/.test(it.title) ? '高腰紧身包臀短裙' : '超短百褶迷你裙');
+        push(`vpart::${it.id}::bottom`, `${seg}`, it, seg);
+      }
+    } else if (slotKey === 'dress') {
+      if (matchPart) push(`vpart::${it.id}::dress`, `${it.title}`, it, matchPart.text);
+      else if (/连衣裙|连身|旗袍|泳衣|死库水|兔女郎|女仆|毛衣裙|浴衣|振袖|礼服/.test(`${it.title} ${it.category || ''}`)) {
+        push(`vpart::${it.id}::dress`, it.title, it, it.desc || it.title);
+      }
+    } else if (slotKey === 'inner') {
+      if (matchPart) push(`vpart::${it.id}::inner`, `${it.panty && it.panty !== '无' ? it.panty : it.title + '·内衣'}`, it, matchPart.text);
+      else if (it.panty && !/^无/.test(it.panty)) push(`vpart::${it.id}::inner`, it.panty, it, it.panty);
+    } else if (slotKey === 'socks') {
+      if (it.silkType && !/^无/.test(it.silkType)) {
+        const lb = `${it.silkColor || ''}${it.silkTexture ? it.silkTexture.replace(/极薄透肉|高光油亮/g, s => s) : ''}${it.silkType}`;
+        push(`vpart::${it.id}::socks`, lb, it, `${it.silkColor || ''}${it.silkTexture || ''}${it.silkType}`);
+      } else if (matchPart) {
+        push(`vpart::${it.id}::socks`, matchPart.text.slice(0, 24), it, matchPart.text);
+      }
+    } else if (slotKey === 'shoes') {
+      if (it.shoes && !/^无/.test(it.shoes)) {
+        const lb = `${it.shoes}(${it.heelCm || 10}cm)`;
+        push(`vpart::${it.id}::shoes`, lb, it, lb);
+      } else if (matchPart) {
+        push(`vpart::${it.id}::shoes`, matchPart.text.slice(0, 24), it, matchPart.text);
+      }
+    } else if (slotKey === 'accessory') {
+      if (it.gloves && !/^无/.test(it.gloves)) {
+        const lb = `${it.glovesColor || ''}${it.gloves}`;
+        push(`vpart::${it.id}::accessory`, lb, it, lb);
+      } else if (matchPart) {
+        push(`vpart::${it.id}::accessory`, matchPart.text.slice(0, 24), it, matchPart.text);
+      }
+    }
+  }
+  return out;
+}
+
+function resolveMixSlotChoice(slotKey, rawVal, allItems) {
+  if (!rawVal) return null;
+  if (String(rawVal).startsWith('vpart::')) {
+    const [, itemId, vSlotRaw] = String(rawVal).split('::');
+    const vSlot = vSlotRaw || slotKey;
+    const cands = buildMixSlotCandidates(vSlot, allItems);
+    const hit = cands.find(c => c.value === rawVal);
+    if (hit) return { item: hit.item, label: hit.label, segDesc: hit.segDesc, isVirtual: true };
+    const fb = (allItems || []).find(x => x.id === itemId);
+    if (fb) {
+      let label = '';
+      if (vSlot === 'shoes' && fb.shoes) label = `${fb.shoes}(${fb.heelCm || 10}cm)`;
+      else if (vSlot === 'socks' && fb.silkType) label = `${fb.silkColor || ''}${fb.silkTexture || ''}${fb.silkType}`;
+      else if (vSlot === 'accessory' && fb.gloves) label = `${fb.glovesColor || ''}${fb.gloves}`;
+      else if (vSlot === 'outer' && fb.outer && fb.outer !== '无') label = fb.outer;
+      else if (vSlot === 'inner' && fb.panty && !/^无/.test(fb.panty)) label = fb.panty;
+      else if (vSlot === 'top' && fb.top) label = fb.top;
+      else label = fb.title;
+      return { item: fb, label, segDesc: label, isVirtual: true };
+    }
+    return null;
+  }
+  const it = (allItems || []).find(x => x.id === rawVal);
+  if (!it) return null;
+  const parsed = parseBracketParts(it.desc || '').find(p => p.slot === slotKey);
+  return { item: it, label: it.title, segDesc: parsed ? parsed.text : (it.desc || it.title), isVirtual: !!parsed };
+}
+
 export function composeMixMatchSummary(slotsObj, allItems, charObj, damageStage = 0) {
   const picked = [];
   const zhParts = [];
   const naiParts = [];
   for (const slot of WARDROBE_SLOTS) {
-    const id = slotsObj?.[slot.key];
-    if (!id) continue;
-    const it = (allItems || []).find(x => x.id === id);
-    if (!it) continue;
-    const parsed = parseBracketParts(it.desc || '').find(p => p.slot === slot.key);
-    const segDesc = parsed ? parsed.text : (it.desc || it.title);
-    picked.push({ slot: slot.key, label: slot.label, item: it, segDesc });
-    zhParts.push(`【${slot.label}】${it.title}：${segDesc.slice(0, 80)}`);
-    const rawNai = it.naiTags || chineseOutfitToNaiTags(it.title, segDesc, it.tags);
-    naiParts.push(rawNai);
+    const val = slotsObj?.[slot.key];
+    if (!val) continue;
+    const resolved = resolveMixSlotChoice(slot.key, val, allItems);
+    if (!resolved) continue;
+    picked.push({ slot: slot.key, label: slot.label, partTitle: resolved.label, item: resolved.item, segDesc: resolved.segDesc });
+    zhParts.push(`【${slot.label}】${resolved.label}${resolved.segDesc && resolved.segDesc !== resolved.label ? `：${resolved.segDesc.slice(0, 60)}` : ''}`);
+    const partNai = (!resolved.isVirtual && inferItemSlot(resolved.item) === slot.key && resolved.item.naiTags)
+      ? resolved.item.naiTags
+      : chineseOutfitToNaiTags(resolved.label, resolved.segDesc, [], { partOnly: slot.key });
+    if (partNai) naiParts.push(partNai);
   }
   const fakeItem = {
-    title: picked.map(p => p.item.title).join('+'),
+    title: picked.map(p => p.partTitle).join('+'),
     naiTags: sanitizeNai45Tags(naiParts.join(', '))
   };
   return {
@@ -975,14 +1334,15 @@ export async function saveMixMatchAsOutfit() {
   const items = ensureWardrobeSeeded();
   const summary = composeMixMatchSummary(st.wardrobeMixSlots || {}, items, null, 0);
   if (!summary.pickedCount) throw new Error('请至少在混搭台选择 1 个部位的单品');
-  const title = `混搭·${summary.picked.slice(0, 3).map(p => p.item.title.split('·')[0].slice(0, 8)).join('+')}`;
+  const title = `混搭·${summary.picked.slice(0, 3).map(p => p.partTitle.split('·')[0].slice(0, 8)).join('+')}`;
+  const previewImgId = st.wardrobeMixPreviewImgId || '';
   const newItem = {
     id: 'wd_mix_' + Date.now().toString(36),
     title,
     style: summary.picked[0]?.item?.style || '都会系',
     category: '套装',
     zone: summary.picked.some(p => p.item.zone === '藏品') ? '藏品' : '日常',
-    top: summary.picked.find(p => p.slot === 'top' || p.slot === 'dress')?.item?.title || title,
+    top: summary.picked.find(p => p.slot === 'top' || p.slot === 'dress')?.partTitle || title,
     silkType: summary.picked.find(p => p.slot === 'socks')?.item?.silkType || '超薄油亮连裤袜',
     silkColor: summary.picked.find(p => p.slot === 'socks')?.item?.silkColor || '纯黑',
     silkTexture: summary.picked.find(p => p.slot === 'socks')?.item?.silkTexture || '高光油亮水光丝',
@@ -990,12 +1350,13 @@ export async function saveMixMatchAsOutfit() {
     glovesColor: summary.picked.find(p => p.slot === 'accessory')?.item?.glovesColor || '纯黑',
     shoes: summary.picked.find(p => p.slot === 'shoes')?.item?.shoes || '尖头细高跟',
     heelCm: summary.picked.find(p => p.slot === 'shoes')?.item?.heelCm || 10,
-    outer: summary.picked.find(p => p.slot === 'outer')?.item?.title || '无',
-    panty: summary.picked.find(p => p.slot === 'inner')?.item?.title || '半透蕾丝内裤',
+    outer: summary.picked.find(p => p.slot === 'outer')?.partTitle || '无',
+    panty: summary.picked.find(p => p.slot === 'inner')?.partTitle || '半透蕾丝内裤',
     desc: summary.zhSummary,
     tags: ['8槽混搭', ...summary.picked.map(p => p.label)],
     naiTags: summary.naiTags,
-    imgIds: [],
+    imgId: previewImgId,
+    imgIds: previewImgId ? [previewImgId] : [],
     activeImgIdx: 0
   };
   st.wardrobeItems = [newItem, ...items];
@@ -1008,16 +1369,26 @@ export async function equipMixMatchToCharacter(targetName) {
   return equipOutfitToCharacter(targetName, item.id);
 }
 
-export async function previewMixMatchNai(targetName, includeDamage = false) {
+export async function previewMixMatchNai(targetName, includeDamage = false, customPrompt = '') {
   const st = loadPhoneState();
   const items = ensureWardrobeSeeded();
   const ch = targetName ? collectUnifiedCharacters().find(c => c.name === targetName) : null;
   const dmg = includeDamage ? Number(readMvuVars().stat_data?.魔导士?.[targetName]?.外观?.丝袜破损阶段 ?? 0) : 0;
   const sum = composeMixMatchSummary(st.wardrobeMixSlots || {}, items, ch, dmg);
   if (!sum.pickedCount) throw new Error('请至少选择 1 个混搭部位');
-  const rec = await generateViaChatu8(sum.naiPrompt, { target: targetName || '混搭穿搭', tag: '8槽混搭预览' });
-  if (rec && rec.id && targetName) saveCharacterMedia(targetName, rec.id, false);
-  return { rec, prompt: sum.naiPrompt };
+  const prompt = customPrompt && String(customPrompt).trim()
+    ? applyRaceWeightsToPrompt(sanitizeNai45Tags(customPrompt), `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`, ch?.name || '')
+    : sum.naiPrompt;
+  const rec = await generateViaChatu8(prompt, { target: targetName || '混搭穿搭', tag: '8槽混搭预览' });
+  if (rec && rec.id) {
+    const stNow = loadPhoneState();
+    stNow.wardrobeMixPreviewImgId = rec.id;
+    stNow.wardrobeMixPreviewTarget = targetName || '混搭穿搭';
+    stNow.wardrobeMixPreviewPrompt = prompt;
+    savePhoneState(stNow);
+    if (targetName) saveCharacterMedia(targetName, rec.id, false);
+  }
+  return { rec, prompt };
 }
 
 export async function generateMultiViewImages(targetName, itemId = '', mode = 'multiview', includeDamage = false) {

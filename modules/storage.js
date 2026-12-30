@@ -504,6 +504,8 @@ const DB_NAME = 'SakurainDarkPhoneGallery';
 const STORE_NAME = 'images';
 let _dbPromise = null;
 const _imgMemCache = new Map();
+let _galleryListCache = null;
+let _galleryListLoading = null;
 
 function openImgDb() {
   if (_dbPromise) return _dbPromise;
@@ -541,6 +543,9 @@ export async function saveGalleryImage(meta) {
   const id = meta.id || ('img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
   const rec = { id, ts: Date.now(), target: meta.target || '暗网藏品', tag: meta.tag || '通用', prompt: meta.prompt || '', dataUrl: meta.dataUrl };
   if (rec.dataUrl) _imgMemCache.set(id, rec.dataUrl);
+  if (Array.isArray(_galleryListCache)) {
+    _galleryListCache = [rec, ..._galleryListCache.filter(x => x && x.id !== id)];
+  }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).put(rec);
@@ -565,22 +570,39 @@ export async function getGalleryImage(id) {
   });
 }
 
-export async function listGalleryImages() {
-  const db = await openImgDb();
-  return new Promise((resolve) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const req = tx.objectStore(STORE_NAME).getAll();
-    req.onsuccess = () => {
-      const list = (req.result || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-      list.forEach(r => { if (r && r.id && r.dataUrl) _imgMemCache.set(r.id, r.dataUrl); });
-      resolve(list);
-    };
-    req.onerror = () => resolve([]);
-  });
+export async function listGalleryImages(forceReload = false) {
+  if (!forceReload && Array.isArray(_galleryListCache)) {
+    return _galleryListCache;
+  }
+  if (!forceReload && _galleryListLoading) {
+    return _galleryListLoading;
+  }
+  _galleryListLoading = (async () => {
+    try {
+      const db = await openImgDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => {
+          const list = (req.result || []).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+          list.forEach(r => { if (r && r.id && r.dataUrl) _imgMemCache.set(r.id, r.dataUrl); });
+          _galleryListCache = list;
+          resolve(list);
+        };
+        req.onerror = () => resolve([]);
+      });
+    } finally {
+      _galleryListLoading = null;
+    }
+  })();
+  return _galleryListLoading;
 }
 
 export async function deleteGalleryImage(id) {
   _imgMemCache.delete(id);
+  if (Array.isArray(_galleryListCache)) {
+    _galleryListCache = _galleryListCache.filter(x => x && x.id !== id);
+  }
   const db = await openImgDb();
   return new Promise((resolve) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -590,11 +612,15 @@ export async function deleteGalleryImage(id) {
   });
 }
 
+export function computeGalleryStatsFromList(list = []) {
+  let bytes = 0;
+  for (const r of list) bytes += String(r?.dataUrl || '').length;
+  return { count: list.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
+}
+
 export async function getGalleryStats() {
   const list = await listGalleryImages();
-  let bytes = 0;
-  for (const r of list) bytes += String(r.dataUrl || '').length;
-  return { count: list.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
+  return computeGalleryStatsFromList(list);
 }
 
 export function setCharacterAvatarFromImage(name, imgId) {
@@ -710,6 +736,7 @@ export async function pruneOrphanGalleryImages() {
 
 export async function clearAllGalleryImages() {
   _imgMemCache.clear();
+  _galleryListCache = [];
   const db = await openImgDb();
   return new Promise((resolve) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
