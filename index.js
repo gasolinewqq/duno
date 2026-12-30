@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.2.3 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.2.4 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -55,7 +55,8 @@ import {
   splitOutfitIntoParts, saveMixMatchAsOutfit, equipMixMatchToCharacter, previewMixMatchNai,
   generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
   removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
-  buildMixSlotCandidates, composeWardrobeFormNaiTags, retranslateAllWardrobeItems
+  buildMixSlotCandidates, composeWardrobeFormNaiTags, retranslateAllWardrobeItems,
+  aiTranslateOutfitToNaiTags, aiRetagWardrobeItem
 } from './modules/apps_wardrobe.js';
 import {
   applyPresetToPrompt, POSE_PRESETS, CAMERA_ANGLES, NSFW_STYLE_MODIFIERS, OUTFIT_PRESETS,
@@ -2234,6 +2235,28 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'wd-ai-retag') {
+    const id = el.dataset.id;
+    await runBusy('正在调用 API 按中文服装详情精译 NovelAI 标签...', async () => {
+      const it = await aiRetagWardrobeItem(id);
+      showToast(`已由 API 精译【${it.title}】的 NAI 4.5 服装标签！`);
+    });
+    return;
+  }
+  if (act === 'wd-draft-ai-retag') {
+    const d = captureWardrobeDraftForm();
+    if (!d) return;
+    await runBusy('正在调用 API 按表单中文描述精译 NAI 服装标签...', async () => {
+      const extra = `${d.silkColor || ''}${d.silkType || ''}, ${d.gloves || ''}, ${d.shoes || ''}, ${d.panty || ''}`;
+      const tags = await aiTranslateOutfitToNaiTags(d.title || '定制服装', d.desc || '', extra);
+      d.naiTags = tags;
+      ui.wardrobeDraftForm = d;
+      const ta = document.getElementById('dp-wd-f-nai');
+      if (ta) ta.value = tags;
+      showToast('已由 API 精译表单服装描述并填入英文标签框！');
+    });
+    return;
+  }
   if (act === 'wd-draft-sync-nai') {
     const d = captureWardrobeDraftForm();
     if (!d) return;
@@ -2807,7 +2830,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.2.3)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.2.4)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3192,7 +3215,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.2.3] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.2.4] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

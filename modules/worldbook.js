@@ -545,21 +545,34 @@ export async function refreshParsedWorldbook(force = false) {
     // 5. 发妆 & 着装 & 体型
     const hList = parseHairEntries(wiHair);
     if (hList.length >= 6) { pools.hairList = hList; parsedEntriesCount++; }
+    const detMap = {};
     if (wiWear) {
-      const tops = [...wiWear.matchAll(/^\s{2,6}([^\s\[\]:：—]{3,24})\s+\[(?:全境界|一阶|二阶|三阶|四阶)/gm)]
-        .map(m => m[1].trim())
-        .filter(x => !/^(丝袜|材质|颜色|手套|鞋跟|内裤|暴露铁律|轮换)/.test(x));
+      const tops = [];
+      for (const m of wiWear.matchAll(/^\s{2,6}([^\s\[\]:：—]{3,24})\s+\[(?:全境界|一阶|二阶|三阶|四阶)[^\]]*\](.*)$/gm)) {
+        const name = m[1].trim();
+        if (/^(丝袜|材质|颜色|手套|鞋跟|内裤|暴露铁律|轮换)/.test(name)) continue;
+        tops.push(name);
+        const inlineDesc = String(m[2] || '').replace(/^[\s—\-:：|｜]+/, '').trim();
+        if (inlineDesc && !detMap[name]) detMap[name] = inlineDesc;
+      }
       if (tops.length >= 6) { pools.top = [...new Set(tops)]; parsedEntriesCount++; }
     }
-    const wiExtDet = byName['世界观/抽签库_扩展服装详情'] || '';
+    const wiExtDet = byName['世界观/抽签库_扩展服装详情']
+      || Object.entries(byName).find(([k]) => /扩展服装详情/.test(k))?.[1]
+      || '';
     if (wiExtDet) {
-      const detMap = {};
       for (const ln of wiExtDet.split('\n')) {
         const sep = ln.indexOf(' ||| ');
-        if (sep > 0) detMap[ln.slice(0, sep).trim()] = ln.slice(sep + 5).trim();
+        if (sep > 0) {
+          const k = ln.slice(0, sep).trim();
+          const v = ln.slice(sep + 5).trim();
+          detMap[k] = v;
+          const kBase = k.split(/[（(]/)[0].trim();
+          if (kBase && !detMap[kBase]) detMap[kBase] = v;
+        }
       }
-      if (Object.keys(detMap).length) pools.dressDetailMap = detMap;
     }
+    if (Object.keys(detMap).length) pools.dressDetailMap = detMap;
     if (wiBody) {
       const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+([E-L]\s*\/\s*\d[^\n]*)/gm)].map(m => `${m[1].trim()}(${m[2].replace(/\s+/g, '').split('/').slice(0, 2).join('/')})`);
       if (bMatches.length >= 6) { pools.body = [...new Set(bMatches)]; parsedEntriesCount++; }
@@ -1333,8 +1346,9 @@ export function rollFullSkeleton(pools, opts = {}) {
   const shoesPicked = pick(pools.sho) || '尖头细高跟';
   const heelPicked = pick(pools.hei) || '10cm';
   const braPicked = pick(pools.bra) || '半透明平角蕾丝内裤';
-  const topKey = String(topPicked).split('（')[0].trim();
-  const topDetail = (pools.dressDetailMap && pools.dressDetailMap[topKey]) || '';
+  const topKey = String(topPicked).split(/[（(]/)[0].trim();
+  const detMap = pools.dressDetailMap || {};
+  const topDetail = detMap[topPicked] || detMap[topKey] || detMap[topKey.replace(/\s+/g, '')] || '';
 
   const sk = {
     name: nm,
