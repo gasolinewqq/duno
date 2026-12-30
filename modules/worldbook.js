@@ -546,8 +546,19 @@ export async function refreshParsedWorldbook(force = false) {
     const hList = parseHairEntries(wiHair);
     if (hList.length >= 6) { pools.hairList = hList; parsedEntriesCount++; }
     if (wiWear) {
-      const tops = [...wiWear.matchAll(/^\s{2,6}([^\s\[\]:：]{4,18})\s+\[(?:全境界|一阶|二阶|三阶)/gm)].map(m => m[1].trim());
+      const tops = [...wiWear.matchAll(/^\s{2,6}([^\s\[\]:：—]{3,24})\s+\[(?:全境界|一阶|二阶|三阶|四阶)/gm)]
+        .map(m => m[1].trim())
+        .filter(x => !/^(丝袜|材质|颜色|手套|鞋跟|内裤|暴露铁律|轮换)/.test(x));
       if (tops.length >= 6) { pools.top = [...new Set(tops)]; parsedEntriesCount++; }
+    }
+    const wiExtDet = byName['世界观/抽签库_扩展服装详情'] || '';
+    if (wiExtDet) {
+      const detMap = {};
+      for (const ln of wiExtDet.split('\n')) {
+        const sep = ln.indexOf(' ||| ');
+        if (sep > 0) detMap[ln.slice(0, sep).trim()] = ln.slice(sep + 5).trim();
+      }
+      if (Object.keys(detMap).length) pools.dressDetailMap = detMap;
     }
     if (wiBody) {
       const bMatches = [...wiBody.matchAll(/^\s*([^\s\|\n]{2,8}型)\s+([E-L]\s*\/\s*\d[^\n]*)/gm)].map(m => `${m[1].trim()}(${m[2].replace(/\s+/g, '').split('/').slice(0, 2).join('/')})`);
@@ -1138,6 +1149,16 @@ export function rollFullSkeleton(pools, opts = {}) {
   const eCol = pick(pools.eyeCol);
   const identitySummary = `${gradeLabel}｜战斗:${combatClass}｜${jobType}:${socialJob}`;
 
+  const topPicked = pick(pools.top) || '白衬衫包臀套装';
+  const silkTypePicked = pick(pools.silk) || '油光连裤丝袜';
+  const silkDenPicked = pick(pools.den) || '极薄透肉';
+  const glovesPicked = pick(pools.glv) || '标准贴臂长手套';
+  const shoesPicked = pick(pools.sho) || '尖头细高跟';
+  const heelPicked = pick(pools.hei) || '10cm';
+  const braPicked = pick(pools.bra) || '半透明平角蕾丝内裤';
+  const topKey = String(topPicked).split('（')[0].trim();
+  const topDetail = (pools.dressDetailMap && pools.dressDetailMap[topKey]) || '';
+
   const sk = {
     name: nm,
     age,
@@ -1162,9 +1183,18 @@ export function rollFullSkeleton(pools, opts = {}) {
     will,
     hairName: hairObj.name,
     hairImg: hairObj.img,
+    top: topPicked,
+    topDetail,
+    silkType: silkTypePicked,
+    silkCol: skCol,
+    silkDen: silkDenPicked,
+    gloves: glovesPicked,
+    shoes: shoesPicked,
+    heel: heelPicked,
+    bra: braPicked,
     personality: `底色[${pick(pools.base)}] · 主色调[${tone1}/${tone2}] · 点缀[${pick(pools.dot)}] · 色气点[${kink1}/${kink2}]`,
     faceHair: `血统:${raceLabel} · 脸型:${faceShape} · 气质:${pick(pools.temper)} · 记忆点[${pick(pools.memo)}] · 发型:${hairObj.name} · 发:${hCol}(${pick(pools.hairCraft)}) · 眸:${pick(pools.eyeShape)}/${eCol}/${pick(pools.pupilType)} · 肤:${skin}·${pick(pools.skinQ)}`,
-    outfit: `上衣:${pick(pools.top)} · 丝袜:${skCol}${pick(pools.den)}${pick(pools.silk)} · 长手套:${pick(pools.glv)}(${skCol}) · 鞋:${pick(pools.sho)}(${pick(pools.hei)}) · 内衣:${pick(pools.bra)}`,
+    outfit: `上衣:${topPicked} · 丝袜:${skCol}${silkDenPicked}${silkTypePicked} · 长手套:${glovesPicked}(${skCol}) · 鞋:${shoesPicked}(${heelPicked}) · 内衣:${braPicked}`,
     meiki5d: `屄:${pick(pools.mqi)} ｜ 口:${pick(pools.mqiOral)} ｜ 肛:${pick(pools.mqiAnal)} ｜ 臀:${pick(pools.mqiHip)}`
   };
   sk.imgPromptHint = buildNai45Prompt(sk, opts.extraScene || 'soft luxury interior lighting');

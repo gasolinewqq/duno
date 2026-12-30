@@ -41,6 +41,105 @@ export const WORLDBOOK_CLUBS = [
   { name: '田径与足球部', kind: '兴趣社团', faction: '学院体育系', desc: '汗水淋漓的紧身运动短裤与赛后 CAD 肌群排酸拉伸区的绝佳据点。', match: /田径|足球|体育/ }
 ];
 
+const DEFAULT_CLUB_LORE_PRESETS = {
+  '水泳部': {
+    社团理念: '以高导魔竞速泳装锤炼魔导呼吸与水中魔力传导效率。',
+    平时安排: '周二、周四放学后恒温室内泳池水下魔导耐力训与更衣室 CAD 排酸检查。',
+    周末安排: '周六上午跨校水上竞速交流赛，午后开放社员专属恒温汤池放松。',
+    成员待遇: '免费配发高导魔极薄光面竞速死库水、独立恒温泳池晚间钥匙与护发香氛套装。',
+    独有潜规则: '晚间清场后的恒温泳池与雾气更衣室严禁监控，部活顾问允许以「心肺/水压回路监测」名义开展一对一贴身留训。',
+    活动列表: [
+      { 活动名: '恒温泳池闭馆水下耐力留训', 时段: '放学后傍晚', 地点: '圣樱恒温室内泳池', 内容详情: '全员换穿高叉光面竞速泳衣测试水下魔导换气，借水中浮力贴身辅助核心肌群拉伸。', 收益: '亲密接触度提升 + 体能魔导契合度上升' },
+      { 活动名: '泳池更衣室赛后 CAD 肌群排酸', 时段: '夜间部活', 地点: '水泳部专属更衣室', 内容详情: '以消除乳酸堆积名义，在蒸汽弥漫的更衣室为大汗淋漓的学姐/部员进行逐寸按压调校。', 收益: '解锁湿身泳装互动事件 + 好感/堕落双线推进' },
+      { 活动名: '周末水上接力交流赛与温泉放松', 时段: '周末午后', 地点: '水泳馆与附属汤池', 内容详情: '代表水泳部出战学院水上友谊赛，赛后与部员及女顾问共赴内部汤池复盘。', 收益: '社团声望上升 + 暗网点/信用点补助' }
+    ]
+  },
+  '弓道部': {
+    社团理念: '屏息凝神、引弦控魔，在极端克制的和风礼法中激发精准魔导箭术。',
+    平时安排: '周一、周三放学后古式和风道场列队引弓、单侧肌脱礼法练习与呼吸调息。',
+    周末安排: '周日上午传统雅乐射礼演武与名门茶席交流。',
+    成员待遇: '配发真丝极薄改良弓道服与高腰短袴、优先使用华族赞助古式道场。',
+    独有潜规则: '开弓姿势矫正讲究贴身扶正肩背与呼吸节奏，越高冷克制的华族弓道美人越容易在静谧道场破防。',
+    活动列表: [
+      { 活动名: '古式道场一对一引弓姿势矫正', 时段: '放学后黄昏', 地点: '樱庭古式弓道场', 内容详情: '从背后环抱调整开弓肩线与呼吸，单侧肌脱和服下的紧绷曲线近在咫尺。', 收益: '华族系部员好感大幅提升 + 专注魔导加成' },
+      { 活动名: '月夜静心冥想与魔导箭术合训', 时段: '深夜留训', 地点: '弓道部内室', 内容详情: '熄灯仅留纸灯笼微光，测试心率波动下的箭道稳定性，极易触发克制崩坏反差。', 收益: '解锁反差驯服剧情 + 正文同步触发' },
+      { 活动名: '华族弓道茶席交流演武', 时段: '周末上午', 地点: '古风射礼庭院', 内容详情: '受邀观摩并参与名门弓道演武，结识高阶和风系千金与特聘女顾问。', 收益: '声望提升 + 结识新和风系角色机会' }
+    ]
+  },
+  '轻音部': {
+    社团理念: '以旋律共鸣魔导频率，用顶级隔音练团室打造学院最自由的声乐秘密基地。',
+    平时安排: '周二、周五放学后隔音室合奏排练、声乐发声气息训练与器材维护。',
+    周末安排: '周六晚间学园祭 Live 预演或地下 Livehouse 秘密专场。',
+    成员待遇: '24 小时门禁卡直通完全隔音练团室、顶级声学 CAD 监听设备与私藏演出服库。',
+    独有潜规则: '顶级隔音室内门反锁后外界听不见一丝声响，常被核心女主们当作放学后卸下假面、秘密约会的绝佳庇护所。',
+    活动列表: [
+      { 活动名: '隔音练团室双人声乐气息特训', 时段: '放学后傍晚', 地点: '轻音部 2 号隔音室', 内容详情: '反锁厚重隔音门，以横膈膜发声与心跳共鸣测试为名进行近距离贴身指导。', 收益: '快速拉近私密距离 + 解锁隔音室隐藏互动' },
+      { 活动名: '星樱 Live 演出服试装与舞台彩排', 时段: '周六午后', 地点: '轻音部更衣彩排间', 内容详情: '协助部员挑选并试穿高开衩/网纱打歌服，亲自调整丝袜腿环与舞台走位。', 收益: '解锁偶像/舞台系穿搭联动 + 好感上升' },
+      { 活动名: '深夜地下 Livehouse 秘密专场', 时段: '周末晚间', 地点: '商业街地下音乐厅', 内容详情: '随轻音部赴校外秘演，演出结束后在后台休息室庆祝。', 收益: '暗网声望与资金收益 + 触发后台事件' }
+    ]
+  },
+  '料理与烘焙点心会': {
+    社团理念: '融合炼金魔药火候与精致私房烘焙，制作兼具魔力恢复与催情余韵的高级点心。',
+    平时安排: '周一、周四放学后家政教室烘焙试做、手冲红茶品鉴与围裙仪态练习。',
+    周末安排: '周日下午名媛私房下午茶沙龙与特制魔导便当评比。',
+    成员待遇: '无限享用顶级魔导食材与甜点、获赠部员亲手制作并附带体香的专属便当。',
+    独有潜规则: '围裙下不穿胸罩的极薄针织与过膝丝袜已是默认规矩，试吃奶油/糖霜环节常演变成近距离喂食与私房调情。',
+    活动列表: [
+      { 活动名: '私房奶油甜点试吃与亲手喂食', 时段: '放学后午后', 地点: '圣樱家政烘焙室', 内容详情: '在香气氤氲的料理台前品尝刚出炉的魔导甜点，替沾到奶油的部员擦拭嘴角与锁骨。', 收益: '人妻感与依恋度飙升 + 魔力恢复补给' },
+      { 活动名: '魔导秘方茶点研发留校实验', 时段: '傍晚留校', 地点: '烘焙部秘密储藏室', 内容详情: '调配带微醺助兴效果的高级花果茶点，邀请核心女成员或顾问老师闭门盲测。', 收益: '解锁微醺私房事件 + 好感/欲望双升' },
+      { 活动名: '周末名媛下午茶沙龙招待会', 时段: '周末午后', 地点: '花园玻璃茶室', 内容详情: '作为特邀品鉴师出席甜点会沙龙，品评各色围裙丝袜美人的手艺。', 收益: '拓展人脉 + 获取名门好感' }
+    ]
+  },
+  '动漫与硬核网游社': {
+    社团理念: '白天伪装高冷精英，夜晚在全息对战舱与 Cosplay 试衣间彻底释放真实自我。',
+    平时安排: '周三、周五放学后秘密活动室联机开黑、漫展道具制作与高还原 Cos 试穿。',
+    周末安排: '周六通宵全息公会战或秘密摄影棚私拍交流会。',
+    成员待遇: '免费使用顶配全息潜行舱、海量二次元高还原 Cosplay 服装借用与私拍棚使用权。',
+    独有潜规则: '社团内卧虎藏龙，不少学生会/名门高冷御姐在此穿着大胆 Cos 装打赌输掉后甘愿接受「惩罚游戏」。',
+    活动列表: [
+      { 活动名: '秘密摄影棚二次元高还原 Cos 私拍', 时段: '放学后傍晚', 地点: '社团暗房摄影棚', 内容详情: '担任专属摄影师指导极薄女仆/兔女郎/魔法少女 Cos 摆拍，可自由指定诱人姿势。', 收益: '直接联动相册/衣柜 + 大幅解锁羞耻反差' },
+      { 活动名: '全息联机输家惩罚赌局', 时段: '夜间部活', 地点: '网游社隔间', 内容详情: '与高冷御姐部员展开硬核 1v1 对决，落败方必须服从胜者的贴身指令或换装要求。', 收益: '触发高反差服从事件 + 堕落/好感推进' },
+      { 活动名: '梦幻漫展前夜通宵赶工合宿', 时段: '周末夜间', 地点: '社团专属秘密据点', 内容详情: '通宵试穿漫展限定礼服与排练舞台互动，独处氛围拉满。', 收益: '社团羁绊暴涨 + 暗网情报线索' }
+    ]
+  },
+  '田径与足球部': {
+    社团理念: '突破肉体极限与魔导爆发速度，打造最具张力的汗水与曲线美学。',
+    平时安排: '周一、周三、周五放学后操场冲刺实测、紧身战服爆发训与赛后肌肉拉伸。',
+    周末安排: '周六上午院际田径/绿茵对抗赛与运动康复中心理疗。',
+    成员待遇: '配发高弹透汗导魔运动短裤/背心、优先预约理疗拉伸室与高能运动补剂。',
+    独有潜规则: '高强度训练后汗湿贴肤的紧身运动服下肌群极度敏感，赛后排酸按摩室向来是最容易突破防线的禁区。',
+    活动列表: [
+      { 活动名: '操场夕阳爆发冲刺与贴身压腿拉伸', 时段: '放学后黄昏', 地点: '圣樱标准田径场', 内容详情: '陪练高弹紧身队服部员完成冲刺考核，随后在草坪边进行深度开胯与腿部拉伸。', 收益: '健康肉感互动 + 好感度快速增长' },
+      { 活动名: '康复理疗室赛后深度排酸按摩', 时段: '夜间部活', 地点: '体育馆理疗拉伸室', 内容详情: '用魔导精油为汗水淋漓、大口喘息的运动系美人松解腰臀与大腿内侧紧绷肌群。', 收益: '解锁运动汗湿高能互动 + 身体敏感度提升' },
+      { 活动名: '周末学院绿茵/田径联合对抗赛', 时段: '周末上午', 地点: '主竞技运动场', 内容详情: '出任体能与 CAD 节律指导，带领女队员赢下校际交流赛并分享赛后庆功。', 收益: '声望奖励 + 团队信任度提升' }
+    ]
+  }
+};
+
+export function normalizeInterestClubEntry(clubName, rawVal, clubObj = null) {
+  if (rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal)) {
+    return {
+      名称: rawVal.名称 || clubName,
+      派系: rawVal.派系 || clubObj?.faction || '兴趣社团',
+      评级: rawVal.评级 || 'B级',
+      主角职务: rawVal.主角职务 || '兼职部员',
+      部活安排: rawVal.部活安排 || '常规部活参与中（放学后兼顾）',
+      对抗赛动态: rawVal.对抗赛动态 || rawVal.活动动态 || '暂无近期交流赛',
+      核心成员: Array.isArray(rawVal.核心成员) ? rawVal.核心成员 : []
+    };
+  }
+  const text = String(rawVal || '').trim();
+  return {
+    名称: clubName,
+    派系: clubObj?.faction || '兴趣社团',
+    评级: 'B级',
+    主角职务: '兼职部员',
+    部活安排: text || '常规部活参与中（放学后兼顾）',
+    对抗赛动态: '暂无近期交流赛',
+    核心成员: []
+  };
+}
+
 function getAllClubDefs() {
   const st = loadPhoneState();
   const custom = Array.isArray(st.customClubs) ? st.customClubs : [];
@@ -103,27 +202,34 @@ export function getClubCatalogWithMembers() {
         isTeacher: !!row.isTeacher
       });
     }
-    if (mvuClub.名称 && mvuClub.名称 === club.name && Array.isArray(mvuClub.核心成员)) {
-      for (const nm of mvuClub.核心成员) {
-        if (!nm) continue;
-        const base = charByName.get(nm) || {};
-        if (!map.has(nm)) {
-          map.set(nm, {
-            name: nm,
-            rank: base.rank || 'MVU在册',
-            role: base.role || `${club.name}核心成员`,
-            body: base.body || '',
-            avatarId: base.avatarId || '',
-            naiPrompt: base.naiPrompt || '',
-            isMvuLive: !!base.isMvuLive,
-            clubRole: '核心成员(MVU)',
-            isTeacher: false
-          });
-        }
+    const mvuInterestEntry = sd.社团?.兴趣社团?.[club.name];
+    const mvuInterestMembers = (mvuInterestEntry && typeof mvuInterestEntry === 'object' && Array.isArray(mvuInterestEntry.核心成员))
+      ? mvuInterestEntry.核心成员
+      : [];
+    const mvuMembersToMerge = [
+      ...(mvuClub.名称 && mvuClub.名称 === club.name && Array.isArray(mvuClub.核心成员) ? mvuClub.核心成员 : []),
+      ...mvuInterestMembers
+    ];
+    for (const nm of mvuMembersToMerge) {
+      if (!nm) continue;
+      const base = charByName.get(nm) || {};
+      if (!map.has(nm)) {
+        map.set(nm, {
+          name: nm,
+          rank: base.rank || 'MVU在册',
+          role: base.role || `${club.name}核心成员`,
+          body: base.body || '',
+          avatarId: base.avatarId || '',
+          naiPrompt: base.naiPrompt || '',
+          isMvuLive: !!base.isMvuLive,
+          clubRole: '核心成员(MVU)',
+          isTeacher: false
+        });
       }
     }
-    const lore = st.clubLoreMap?.[club.name] || null;
-    return { ...club, members: [...map.values()], lore };
+    const lore = st.clubLoreMap?.[club.name] || DEFAULT_CLUB_LORE_PRESETS[club.name] || null;
+    const isCustomLore = !!(st.clubLoreMap && st.clubLoreMap[club.name]);
+    return { ...club, members: [...map.values()], lore, isCustomLore };
   });
 }
 
@@ -141,6 +247,14 @@ export function renderClubsApp(ui) {
   const filteredCatalog = filterCat === '全部' ? catalog : catalog.filter(c => c.kind === filterCat || (filterCat === '自创社团' && c.isCustom));
   const lore = activeClubObj?.lore || null;
 
+  const interestList = catalog.filter(c => c.kind === '兴趣社团');
+  const joinedInterestNames = Object.keys(interestClubs);
+  const editInterestName = ui.editInterestClub || joinedInterestNames[0] || (interestList[0]?.name || '');
+  const editInterestObj = interestList.find(c => c.name === editInterestName) || interestList[0] || null;
+  const editInterestVal = editInterestName && interestClubs[editInterestName]
+    ? normalizeInterestClubEntry(editInterestName, interestClubs[editInterestName], editInterestObj)
+    : normalizeInterestClubEntry(editInterestName, null, editInterestObj);
+
   return `
     <div class="dp-tabs dp-tabs-wrap">
       <button class="dp-tab ${tab === 'my' ? 'active' : ''}" data-act="club-tab" data-tab="my">我的社团 & MVU</button>
@@ -152,10 +266,10 @@ export function renderClubsApp(ui) {
       <div class="dp-card accent">
         <div class="dp-card-head">
           <div style="min-width:0;flex:1">
-            <div class="dp-card-title">圣樱院个人社团中枢（直连 MVU 状态栏）</div>
-            <div class="dp-sub">每人限 <b>1 个主要社团 + 2 个兴趣社团</b>，支持点击社团查看完整设定、API 生成活动日程并直接选择参加。</div>
+            <div class="dp-card-title">圣樱院个人社团中枢（主社团 + 兴趣社团全量直连 MVU）</div>
+            <div class="dp-sub">每人限 <b>1 个主要社团 + 2 个兴趣社团</b>，<b>主社团与兴趣社团享有同等完整待遇</b>：均支持编辑职务/评级/日程/动态并同步 MVU、参加社团活动、深夜部活秘会与 EJS 抽员！</div>
           </div>
-          <span class="dp-badge ${mainClub.名称 ? 'emerald' : 'gold'}" style="flex:0 0 auto">${mainClub.名称 ? '已入社' : '待入社'}</span>
+          <span class="dp-badge ${mainClub.名称 ? 'emerald' : 'gold'}" style="flex:0 0 auto">${mainClub.名称 ? '已入主社' : '待入主社'}</span>
         </div>
         <div class="dp-kv" style="margin-top:8px">
           <div><b>主社团：</b>${esc(mainClub.名称 || '暂未加入主要社团')} ${mainClub.派系 ? `· ${esc(mainClub.派系)}` : ''} ${mainClub.评级 ? `<span class="dp-badge gold">${esc(mainClub.评级)}</span>` : ''}</div>
@@ -163,9 +277,10 @@ export function renderClubsApp(ui) {
           <div><b>部活安排：</b>${esc(mainClub.部活安排 || '暂无安排')}</div>
           <div><b>对抗赛动态：</b>${esc(mainClub.对抗赛动态 || '暂无近期对抗赛')}</div>
           <div><b>核心成员：</b>${Array.isArray(mainClub.核心成员) && mainClub.核心成员.length ? esc(mainClub.核心成员.join('、')) : '暂无'}</div>
+          ${clubState.近期选定活动 ? `<div style="color:#a7f3d0"><b>近期选定活动：</b>${esc(clubState.近期选定活动)}</div>` : ''}
         </div>
         <div class="dp-grid-2" style="margin-top:8px">
-          <button class="dp-btn primary sm full" data-act="club-open-detail" data-club="${esc(mainClub.名称 || selectedClubName)}">${ico('users')}查看社团设定与活动 (${activeClubObj.members.length}人)</button>
+          <button class="dp-btn primary sm full" data-act="club-open-detail" data-club="${esc(mainClub.名称 || selectedClubName)}">${ico('users')}主社团设定与活动 (${(catalog.find(c => c.name === (mainClub.名称 || selectedClubName))?.members?.length) || 0}人)</button>
           <button class="dp-btn gold sm full" data-act="club-secret-meet" data-club="${esc(mainClub.名称 || selectedClubName)}">${ico('flame')}申请深夜部活秘会</button>
         </div>
       </div>
@@ -185,19 +300,69 @@ export function renderClubsApp(ui) {
         </div>
         <div class="dp-field"><span class="dp-label">部活安排</span><input class="dp-input" id="dp-club-schedule" value="${esc(mainClub.部活安排 || '')}" placeholder="如：周三周五放学后调校工房实测"></div>
         <div class="dp-field"><span class="dp-label">对抗赛动态</span><input class="dp-input" id="dp-club-match" value="${esc(mainClub.对抗赛动态 || '')}" placeholder="如：正在备战下周对阵风纪纠察队的3v3"></div>
-        <button class="dp-btn emerald full" data-act="club-save-mvu">保存社团设定并同步写入 MVU 状态栏</button>
+        <button class="dp-btn emerald full" data-act="club-save-mvu">保存主社团设定并同步写入 MVU 状态栏</button>
+      </div>
+
+      ${joinedInterestNames.length ? joinedInterestNames.map(inm => {
+        const cObj = catalog.find(c => c.name === inm) || null;
+        const info = normalizeInterestClubEntry(inm, interestClubs[inm], cObj);
+        const memList = info.核心成员.length ? info.核心成员 : (cObj ? cObj.members.slice(0, 5).map(m => m.name) : []);
+        const actCount = cObj?.lore?.活动列表?.length || 0;
+        return `
+          <div class="dp-card gold">
+            <div class="dp-card-head">
+              <div style="min-width:0;flex:1">
+                <div class="dp-card-title" style="color:#fde68a">兴趣社团 · ${esc(inm)} ${cObj?.isCustom ? '<span class="dp-badge violet">自创</span>' : ''}</div>
+                <div class="dp-sub">${esc(info.派系)} · 享有与主社团同等的活动/秘会/MVU状态待遇</div>
+              </div>
+              <span class="dp-badge emerald" style="flex:0 0 auto">${esc(info.评级 || 'B级')} · 已参加</span>
+            </div>
+            <div class="dp-kv" style="margin-top:6px">
+              <div><b>主角职务：</b>${esc(info.主角职务)}</div>
+              <div><b>部活安排：</b>${esc(info.部活安排)}</div>
+              <div><b>活动/交流赛动态：</b>${esc(info.对抗赛动态)}</div>
+              <div><b>核心成员：</b>${memList.length ? esc(memList.join('、')) : '暂无（点详情可 EJS 抽取）'}</div>
+            </div>
+            <div class="dp-grid-2" style="margin-top:8px">
+              <button class="dp-btn primary sm full" data-act="club-open-detail" data-club="${esc(inm)}">${ico('users')}社团设定与活动 (${actCount}活动/${cObj?.members?.length || 0}人)</button>
+              <button class="dp-btn gold sm full" data-act="club-secret-meet" data-club="${esc(inm)}">${ico('flame')}申请深夜部活秘会</button>
+            </div>
+            <div class="dp-row" style="margin-top:6px;gap:6px">
+              <button class="dp-btn sm" data-act="club-edit-interest" data-club="${esc(inm)}">编辑此兴趣社 MVU 状态</button>
+              <button class="dp-btn danger sm" data-act="club-toggle-interest" data-club="${esc(inm)}">退出此兴趣社</button>
+            </div>
+          </div>`;
+      }).join('') : ''}
+
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:4px">编辑并同步 MVU 兴趣社团状态（与主社团同等待遇）</div>
+        <div class="dp-sub" style="margin-bottom:8px">最多同时参加 2 个兴趣社团（当前 ${joinedInterestNames.length}/2）。选中任意兴趣社团编辑职务、评级、部活安排与活动动态后，保存即可直接加入/更新并写入 MVU！</div>
+        <div class="dp-field">
+          <span class="dp-label">选择要编辑/加入的兴趣社团（含自创兴趣社团）</span>
+          <select class="dp-select" id="dp-club-int-name">
+            ${interestList.map(c => `<option value="${esc(c.name)}" ${c.name === editInterestName ? 'selected' : ''}>${interestClubs[c.name] ? '✓ ' : ''}${esc(c.name)}${c.isCustom ? ' [自创]' : ''}（${esc(c.faction)} · ${c.members.length}人）</option>`).join('')}
+          </select>
+        </div>
+        <div class="dp-grid-2">
+          <div class="dp-field"><span class="dp-label">主角职务</span><input class="dp-input" id="dp-club-int-role" value="${esc(editInterestVal.主角职务 || '')}" placeholder="如：特聘体能调校师/摄影干事"></div>
+          <div class="dp-field"><span class="dp-label">社团评级</span><input class="dp-input" id="dp-club-int-grade" value="${esc(editInterestVal.评级 || 'B级')}" placeholder="S / A / B / C"></div>
+        </div>
+        <div class="dp-field"><span class="dp-label">部活安排</span><input class="dp-input" id="dp-club-int-schedule" value="${esc(editInterestVal.部活安排 || '')}" placeholder="如：周二周四放学后恒温泳池留训"></div>
+        <div class="dp-field"><span class="dp-label">活动/交流赛动态</span><input class="dp-input" id="dp-club-int-match" value="${esc(editInterestVal.对抗赛动态 || '')}" placeholder="如：备战周末水上接力交流赛与内部汤池复盘"></div>
+        <button class="dp-btn emerald full" data-act="club-save-interest-mvu">${interestClubs[editInterestName] ? '保存兴趣社团设定并同步写入 MVU 状态栏' : '加入此兴趣社团并同步写入 MVU 状态栏'}</button>
       </div>
 
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">兴趣社团（最多同时参加 2 个，当前 ${Object.keys(interestClubs).length}/2 · 点击右侧「详情」查看设定）</div>
+        <div class="dp-card-title" style="margin-bottom:6px">全部兴趣社团一览（当前已参加 ${joinedInterestNames.length}/2 · 点击「详情/活动」可立即选活动或抽员）</div>
         <div style="display:flex;flex-direction:column;gap:6px">
-          ${catalog.filter(c => c.kind === '兴趣社团').map(c => {
+          ${interestList.map(c => {
             const on = !!interestClubs[c.name];
+            const info = on ? normalizeInterestClubEntry(c.name, interestClubs[c.name], c) : null;
             return `
               <div class="dp-row" style="justify-content:space-between;padding:6px 8px;border-radius:10px;background:#0e1018;border:1px solid var(--dp-line)">
                 <div style="min-width:0;flex:1">
-                  <div style="font-size:12.5px;font-weight:700;color:${on ? '#a7f3d0' : 'var(--dp-text-0)'}">${on ? '✓ ' : ''}${esc(c.name)} ${c.isCustom ? '<span class="dp-badge violet">自创</span>' : ''} ${c.lore ? '<span class="dp-badge gold">已生成设定</span>' : ''}</div>
-                  ${on ? `<div class="dp-sub">${esc(interestClubs[c.name])}</div>` : `<div class="dp-sub">${esc(c.desc.slice(0, 40))}...</div>`}
+                  <div style="font-size:12.5px;font-weight:700;color:${on ? '#a7f3d0' : 'var(--dp-text-0)'}">${on ? '✓ ' : ''}${esc(c.name)} ${c.isCustom ? '<span class="dp-badge violet">自创</span>' : ''} ${c.lore ? `<span class="dp-badge gold">${c.lore.活动列表?.length || 0}个活动</span>` : ''}</div>
+                  ${on ? `<div class="dp-sub">职务:${esc(info.主角职务)} · ${esc(info.部活安排)}</div>` : `<div class="dp-sub">${esc(c.desc.slice(0, 40))}...</div>`}
                 </div>
                 <div class="dp-row" style="gap:4px;flex:0 0 auto">
                   <button class="dp-btn sm" data-act="club-open-detail" data-club="${esc(c.name)}">详情/活动</button>
@@ -248,7 +413,9 @@ export function renderClubsApp(ui) {
           <div class="dp-row" style="gap:5px;flex:0 0 auto">
             ${activeClubObj.kind !== '兴趣社团'
               ? `<button class="dp-btn emerald sm" data-act="club-join-main" data-club="${esc(activeClubObj.name)}">${mainClub.名称 === activeClubObj.name ? '✓ 当前主社团' : '设为主社团'}</button>`
-              : `<button class="dp-btn emerald sm" data-act="club-toggle-interest" data-club="${esc(activeClubObj.name)}">${interestClubs[activeClubObj.name] ? '✓ 已参加' : '加入兴趣社'}</button>`}
+              : `<button class="dp-btn emerald sm" data-act="club-toggle-interest" data-club="${esc(activeClubObj.name)}">${interestClubs[activeClubObj.name] ? '✓ 已参加' : '加入兴趣社'}</button>
+                 <button class="dp-btn sm" data-act="club-edit-interest" data-club="${esc(activeClubObj.name)}">编辑MVU</button>`}
+            <button class="dp-btn gold sm" data-act="club-secret-meet" data-club="${esc(activeClubObj.name)}">${ico('flame')}深夜秘会</button>
             ${activeClubObj.isCustom ? `<button class="dp-btn danger sm" data-act="club-del-custom" data-club="${esc(activeClubObj.name)}">${ico('trash')}</button>` : ''}
           </div>
         </div>
@@ -400,31 +567,73 @@ export async function apiGenerateClubLore(clubName, userHint = '') {
 
 export async function selectClubActivity(clubName, idx) {
   const st = loadPhoneState();
-  const lore = st.clubLoreMap?.[clubName];
-  const actItem = lore?.活动列表?.[idx];
-  if (!actItem) throw new Error('未找到该活动条目');
   const catalog = getClubCatalogWithMembers();
   const club = catalog.find(c => c.name === clubName);
+  const lore = st.clubLoreMap?.[clubName] || DEFAULT_CLUB_LORE_PRESETS[clubName];
+  const actItem = lore?.活动列表?.[idx];
+  if (!actItem) throw new Error('未找到该活动条目');
   const label = `【${actItem.时段 || '日常'}】${actItem.活动名}（${actItem.地点 || clubName}）：${actItem.内容详情 || ''}`;
+  const scheduleVal = `${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
 
   await writeMvuVars((d) => {
     if (!d.社团 || typeof d.社团 !== 'object') d.社团 = {};
     if (club?.kind === '兴趣社团') {
       if (!d.社团.兴趣社团 || typeof d.社团.兴趣社团 !== 'object') d.社团.兴趣社团 = {};
-      d.社团.兴趣社团[clubName] = `${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
+      if (!d.社团.兴趣社团[clubName] && Object.keys(d.社团.兴趣社团).length >= 2) {
+        throw new Error('你已参加 2 个兴趣社团，请先退出一个后再选定新兴趣社团活动！');
+      }
+      const prev = normalizeInterestClubEntry(clubName, d.社团.兴趣社团[clubName], club);
+      const autoMembers = club ? club.members.slice(0, 6).map(m => m.name) : [];
+      d.社团.兴趣社团[clubName] = {
+        ...prev,
+        名称: clubName,
+        派系: club?.faction || prev.派系 || '兴趣社团',
+        部活安排: scheduleVal,
+        核心成员: [...new Set([...(prev.核心成员 || []), ...autoMembers])].slice(0, 10)
+      };
     } else {
       if (!d.社团.主社团 || typeof d.社团.主社团 !== 'object') d.社团.主社团 = {};
       if (!d.社团.主社团.名称) {
         d.社团.主社团.名称 = clubName;
         d.社团.主社团.派系 = club?.faction || '圣樱院社团';
       }
-      d.社团.主社团.部活安排 = `${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
+      d.社团.主社团.部活安排 = scheduleVal;
     }
-    d.社团.近期选定活动 = `${clubName}｜${actItem.活动名}（${actItem.时段 || '日常'}·${actItem.地点 || '部活室'}）`;
+    d.社团.近期选定活动 = `${clubName}｜${scheduleVal}`;
   });
 
   pushPendingMainEvent(`社团活动参与·${clubName}`, `主角选定并参与了【${clubName}】的社团活动——${label}（预期收益：${actItem.收益 || '社团羁绊与能力提升'}）`);
   return actItem;
+}
+
+export async function saveInterestClubToMvu(patch) {
+  const cname = String(patch?.name || '').trim();
+  if (!cname) throw new Error('请选择兴趣社团');
+  const catalog = getClubCatalogWithMembers();
+  const obj = catalog.find(c => c.name === cname) || null;
+  await writeMvuVars((d) => {
+    if (!d.社团 || typeof d.社团 !== 'object') d.社团 = {};
+    if (!d.社团.兴趣社团 || typeof d.社团.兴趣社团 !== 'object') d.社团.兴趣社团 = {};
+    if (!d.社团.兴趣社团[cname] && Object.keys(d.社团.兴趣社团).length >= 2) {
+      throw new Error('世界书铁律：每人最多只能同时参加 2 个兴趣社团，请先退出一个后再加入新的！');
+    }
+    const prev = normalizeInterestClubEntry(cname, d.社团.兴趣社团[cname], obj);
+    const autoMembers = obj ? obj.members.slice(0, 6).map(m => m.name) : [];
+    const mergedMembers = [...new Set([...(prev.核心成员 || []), ...autoMembers])].slice(0, 10);
+    d.社团.兴趣社团[cname] = {
+      名称: cname,
+      派系: obj ? obj.faction : (prev.派系 || '兴趣社团'),
+      评级: patch.grade || prev.评级 || 'B级',
+      主角职务: patch.role || prev.主角职务 || '兼职部员',
+      部活安排: patch.schedule || prev.部活安排 || '放学后常规兴趣部活',
+      对抗赛动态: patch.match || prev.对抗赛动态 || '暂无近期交流赛',
+      核心成员: mergedMembers
+    };
+  });
+  pushPendingMainEvent(
+    `兴趣社团状态变更·${cname}`,
+    `主角兴趣社团【${cname}】状态已更新（职务：${patch.role || '兼职部员'}，评级：${patch.grade || 'B级'}，安排：${patch.schedule || '常规部活'}，动态：${patch.match || '待定'}）。`
+  );
 }
 
 export async function saveClubToMvu(patch) {
@@ -456,6 +665,8 @@ export async function saveClubToMvu(patch) {
 
 export async function toggleInterestClubMvu(clubName) {
   let added = false;
+  const catalog = getClubCatalogWithMembers();
+  const obj = catalog.find(c => c.name === clubName) || null;
   await writeMvuVars((d) => {
     if (!d.社团 || typeof d.社团 !== 'object') d.社团 = {};
     if (!d.社团.兴趣社团 || typeof d.社团.兴趣社团 !== 'object') d.社团.兴趣社团 = {};
@@ -466,10 +677,22 @@ export async function toggleInterestClubMvu(clubName) {
       if (Object.keys(d.社团.兴趣社团).length >= 2) {
         throw new Error('世界书铁律：每人最多只能同时参加 2 个兴趣社团，请先取消一个！');
       }
-      d.社团.兴趣社团[clubName] = '常规部活参与中（放学后兼顾）';
+      const autoMembers = obj ? obj.members.slice(0, 6).map(m => m.name) : [];
+      d.社团.兴趣社团[clubName] = {
+        名称: clubName,
+        派系: obj?.faction || '兴趣社团',
+        评级: 'B级',
+        主角职务: '兼职部员',
+        部活安排: obj?.lore?.平时安排 || '常规部活参与中（放学后兼顾）',
+        对抗赛动态: obj?.lore?.周末安排 || '暂无近期交流赛',
+        核心成员: autoMembers
+      };
       added = true;
     }
   });
+  if (added) {
+    pushPendingMainEvent(`加入兴趣社团·${clubName}`, `主角正式加入兴趣社团【${clubName}】，可参与日常部活、周末交流活动及深夜部活室留训。`);
+  }
   return added;
 }
 

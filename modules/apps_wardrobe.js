@@ -804,31 +804,44 @@ export async function cleanCharacterAppearanceMvu(targetName) {
 export async function rollEjsOutfitAndEquip(targetName) {
   const { pools } = await refreshParsedWorldbook();
   const sk = rollFullSkeleton(pools, { trackId: 'campus' });
+  const top = String(sk.top || '白衬衫包臀套装').trim();
+  const silkType = String(sk.silkType || '油光连裤丝袜').trim();
+  const silkCol = String(sk.silkCol || sk.stockingColor || '纯黑').trim();
+  const silkDen = String(sk.silkDen || '极薄透肉').trim();
+  const gloves = String(sk.gloves || '标准贴臂长手套').trim();
+  const shoes = String(sk.shoes || '尖头细高跟').trim();
+  const heelCm = parseInt(String(sk.heel || '10'), 10) || 10;
+  const panty = String(sk.bra || '半透蕾丝内裤').trim();
+  const detailText = String(sk.topDetail || '').replace(/｜NAI参考:[^）)]+/g, '').trim();
   const id = 'wd_ejs_' + Date.now().toString(36);
   const newItem = {
     id,
-    title: `${sk.top}（EJS抽选）`,
-    style: /旗袍|新中式|交领/.test(sk.top) ? '古风系' : (/振袖|巫女|和风|羽织/.test(sk.top) ? '和风系' : '都会系'),
+    title: `${top}（EJS抽选）`,
+    style: /旗袍|新中式|交领/.test(top) ? '古风系' : (/振袖|巫女|和风|羽织|浴衣|袴/.test(top) ? '和风系' : '都会系'),
     category: '套装',
-    zone: '日常',
-    top: sk.top,
-    silkType: sk.silkType,
-    silkColor: sk.silkCol,
-    silkTexture: sk.silkDen,
-    gloves: sk.gloves,
-    glovesColor: sk.silkCol,
-    shoes: sk.shoes,
-    heelCm: parseInt(sk.heel, 10) || 10,
+    zone: /情趣|兔女郎|乳贴|开裆|夜场|睡袍/.test(top) ? '藏品' : '日常',
+    top,
+    silkType,
+    silkColor: silkCol,
+    silkTexture: silkDen,
+    gloves,
+    glovesColor: silkCol,
+    shoes,
+    heelCm,
     outer: '无',
-    panty: sk.bra || '半透蕾丝内裤',
-    desc: `${sk.outfit}。严格遵循禁胸罩高导魔极薄半透剪裁，配长手套与高跟。`,
-    tags: ['EJS随机', sk.silkCol + sk.silkType],
-    naiTags: chineseOutfitToNaiTags(sk.top, sk.outfit, [sk.silkCol + sk.silkType, sk.gloves, sk.shoes]),
+    panty,
+    desc: detailText
+      ? `${detailText}｜配套：${silkCol}${silkDen}${silkType}、${gloves}、${shoes}(${heelCm}cm)、${panty}。`
+      : `${sk.outfit || `上衣:${top} · 丝袜:${silkCol}${silkDen}${silkType} · 长手套:${gloves} · 鞋:${shoes}(${heelCm}cm)`}。严格遵循禁胸罩高导魔极薄半透剪裁，配长手套与高跟。`,
+    tags: ['EJS随机', `${silkCol}${silkType}`],
+    naiTags: chineseOutfitToNaiTags(top, `${detailText} ${sk.outfit || ''}`, [`${silkCol}${silkType}`, gloves, shoes]),
     imgIds: [],
     activeImgIdx: 0
   };
   const st = loadPhoneState();
-  st.wardrobeItems = [newItem, ...ensureWardrobeSeeded()];
+  // Clean up any legacy broken "undefined（EJS抽选）" items from earlier builds
+  const cleaned = ensureWardrobeSeeded().filter(x => x && !/^undefined（EJS抽选）/.test(String(x.title || '')));
+  st.wardrobeItems = [newItem, ...cleaned];
   savePhoneState(st);
   if (targetName) await equipOutfitToCharacter(targetName, id);
   return newItem;
@@ -1102,14 +1115,17 @@ export async function importZhenxinWardrobeJson(jsonObj, opts = {}) {
 
   for (const row of list.slice(0, 600)) {
     const title = String(row.title || row.name || '').trim();
-    if (!title || existingTitles.has(title)) continue;
-    existingTitles.add(title);
+    if (!title || existingTitles.has(title) || /^[0-9a-f-]{20,}$/i.test(title) || /^Krea2|^03_wxwk/i.test(title)) continue;
     const desc = String(row.desc || row.description || '').trim();
-    const grpName = row.groupId ? (groupMap.get(String(row.groupId)) || '') : '';
-    const tags = [...new Set([...(Array.isArray(row.tags) ? row.tags : []), grpName, isTwWardrobe ? 'tw-wardrobe' : '甄心导入'].filter(Boolean))];
+    if (/根据安全规|我没有收到/.test(desc)) continue;
+    existingTitles.add(title);
+    const grpIds = Array.isArray(row.groupIds) ? row.groupIds : (row.groupId ? [row.groupId] : []);
+    const grpNames = grpIds.map(gid => groupMap.get(String(gid)) || '').filter(Boolean);
+    const grpName = grpNames[0] || '';
+    const tags = [...new Set([...(Array.isArray(row.tags) ? row.tags : []), ...grpNames.slice(0, 4), isTwWardrobe ? 'tw-wardrobe' : '甄心导入'].filter(Boolean))];
     const imgIds = [];
     if (!skipImages) {
-      const imgFields = [row.image, row.frontUrl, row.backUrl].filter(u => typeof u === 'string' && u.startsWith('data:image/'));
+      const imgFields = [row.image, row.backImage, row.frontUrl, row.backUrl].filter(u => typeof u === 'string' && u.startsWith('data:image/'));
       for (const rawUrl of imgFields) {
         try {
           const compact = await compressDataUrl(rawUrl, 640, 0.8);

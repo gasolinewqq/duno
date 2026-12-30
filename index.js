@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v2.0.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.2.1 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -39,7 +39,7 @@ import {
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
-  renderClubsApp, saveClubToMvu, toggleInterestClubMvu, drawClubMemberEjs, generateClubMemberImage,
+  renderClubsApp, saveClubToMvu, saveInterestClubToMvu, toggleInterestClubMvu, drawClubMemberEjs, generateClubMemberImage,
   createCustomClub, deleteCustomClub, apiGenerateClubLore, selectClubActivity
 } from './modules/apps_clubs.js';
 import {
@@ -109,6 +109,7 @@ const ui = {
   clubTab: 'my',
   clubCat: '全部',
   activeClub: '',
+  editInterestClub: '',
   wardrobeTab: 'dress',
   wardrobeTarget: '',
   wardrobeCharBucket: 'all',
@@ -1864,6 +1865,25 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'club-edit-interest') {
+    ui.editInterestClub = el.dataset.club || '';
+    ui.clubTab = 'my';
+    await renderScreen({ force: true });
+    showToast(`已载入兴趣社团【${ui.editInterestClub}】到 MVU 编辑器`);
+    return;
+  }
+  if (act === 'club-save-interest-mvu') {
+    const name = document.getElementById('dp-club-int-name')?.value || '';
+    const role = document.getElementById('dp-club-int-role')?.value?.trim() || '';
+    const grade = document.getElementById('dp-club-int-grade')?.value?.trim() || '';
+    const schedule = document.getElementById('dp-club-int-schedule')?.value?.trim() || '';
+    const match = document.getElementById('dp-club-int-match')?.value?.trim() || '';
+    await saveInterestClubToMvu({ name, role, grade, schedule, match });
+    ui.editInterestClub = name;
+    showToast(`兴趣社团【${name}】状态已保存并同步写入 MVU 状态栏！`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'club-toggle-interest') {
     const added = await toggleInterestClubMvu(el.dataset.club);
     showToast(added ? `已加入兴趣社团【${el.dataset.club}】并同步 MVU` : `已退出兴趣社团【${el.dataset.club}】`);
@@ -2502,7 +2522,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.1.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.2.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -2730,6 +2750,11 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.id === 'dp-club-int-name') {
+          ui.editInterestClub = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
         if (t.id === 'dp-wd-char-sel') {
           ui.wardrobeTarget = t.value;
           await renderScreen({ force: true });
@@ -2878,7 +2903,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.1.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.2.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
