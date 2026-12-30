@@ -301,7 +301,9 @@ export function renderClubsApp(ui) {
         return `
         <div class="dp-card">
           <div class="dp-row" style="gap:10px;align-items:center">
-            ${avatarHtml(m.name, m.avatarId, 'lg')}
+            <div ${hasImg ? `style="cursor:pointer;flex:0 0 auto" data-act="open-lightbox" data-gallery="archive" data-char="${esc(m.name)}" data-img-id="${esc(m.avatarId)}"` : 'style="flex:0 0 auto"'}>
+              ${avatarHtml(m.name, m.avatarId, 'lg')}
+            </div>
             <div style="min-width:0;flex:1">
               <div class="dp-row" style="gap:5px;margin-bottom:3px">
                 <span class="dp-badge ${m.isTeacher ? 'gold' : 'rose'}">${esc(m.clubRole)}</span>

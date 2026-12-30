@@ -934,6 +934,21 @@
   border-color: rgba(244, 114, 182, 0.78) !important;
   color: #fff !important;
 }
+.dp-lb-btn.emerald {
+  background: rgba(16, 185, 129, 0.28) !important;
+  border-color: rgba(52, 211, 153, 0.75) !important;
+  color: #d1fae5 !important;
+}
+.dp-lb-btn.danger {
+  background: rgba(244, 63, 94, 0.24) !important;
+  border-color: rgba(251, 113, 133, 0.65) !important;
+  color: #fecdd3 !important;
+}
+.dp-lb-btn.confirm {
+  background: rgba(225, 29, 72, 0.88) !important;
+  border-color: #fda4af !important;
+  color: #fff !important;
+}
 .dp-lb-stage {
   position: relative !important;
   flex: 1 1 0% !important;

@@ -160,7 +160,7 @@ export async function renderLorebookApp(ui) {
           <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理（取消勾选即彻底卸载）</div>
           <div class="dp-sub" style="margin-bottom:9px">只有勾选的世界书才会作为 API 背景、EJS 抽签库与档案库来源生效；点「设为编辑目标」或「只用此书」可随时切换。</div>
           ${books.length === 0 ? `<div class="dp-empty">未检测到酒馆世界书，可点击上方「导入新世界书 JSON」直接创建</div>` : `
-            <div class="dp-entry-list" style="max-height:380px">
+            <div class="dp-entry-list" data-scroll-id="wb-books-list" style="max-height:380px">
               ${books.map(b => {
                 const checked = activeBooks.includes(b);
                 const isEdit = b === editBook;
@@ -212,7 +212,7 @@ export async function renderLorebookApp(ui) {
           </div>
           <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」默认勾选核心世界观（约 2~2.5 万 Token）；而 <b>EJS_世界动态控制器</b> 与 <b>在籍角色名录</b> 已由本地引擎直读，默认不勾以防爆 Token（需要时可自行搜索勾选）。</div>
           <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
-          <div class="dp-entry-list" style="max-height:420px">
+          <div class="dp-entry-list" data-scroll-id="wb-entries-list" style="max-height:420px">
             ${visibleEntries.map(e => `
               <label class="dp-entry-row" style="cursor:pointer">
                 <input type="checkbox" data-act="wb-toggle-uid" data-uid="${e.uid}" ${uidSet.has(e.uid) ? 'checked' : ''}>

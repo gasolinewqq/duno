@@ -322,7 +322,7 @@ export function renderWardrobeApp(ui) {
       <div class="dp-kv" style="margin:6px 0 8px;padding:7px;background:#0a0c13">
         ${url ? `
           <div style="display:flex;align-items:center;gap:10px">
-            <img src="${url}" alt="${esc(it.title)}" style="width:74px;height:98px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.4);flex:0 0 auto;cursor:pointer" data-act="open-lightbox" data-gallery="all" data-img-id="${esc(curId)}">
+            <img src="${url}" alt="${esc(it.title)}" style="width:74px;height:98px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.4);flex:0 0 auto;cursor:pointer" data-act="open-lightbox" data-gallery="wardrobe" data-outfit-id="${esc(it.id)}" data-img-id="${esc(curId)}">
             <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px">
               <div class="dp-sub" style="color:#fbcfe8;font-weight:700">服装配图 ${activeIdx + 1} / ${imgs.length}</div>
               <div class="dp-row" style="gap:4px">
@@ -369,7 +369,9 @@ export function renderWardrobeApp(ui) {
 
         ${targetChar ? `
           <div class="dp-row" style="gap:10px;align-items:center">
-            ${avatarHtml(targetChar.name, targetChar.avatarId, 'lg')}
+            <div ${targetChar.avatarId && getCachedImageUrl(targetChar.avatarId) ? `style="cursor:pointer;flex:0 0 auto" data-act="open-lightbox" data-gallery="archive" data-char="${esc(targetChar.name)}" data-img-id="${esc(targetChar.avatarId)}"` : 'style="flex:0 0 auto"'}>
+              ${avatarHtml(targetChar.name, targetChar.avatarId, 'lg')}
+            </div>
             <div style="min-width:0;flex:1">
               <div class="dp-card-title">${esc(targetChar.name)} ${targetChar.isCrossover ? `<span class="dp-badge gold">同人原著词</span>` : ''} ${mvuApp ? `<span class="dp-badge emerald">MVU外观联动</span>` : `<span class="dp-badge">档案同步</span>`}</div>
               <div class="dp-sub">${esc(targetChar.body || '')} ${targetChar.role ? `· ${esc(targetChar.role.slice(0, 48))}` : ''}</div>

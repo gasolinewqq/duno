@@ -596,6 +596,84 @@ export async function getGalleryStats() {
   return { count: list.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
 }
 
+export function setCharacterAvatarFromImage(name, imgId) {
+  const n = String(name || '').trim();
+  const id = String(imgId || '').trim();
+  if (!n || !id) return false;
+  const st = loadPhoneState();
+  const prev = st.characterArchive[n] || { name: n, photoIds: [] };
+  const photoIds = [...new Set([id, ...(prev.photoIds || [])].filter(Boolean))];
+  st.characterArchive[n] = { ...prev, name: n, avatarId: id, photoIds, updatedAt: Date.now() };
+  const fr = (st.friends || []).find(f => f && f.name === n);
+  if (fr) fr.avatarId = id;
+  savePhoneState(st);
+  return true;
+}
+
+export async function purgeImageReferences(imgId) {
+  const id = String(imgId || '').trim();
+  if (!id) return false;
+  await deleteGalleryImage(id);
+  const st = loadPhoneState();
+  let changed = false;
+
+  for (const ch of Object.values(st.characterArchive || {})) {
+    if (!ch) continue;
+    const beforeLen = Array.isArray(ch.photoIds) ? ch.photoIds.length : 0;
+    const nextPhotos = (ch.photoIds || []).filter(x => x && x !== id);
+    if (nextPhotos.length !== beforeLen) {
+      ch.photoIds = nextPhotos;
+      changed = true;
+    }
+    if (ch.avatarId === id) {
+      ch.avatarId = nextPhotos[0] || '';
+      changed = true;
+    }
+  }
+  for (const fr of st.friends || []) {
+    if (fr && fr.avatarId === id) {
+      const arc = st.characterArchive?.[fr.name];
+      fr.avatarId = (arc && arc.avatarId) || '';
+      changed = true;
+    }
+  }
+  for (const r of st.liveRooms || []) {
+    if (!r) continue;
+    if (Array.isArray(r.imgIds) && r.imgIds.includes(id)) {
+      r.imgIds = r.imgIds.filter(x => x !== id);
+      changed = true;
+    }
+    if (r.coverImgId === id) { r.coverImgId = (r.imgIds && r.imgIds[0]) || ''; changed = true; }
+    if (r.lastImgId === id) { r.lastImgId = (r.imgIds && r.imgIds[r.imgIds.length - 1]) || ''; changed = true; }
+  }
+  for (const wd of st.wardrobeItems || []) {
+    if (!wd) continue;
+    if (Array.isArray(wd.imgIds) && wd.imgIds.includes(id)) {
+      wd.imgIds = wd.imgIds.filter(x => x !== id);
+      wd.activeImgIdx = Math.max(0, Math.min(Number(wd.activeImgIdx) || 0, Math.max(0, wd.imgIds.length - 1)));
+      changed = true;
+    }
+    if (wd.imgId === id) {
+      wd.imgId = (wd.imgIds && wd.imgIds[0]) || '';
+      changed = true;
+    }
+  }
+  for (const arr of Object.values(st.chats || {})) {
+    if (!Array.isArray(arr)) continue;
+    for (const m of arr) {
+      if (m && m.imgId === id) { m.imgId = ''; changed = true; }
+    }
+  }
+  if (changed) savePhoneState(st);
+
+  const cfg = loadConfig();
+  if (cfg.userAvatarId === id) {
+    cfg.userAvatarId = '';
+    saveConfig(cfg);
+  }
+  return true;
+}
+
 export async function pruneOrphanGalleryImages() {
   const st = loadPhoneState();
   const cfg = loadConfig();
@@ -606,6 +684,10 @@ export async function pruneOrphanGalleryImages() {
     if (r.coverImgId) keep.add(r.coverImgId);
     if (r.lastImgId) keep.add(r.lastImgId);
     (r.imgIds || []).forEach(id => keep.add(id));
+  });
+  (st.wardrobeItems || []).forEach(wd => {
+    if (wd && wd.imgId) keep.add(wd.imgId);
+    (wd && wd.imgIds || []).forEach(id => keep.add(id));
   });
   Object.values(st.characterArchive || {}).forEach(ch => {
     if (ch.avatarId) keep.add(ch.avatarId);

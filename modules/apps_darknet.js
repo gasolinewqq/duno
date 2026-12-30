@@ -1,7 +1,8 @@
 // Darknet Core Apps: Bounty Board (4-task batch + related person dossiers), Intel Broker (parallel rank range + 6 tracks), Luxury Black Market (auto-sorted + strict inventory sell caps), Secret Auction
 
 import { ico, esc } from './icons.js';
-import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl } from './storage.js';
+import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl, setCharacterAvatarFromImage } from './storage.js';
+import { avatarHtml } from './apps_archive.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
@@ -151,8 +152,16 @@ export function renderBountyApp(ui) {
 
     ${filtered.length === 0 ? `<div class="dp-empty">暂无此分类悬赏委托<br>点击上方按钮，一次性由 API 生成 4 单完整任务与全员档案</div>` : filtered.map(([title, t], bIdx) => {
       const stPhone = loadPhoneState();
+      const renderCharAv = (charNm, sizeCls = '') => {
+        const a = stPhone.characterArchive?.[charNm] || null;
+        const imgId = a?.avatarId || (Array.isArray(a?.photoIds) ? a.photoIds[0] : '') || '';
+        const hasImg = !!(imgId && getCachedImageUrl(imgId));
+        if (hasImg) {
+          return `<div style="cursor:pointer;flex:0 0 auto" data-act="open-lightbox" data-gallery="archive" data-char="${esc(charNm)}" data-img-id="${esc(imgId)}" title="点击全屏查看 / 左右滑动切图">${avatarHtml(charNm, imgId, sizeCls)}</div>`;
+        }
+        return `<div style="flex:0 0 auto">${avatarHtml(charNm, '', sizeCls)}</div>`;
+      };
       const arc = stPhone.characterArchive?.[t.目标] || null;
-      const thumbUrl = arc?.avatarId ? getCachedImageUrl(arc.avatarId) : '';
       const p = t.目标档案 || (sd.暗网情报库 && sd.暗网情报库[t.目标]) || {};
       const relProfiles = Array.isArray(t.相关人员档案) ? t.相关人员档案 : [];
       const targetNai = p.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
@@ -170,7 +179,7 @@ export function renderBountyApp(ui) {
       return `
         <div class="dp-card ${isAct ? 'accent' : ''}">
           <div class="dp-card-head" style="align-items:flex-start">
-            ${thumbUrl ? `<img class="dp-avatar" src="${esc(thumbUrl)}" data-act="open-lightbox" data-img-id="${esc(arc.avatarId)}" data-cap="${esc(t.目标 || title)}" style="width:46px;height:46px;cursor:pointer;flex:0 0 auto;border-radius:10px;object-fit:cover">` : ''}
+            ${renderCharAv(t.目标 || title)}
             <div style="min-width:0;flex:1 1 160px">
               <div class="dp-row" style="gap:5px;margin-bottom:5px">
                 <span class="dp-badge ${tierBadge(t.等级 || 'C')}">${esc(t.等级 || 'C')}级</span>
@@ -216,19 +225,27 @@ export function renderBountyApp(ui) {
             ${relProfiles.length ? `
               <div class="dp-kv" style="border-color:rgba(167,139,250,0.3)">
                 <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员完整档案（共 ${relProfiles.length} 人 · 已自动存入人物档案库）</div>
-                ${relProfiles.map((rp, ri) => `
-                  <div style="padding:6px 0;border-top:1px solid rgba(255,255,255,0.06)">
-                    <div><b>${esc(rp.姓名 || '关联人物')}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
-                    ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
-                    ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
-                    ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
-                    ${rp.生图提示词 ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rp.生图提示词.slice(0, 120))}${rp.生图提示词.length > 120 ? '...' : ''}</div>` : ''}
-                    <div class="dp-row" style="margin-top:4px">
-                      <button class="dp-btn sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rp.姓名 || '')}">${ico('image')}生图</button>
-                      <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rp.姓名 || '')}">${ico('archive')}档案</button>
-                      <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rp.姓名 || '')}">${ico('userPlus')}加好友</button>
+                ${relProfiles.map((rp, ri) => {
+                  const rName = rp.姓名 || '关联人物';
+                  return `
+                  <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
+                    <div style="display:flex;align-items:flex-start;gap:9px">
+                      ${renderCharAv(rName)}
+                      <div style="min-width:0;flex:1">
+                        <div><b>${esc(rName)}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
+                        ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
+                        ${rp.性格特点 ? `<div class="dp-sub">性格：${esc(rp.性格特点)}</div>` : ''}
+                        ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
+                        ${rp.生图提示词 ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rp.生图提示词.slice(0, 120))}${rp.生图提示词.length > 120 ? '...' : ''}</div>` : ''}
+                        <div class="dp-row" style="margin-top:5px">
+                          <button class="dp-btn primary sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
+                          <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
+                          <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
+                        </div>
+                      </div>
                     </div>
-                  </div>`).join('')}
+                  </div>`;
+                }).join('')}
               </div>` : ''}
           ` : ''}
 
@@ -490,8 +507,16 @@ export function renderIntelApp(ui) {
     <div class="dp-sub" style="margin:6px 2px 8px">已购机密情报（共 ${intels.length} 份 · 已同步写入统一人物档案库）</div>
     ${intels.length === 0 ? `<div class="dp-empty">暂无已购情报档案<br>选择赛道与阶级范围即可定制全套人物档案</div>` : intels.map(([nm, d], iIdx) => {
       const stPhone = loadPhoneState();
+      const renderCharAv = (charNm, sizeCls = '') => {
+        const a = stPhone.characterArchive?.[charNm] || null;
+        const imgId = a?.avatarId || (Array.isArray(a?.photoIds) ? a.photoIds[0] : '') || '';
+        const hasImg = !!(imgId && getCachedImageUrl(imgId));
+        if (hasImg) {
+          return `<div style="cursor:pointer;flex:0 0 auto" data-act="open-lightbox" data-gallery="archive" data-char="${esc(charNm)}" data-img-id="${esc(imgId)}" title="点击全屏查看 / 左右滑动切图">${avatarHtml(charNm, imgId, sizeCls)}</div>`;
+        }
+        return `<div style="flex:0 0 auto">${avatarHtml(charNm, '', sizeCls)}</div>`;
+      };
       const arc = stPhone.characterArchive?.[nm] || null;
-      const thumbUrl = arc?.avatarId ? getCachedImageUrl(arc.avatarId) : '';
       const intelNai = d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
         name: nm,
         raceLabel: d.血统人种 || '',
@@ -499,10 +524,25 @@ export function renderIntelApp(ui) {
         faceHair: d.五官肌发 || '',
         outfit: d.日常穿搭 || ''
       });
+      const relProfiles = Array.isArray(d.相关人员档案) && d.相关人员档案.length
+        ? d.相关人员档案
+        : Object.values(stPhone.characterArchive || {})
+            .filter(x => x && x.name && x.name !== nm && String(x.relation || '').startsWith(`${nm}的`))
+            .map(x => ({
+              姓名: x.name,
+              关系: String(x.relation || '').replace(`${nm}的`, ''),
+              年龄: x.age || '',
+              魔导阶级: x.rank || '',
+              身份职业: x.role || '',
+              外貌身材: x.faceHair || x.body || '',
+              性格特点: x.personality || '',
+              隐秘弱点: x.weakness || '',
+              生图提示词: x.naiPrompt || ''
+            }));
       return `
       <div class="dp-card">
         <div class="dp-card-head">
-          ${thumbUrl ? `<img class="dp-avatar" src="${esc(thumbUrl)}" data-act="open-lightbox" data-img-id="${esc(arc.avatarId)}" data-cap="${esc(nm)}" style="width:46px;height:46px;cursor:pointer;flex:0 0 auto;border-radius:10px;object-fit:cover">` : ''}
+          ${renderCharAv(nm)}
           <div style="flex:1;min-width:0">
             <div class="dp-card-title">${esc(nm)} <span class="dp-badge rose">${esc(d.魔导阶级 || '一阶魔导士')}</span></div>
             <div class="dp-sub">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(d.具体职业 || '')} · ${esc(d.身材体型 || '')}</div>
@@ -529,6 +569,30 @@ export function renderIntelApp(ui) {
             <button class="dp-btn sm" data-act="intel-save-nai" data-idx="${iIdx}" data-name="${esc(nm)}">保存词条</button>
           </div>
         </div>
+        ${relProfiles.length ? `
+          <div class="dp-kv" style="margin-top:7px;border-color:rgba(167,139,250,0.28)">
+            <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员档案（共 ${relProfiles.length} 人）</div>
+            ${relProfiles.map((rp, ri) => {
+              const rName = rp.姓名 || '关联人物';
+              return `
+              <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
+                <div style="display:flex;align-items:flex-start;gap:9px">
+                  ${renderCharAv(rName)}
+                  <div style="min-width:0;flex:1">
+                    <div><b>${esc(rName)}</b>（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || '')} · ${esc(rp.魔导阶级 || '')} · ${esc(rp.身份职业 || '')}）</div>
+                    ${rp.外貌身材 ? `<div class="dp-sub">外貌：${esc(rp.外貌身材)}</div>` : ''}
+                    ${rp.隐秘弱点 ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点)}</div>` : ''}
+                    ${rp.生图提示词 ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rp.生图提示词.slice(0, 120))}${rp.生图提示词.length > 120 ? '...' : ''}</div>` : ''}
+                    <div class="dp-row" style="margin-top:5px">
+                      <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
+                      <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
+                      <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
+                    </div>
+                  </div>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>` : ''}
         <div class="dp-row" style="margin-top:9px">
           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(nm)}">${ico('archive')}档案库</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(nm)}">${ico('userPlus')}加微信好友</button>
@@ -584,6 +648,18 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
 
+  const relProfiles = Array.isArray(data.相关人员档案) ? data.相关人员档案.map((rp, idx) => ({
+    姓名: rp.姓名 || relSkels[idx]?.name || '关联人物',
+    关系: rp.关系 || '关联',
+    年龄: rp.年龄 || relSkels[idx]?.age || '',
+    魔导阶级: rp.魔导阶级 || '一阶魔导士',
+    身份职业: rp.身份职业 || relSkels[idx]?.identitySummary || '',
+    外貌身材: rp.外貌身材 || relSkels[idx]?.faceHair || '',
+    性格特点: rp.性格特点 || relSkels[idx]?.personality || '',
+    隐秘弱点: rp.隐秘弱点 || '',
+    生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || relSkels[idx]?.imgPromptHint || '', `${rp.外貌身材 || ''}`)
+  })) : [];
+
   const nai = applyRaceWeightsToPrompt(data.生图英文提示词 || sk.imgPromptHint, `${sk.raceLabel || ''} ${sk.skin || ''}`);
   const entry = {
     年龄: age,
@@ -602,6 +678,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     五维预备名器: sk.meiki5d,
     配偶与家庭: data.配偶与家庭 || '未公开',
     相关人员: Array.isArray(data.相关人员) ? data.相关人员 : [sk.name],
+    相关人员档案: relProfiles,
     偶遇地点: data.偶遇地点 || '新东京港区',
     常去原因: data.常去原因 || '',
     隐秘弱点与背景: data.隐秘弱点与背景 || '',
@@ -1031,6 +1108,7 @@ export async function generateIntelPortrait(name, customPrompt = '') {
   const res = await generateViaChatu8(prompt, { target: name, tag: '人物档案立绘' });
   if (res && res.id) {
     upsertCharacterArchive({ name, avatarId: res.id, photoIds: [res.id], naiPrompt: prompt });
+    setCharacterAvatarFromImage(name, res.id);
   }
   return res;
 }

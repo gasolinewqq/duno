@@ -4,7 +4,7 @@ import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
-  DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive,
+  DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive, setCharacterAvatarFromImage, purgeImageReferences,
   pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl
@@ -132,7 +132,18 @@ function showToast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
 }
 
-let _lbState = { items: [], idx: 0, rot: 0, scale: 1 };
+let _lbState = { items: [], idx: 0, rot: 0, scale: 1, charName: '', delConfirmId: '', delTimer: null };
+
+function resetLightboxDelConfirm() {
+  if (_lbState.delTimer) { clearTimeout(_lbState.delTimer); _lbState.delTimer = null; }
+  _lbState.delConfirmId = '';
+}
+
+function resolveLightboxCharName(cur) {
+  const raw = String((cur && (cur.charName || cur.target)) || _lbState.charName || '').trim();
+  if (!raw || raw === '暗网影像' || raw === '主角' || raw === '本地导入') return '';
+  return raw;
+}
 
 function renderLightbox() {
   ensureDarkPhoneStyles();
@@ -144,39 +155,62 @@ function renderLightbox() {
       <div class="dp-lb-top">
         <span id="dp-lb-count" style="font-weight:700;color:#fbcfe8;white-space:nowrap">1 / 1</span>
         <div class="dp-lb-tools">
+          <button type="button" class="dp-lb-btn emerald" id="dp-lb-set-avatar" style="display:none">设为头像</button>
           <button type="button" class="dp-lb-btn" id="dp-lb-rot">侧转</button>
           <button type="button" class="dp-lb-btn" id="dp-lb-zoom">1×</button>
           <button type="button" class="dp-lb-btn" id="dp-lb-fs">全屏</button>
           <a class="dp-lb-btn" id="dp-lb-dl" download="darkphone.png" style="text-decoration:none">下载</a>
+          <button type="button" class="dp-lb-btn danger" id="dp-lb-del">删除</button>
           <button type="button" class="dp-lb-btn" id="dp-lb-close">✕</button>
         </div>
       </div>
       <div class="dp-lb-stage" id="dp-lb-stage">
         <button type="button" class="dp-lb-nav prev" id="dp-lb-prev">‹</button>
-        <div class="dp-lb-img-wrap" id="dp-lb-wrap"><img id="dp-lb-img" src="" alt="preview"></div>
+        <div class="dp-lb-img-wrap" id="dp-lb-wrap"><img id="dp-lb-img" src="" alt="preview" draggable="false"></div>
         <button type="button" class="dp-lb-nav next" id="dp-lb-next">›</button>
       </div>
       <div class="dp-lb-foot" id="dp-lb-cap"></div>
     `;
     document.body.appendChild(lb);
 
-    let sx = 0, sy = 0;
+    let sx = 0, sy = 0, mouseDown = false, didSwipe = false;
     const stage = lb.querySelector('#dp-lb-stage');
     stage.addEventListener('touchstart', (e) => {
-      if (e.touches && e.touches[0]) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+      if (e.touches && e.touches[0]) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; didSwipe = false; }
     }, { passive: true });
     stage.addEventListener('touchend', (e) => {
       if (!e.changedTouches || !e.changedTouches[0]) return;
       const dx = e.changedTouches[0].clientX - sx;
       const dy = e.changedTouches[0].clientY - sy;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.05) {
+      if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) * 0.95) {
+        didSwipe = true;
         stepLightbox(dx < 0 ? 1 : -1);
-      } else if ((_lbState.rot === 90 || _lbState.rot === 270) && Math.abs(dy) > 48 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+      } else if ((_lbState.rot === 90 || _lbState.rot === 270) && Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx) * 1.0) {
+        didSwipe = true;
         stepLightbox(dy < 0 ? 1 : -1);
       }
     }, { passive: true });
 
+    stage.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      mouseDown = true;
+      didSwipe = false;
+      sx = e.clientX;
+      sy = e.clientY;
+    });
+    stage.addEventListener('mouseup', (e) => {
+      if (!mouseDown) return;
+      mouseDown = false;
+      const dx = e.clientX - sx;
+      const dy = e.clientY - sy;
+      if (Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(dy) * 1.0) {
+        didSwipe = true;
+        stepLightbox(dx < 0 ? 1 : -1);
+      }
+    });
+
     stage.addEventListener('click', (e) => {
+      if (didSwipe) { didSwipe = false; return; }
       if (e.target === stage || e.target === lb.querySelector('#dp-lb-wrap')) closeLightbox();
     });
     lb.querySelector('#dp-lb-img').addEventListener('click', (e) => {
@@ -190,6 +224,47 @@ function renderLightbox() {
     lb.querySelector('#dp-lb-prev').addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(-1); });
     lb.querySelector('#dp-lb-next').addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(1); });
     lb.querySelector('#dp-lb-close').addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+    lb.querySelector('#dp-lb-set-avatar').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const cur = _lbState.items[_lbState.idx];
+      const charNm = resolveLightboxCharName(cur);
+      if (!cur || !cur.id || !charNm) return;
+      setCharacterAvatarFromImage(charNm, cur.id);
+      showToast(`已将此图设为【${charNm}】的头像！`);
+      updateLightboxView();
+      await renderScreen({ force: true });
+    });
+    lb.querySelector('#dp-lb-del').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const cur = _lbState.items[_lbState.idx];
+      if (!cur || !cur.id) return;
+      if (_lbState.delConfirmId !== cur.id) {
+        resetLightboxDelConfirm();
+        _lbState.delConfirmId = cur.id;
+        _lbState.delTimer = setTimeout(() => {
+          _lbState.delConfirmId = '';
+          _lbState.delTimer = null;
+          updateLightboxView();
+        }, 3500);
+        updateLightboxView();
+        showToast('再次点击「确认删除」将永久删除此图片');
+        return;
+      }
+      resetLightboxDelConfirm();
+      await purgeImageReferences(cur.id);
+      _lbState.items.splice(_lbState.idx, 1);
+      if (!_lbState.items.length) {
+        closeLightbox();
+        showToast('已删除图片');
+        await renderScreen({ force: true });
+        return;
+      }
+      _lbState.idx = Math.max(0, Math.min(_lbState.idx, _lbState.items.length - 1));
+      _lbState.scale = 1;
+      updateLightboxView();
+      showToast('已删除图片');
+      await renderScreen({ force: true });
+    });
     lb.querySelector('#dp-lb-rot').addEventListener('click', async (e) => {
       e.stopPropagation();
       _lbState.rot = (_lbState.rot + 90) % 360;
@@ -244,6 +319,8 @@ function updateLightboxView() {
   const zoomBtn = lb.querySelector('#dp-lb-zoom');
   const prevBtn = lb.querySelector('#dp-lb-prev');
   const nextBtn = lb.querySelector('#dp-lb-next');
+  const setAvBtn = lb.querySelector('#dp-lb-set-avatar');
+  const delBtn = lb.querySelector('#dp-lb-del');
   const isSide = (_lbState.rot === 90 || _lbState.rot === 270);
   lb.classList.toggle('rotated', isSide);
   img.src = cur.url;
@@ -263,16 +340,42 @@ function updateLightboxView() {
   zoomBtn.textContent = `${_lbState.scale}×`;
   prevBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
   nextBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
+
+  if (setAvBtn) {
+    const charNm = resolveLightboxCharName(cur);
+    if (charNm && cur.id) {
+      const st = loadPhoneState();
+      const isCurAv = st.characterArchive?.[charNm]?.avatarId === cur.id;
+      setAvBtn.style.display = 'inline-block';
+      setAvBtn.classList.toggle('active', isCurAv);
+      setAvBtn.classList.toggle('emerald', !isCurAv);
+      setAvBtn.textContent = isCurAv ? '✓ 当前头像' : '设为头像';
+    } else {
+      setAvBtn.style.display = 'none';
+    }
+  }
+  if (delBtn) {
+    if (cur && cur.id) {
+      const confirming = _lbState.delConfirmId === cur.id;
+      delBtn.style.display = 'inline-block';
+      delBtn.classList.toggle('confirm', confirming);
+      delBtn.textContent = confirming ? '确认删除?' : '删除';
+    } else {
+      delBtn.style.display = 'none';
+    }
+  }
 }
 
 function stepLightbox(delta) {
   if (_lbState.items.length <= 1) return;
+  resetLightboxDelConfirm();
   _lbState.idx = (_lbState.idx + delta + _lbState.items.length) % _lbState.items.length;
   _lbState.scale = 1;
   updateLightboxView();
 }
 
 function closeLightbox() {
+  resetLightboxDelConfirm();
   const lb = document.getElementById('dp-lightbox');
   if (lb) {
     lb.classList.remove('open', 'rotated');
@@ -291,31 +394,42 @@ async function openDarkPhoneLightbox(el) {
   let items = [];
   let startIdx = Number(el.dataset.idx || 0) || 0;
   const targetId = el.dataset.imgId || '';
+  const charName = String(el.dataset.char || '').trim();
 
   if (gallery === 'vault') {
     const imgs = await listGalleryImages();
-    items = imgs.map(im => ({ id: im.id, url: im.dataUrl, target: im.target, caption: `${im.target} · ${im.tag}` }));
+    items = imgs.map(im => ({ id: im.id, url: im.dataUrl, target: im.target, charName: im.target, caption: `${im.target} · ${im.tag}` }));
   } else if (gallery === 'live') {
     const room = (st.liveRooms || []).find(r => r.id === el.dataset.roomId);
     const ids = room ? [...new Set([...(room.imgIds || []), room.coverImgId, room.lastImgId].filter(Boolean))] : [];
     await preloadImageUrls(ids);
-    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: room?.streamer || '主播', caption: `${room?.streamer || ''} · 夜场直播` })).filter(x => x.url);
-  } else if (gallery === 'archive') {
-    const ch = (st.characterArchive && st.characterArchive[el.dataset.char]) || {};
-    const ids = [...new Set([...(ch.photoIds || []), ch.avatarId].filter(Boolean))];
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: room?.streamer || '主播', charName: room?.streamer || '', caption: `${room?.streamer || ''} · 夜场直播` })).filter(x => x.url);
+  } else if (gallery === 'wardrobe') {
+    const outfit = (st.wardrobeItems || []).find(w => w && w.id === el.dataset.outfitId);
+    const ids = outfit ? [...new Set([...(Array.isArray(outfit.imgIds) ? outfit.imgIds : []), outfit.imgId].filter(Boolean))] : [];
     await preloadImageUrls(ids);
-    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: el.dataset.char, caption: `${el.dataset.char} · 私密写真集` })).filter(x => x.url);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: outfit?.title || '高定服装', caption: `${outfit?.title || '高定服装'} · 服装配图` })).filter(x => x.url);
+  } else if (gallery === 'archive' || (charName && gallery !== 'chat')) {
+    const ch = (st.characterArchive && st.characterArchive[charName]) || {};
+    let extraIds = [];
+    try {
+      const allImgs = await listGalleryImages();
+      extraIds = allImgs.filter(im => im && im.id && (im.target === charName || String(im.target || '').startsWith(`${charName}·`))).map(im => im.id);
+    } catch {}
+    const ids = [...new Set([ch.avatarId, ...(ch.photoIds || []), ...extraIds].filter(Boolean))];
+    await preloadImageUrls(ids);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: charName, charName, caption: `${charName} · 人物图集（左右滑动切图）` })).filter(x => x.url);
   } else if (gallery === 'chat') {
-    const msgs = (st.chats && st.chats[el.dataset.char]) || [];
-    const ids = msgs.map(m => m.imgId).filter(Boolean);
+    const msgs = (st.chats && st.chats[charName]) || [];
+    const ids = [...new Set(msgs.map(m => m.imgId).filter(Boolean))];
     await preloadImageUrls(ids);
-    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: el.dataset.char, caption: `${el.dataset.char} · 微信私密照` })).filter(x => x.url);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: charName, charName, caption: `${charName} · 微信私密照` })).filter(x => x.url);
   }
 
   if (!items.length && targetId) {
     await preloadImageUrls([targetId]);
     const u = getCachedImageUrl(targetId);
-    if (u) items = [{ id: targetId, url: u, target: '暗网影像', caption: '暗网影像预览' }];
+    if (u) items = [{ id: targetId, url: u, target: charName || '暗网影像', charName, caption: '暗网影像预览' }];
   }
   if (!items.length) { showToast('暂无可预览图片'); return; }
 
@@ -323,7 +437,8 @@ async function openDarkPhoneLightbox(el) {
     const hit = items.findIndex(x => x.id === targetId);
     if (hit >= 0) startIdx = hit;
   }
-  _lbState = { items, idx: Math.max(0, Math.min(items.length - 1, startIdx)), rot: 0, scale: 1 };
+  resetLightboxDelConfirm();
+  _lbState = { items, idx: Math.max(0, Math.min(items.length - 1, startIdx)), rot: 0, scale: 1, charName, delConfirmId: '', delTimer: null };
   renderLightbox();
 }
 
@@ -519,6 +634,7 @@ async function preloadVisibleMedia() {
   }
   for (const rec of Object.values(st.characterArchive || {})) {
     if (rec.avatarId) ids.push(rec.avatarId);
+    else if (Array.isArray(rec.photoIds) && rec.photoIds[0]) ids.push(rec.photoIds[0]);
     if (ui.app === 'archive' && ui.archiveChar === rec.name && Array.isArray(rec.photoIds)) {
       ids.push(...rec.photoIds);
     }
@@ -623,6 +739,15 @@ async function renderScreen(opts = {}) {
   const prevApp = screen.dataset.curApp || '';
   const prevScrollTop = prevApp === ui.app ? screen.scrollTop : 0;
   const prevTabScroll = prevApp === ui.app ? (screen.querySelector('.dp-tabs')?.scrollLeft || 0) : 0;
+  const prevInnerScrolls = new Map();
+  if (prevApp === ui.app) {
+    screen.querySelectorAll('[data-scroll-id]').forEach(node => {
+      if (node.dataset.scrollId) prevInnerScrolls.set(node.dataset.scrollId, node.scrollTop);
+    });
+    screen.querySelectorAll('.dp-entry-list').forEach((node, idx) => {
+      if (!node.dataset.scrollId) prevInnerScrolls.set(`__entry_${idx}`, node.scrollTop);
+    });
+  }
   screen.dataset.curApp = ui.app;
   screen.classList.toggle('dp-screen-flush', isFlush);
 
@@ -657,9 +782,25 @@ async function renderScreen(opts = {}) {
         }
       }
     }
-    if (prevScrollTop > 0) screen.scrollTop = prevScrollTop;
-    const newTabs = screen.querySelector('.dp-tabs');
-    if (newTabs && prevTabScroll > 0) newTabs.scrollLeft = prevTabScroll;
+    const restoreScrolls = () => {
+      if (prevScrollTop > 0) screen.scrollTop = prevScrollTop;
+      const newTabs = screen.querySelector('.dp-tabs');
+      if (newTabs && prevTabScroll > 0) newTabs.scrollLeft = prevTabScroll;
+      if (prevInnerScrolls.size) {
+        screen.querySelectorAll('[data-scroll-id]').forEach(node => {
+          const val = prevInnerScrolls.get(node.dataset.scrollId);
+          if (val > 0) node.scrollTop = val;
+        });
+        screen.querySelectorAll('.dp-entry-list').forEach((node, idx) => {
+          if (!node.dataset.scrollId) {
+            const val = prevInnerScrolls.get(`__entry_${idx}`);
+            if (val > 0) node.scrollTop = val;
+          }
+        });
+      }
+    };
+    restoreScrolls();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(restoreScrolls);
     if (ui.app === 'chat' && ui.activeChatTarget) {
       const stream = document.getElementById('dp-wc-stream');
       if (stream) stream.scrollTop = stream.scrollHeight;
@@ -939,6 +1080,21 @@ async function handleAction(el) {
       label: `${nm}·立绘`,
       toastMsg: `【${nm}】立绘`,
       run: () => generateIntelPortrait(nm, clean)
+    });
+    return;
+  }
+  if (act === 'intel-gen-rel-img') {
+    const owner = el.dataset.owner || '';
+    const ridx = Number(el.dataset.ridx);
+    const nm = el.dataset.name;
+    const sd = readMvuVars().stat_data;
+    const rel = sd.暗网情报库?.[owner]?.相关人员档案?.[ridx];
+    const prompt = (rel && rel.生图提示词) ? sanitizeNai45Tags(rel.生图提示词) : '';
+    if (prompt && nm) upsertCharacterArchive({ name: nm, naiPrompt: prompt });
+    queueImageTask({
+      label: `${nm}·情报关联`,
+      toastMsg: `【${nm}】立绘`,
+      run: () => generateIntelPortrait(nm, prompt)
     });
     return;
   }
