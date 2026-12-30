@@ -151,6 +151,18 @@ export function renderRankingsApp(ui) {
               <button class="dp-btn sm" data-act="archive-open-char" data-from="rankings" data-name="${esc(m.name)}">档案</button>
               <button class="dp-btn primary sm" data-act="cad-jump" data-name="${esc(m.name)}">${ico('zap')}远程遥控</button>
             </div>
+            ${m.fall >= 100 ? `
+              <div class="dp-kv" style="margin-top:7px;border-color:rgba(244,114,182,0.42)">
+                <div style="color:#fbcfe8;font-weight:700;margin-bottom:5px">✓ 已达 100% 彻底服从零羞耻（已解锁暗网创收派遣）</div>
+                <div class="dp-row" style="gap:5px">
+                  <button class="dp-btn gold sm" data-act="rank-dispatch" data-name="${esc(m.name)}" data-mode="escort">高端陪玩 (+${Math.round(valScore * 0.45)}点)</button>
+                  <button class="dp-btn sm" data-act="rank-dispatch" data-name="${esc(m.name)}" data-mode="parttime">情色兼职 (+${Math.round(valScore * 0.65)}点)</button>
+                  <button class="dp-btn primary sm" data-act="rank-dispatch" data-name="${esc(m.name)}" data-mode="sleep">金主陪睡 (+${Math.round(valScore * 0.9)}点)</button>
+                </div>
+              </div>
+            ` : `
+              <div class="dp-sub" style="margin-top:6px;color:#94a3b8">🔒 堕落度 ${m.fall}% / 100%（需达到 100% 完全服从零羞耻后，方可派往暗网陪玩、情色兼职或陪睡创收）</div>
+            `}
           </div>`;
         }).join('')}
       ` : `
@@ -333,6 +345,56 @@ export async function settleBet(betId) {
   return b;
 }
 
+export async function dispatchFallenWork(name, mode = 'escort') {
+  const sd = readMvuVars(true).stat_data;
+  const m = sd.魔导士 && sd.魔导士[name];
+  if (!m) throw new Error(`MVU 状态栏中找不到【${name}】`);
+  const fall = Number(m.堕落值 ?? m.堕落度 ?? 0);
+  if (fall < 100) throw new Error(`【${name}】当前堕落度为 ${fall}%，必须达到 100% 完全服从且无羞耻心才能外派接客或做情色兼职！`);
+  const creampie = Number(m.累计被内射次数 ?? 0);
+  const valScore = 20 + fall * 2 + creampie * 15;
+  const modeMap = {
+    escort: { label: '高端暗网陪玩/丝袜侍奉', mult: 0.45, actDesc: '穿着高定油亮丝袜陪伴港区财阀少主桌面调酒并用腿足侍奉' },
+    parttime: { label: '地下风俗情色兼职/秘拍', mult: 0.65, actDesc: '在暗网秘密摄影棚兼职拍摄超绝肉浪母猪颜艺与潮吹实录' },
+    sleep: { label: 'VIP金主包夜陪睡/榨精', mult: 0.9, actDesc: '被暗网黑金贵宾全款预约至顶层套房通宵陪睡泄欲' }
+  };
+  const info = modeMap[mode] || modeMap.escort;
+  const earned = Math.max(15, Math.round(valScore * info.mult));
+
+  const cfg = loadConfig();
+  let reportMsg = `主人~ 人家刚结束【${info.label}】，按您吩咐全程露着母猪脸伺候得金主喷了好几次，赚到的 ${earned} 暗网点一分不差全转给您啦♥ 现在穴里还湿答答的好想念主人的大肉棒……`;
+  let summary = `主角派遣已100%彻底服从的【${name}】接下${info.label}，赚取 ${earned} 暗网点。`;
+  if (cfg.apiMode === 'st' || (cfg.apiUrl && cfg.apiKey)) {
+    try {
+      const ch = collectUnifiedCharacters().find(c => c.name === name) || { name };
+      const raw = await callDarknetLLM(
+        `你是《现代魔导学院》暗网派遣系统。目标【${name}】堕落度已达 100% 完全服从无羞耻心（保留她原本性格习惯下的彻底母猪化反差）。请写出她执行【${info.label}】后在加密微信向主人撒娇汇报收入（${earned}暗网点）的色情反差短讯（70~110字）及一句话正文摘要。严格返回 JSON：{"微信汇报":"...","正文摘要":"..."}`,
+        JSON.stringify({ 姓名: name, 性格: ch.personality, 身材: ch.body, 身份: ch.role || m.身份, 任务: info.actDesc }),
+        { jsonMode: true, maxTokens: 500 }
+      );
+      const res = extractJsonBlock(raw);
+      if (res?.微信汇报) reportMsg = res.微信汇报;
+      if (res?.正文摘要) summary = res.正文摘要;
+    } catch {}
+  }
+
+  await writeMvuVars((d) => {
+    d.主角.暗网点数 = (Number(d.主角.暗网点数) || 0) + earned;
+    if (d.魔导士 && d.魔导士[name]) {
+      d.魔导士[name].性欲值 = Math.min(160, (Number(d.魔导士[name].性欲值) || 0) + 18);
+      d.魔导士[name].体内残留 = mode === 'sleep' ? '金主浓精与淫水混合（待主人清洗覆写）' : '情色兼职淫水打湿丝袜档部';
+    }
+  });
+  addWeChatFriend(name);
+  const st = loadPhoneState();
+  if (!Array.isArray(st.chats[name])) st.chats[name] = [];
+  st.chats[name].push({ id: 'm_' + Date.now(), sender: name, text: reportMsg, action: `完成${info.label}后发来湿润骚照与转账截图 (+${earned}暗网点)`, ts: Date.now() });
+  st.historyLog.push({ ts: Date.now(), tag: '身价变现', text: `派遣【${name}】${info.label}，赚取 +${earned} 暗网点` });
+  savePhoneState(st);
+  pushPendingMainEvent(`暗网身价派遣·${name}`, summary);
+  return { name, label: info.label, earned, reportMsg };
+}
+
 /* ==================== 12. CAD 暗频远程调校终端 ==================== */
 export function renderCadApp(ui) {
   const sd = readMvuVars().stat_data;
@@ -446,85 +508,182 @@ export async function triggerCadRemote(name, mode, cost = 0, sceneNote = '') {
   return st.cadTargets[name];
 }
 
-/* ==================== 13. 系统推演快捷看板（读取正文上下文 + 结构化排版 + 一键复制） ==================== */
-export function formatDeduceMarkdown(data) {
-  if (!data) return '';
-  if (typeof data === 'string') return data;
+/* ==================== 13. 系统推演·三段式可对话导演室（战略选路 → 120帧导演细纲+输入词 → 编剧讨论修改） ==================== */
+function getRecentChatExcerpt(limitCount) {
+  const n = Math.max(0, Math.min(30, Number(limitCount) ?? 8));
+  if (n === 0) return '';
+  const ctx = getSTContext();
+  if (!ctx || !Array.isArray(ctx.chat) || !ctx.chat.length) return '';
+  return ctx.chat.slice(-n)
+    .map(m => `${m.is_user ? '【主角】' : `【${m.name || '正文'}】`} ${String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420)}`)
+    .filter(Boolean)
+    .join('\n');
+}
+
+function buildDeduceContextPayload() {
+  const sd = readMvuVars().stat_data;
+  const cfg = loadConfig();
+  const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
+  const recentChat = getRecentChatExcerpt(count);
+  const lwb = readLittleWhiteBoxMemory();
+  return {
+    contextCount: count,
+    payload: {
+      读取条数设定: count,
+      最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
+      小白X正文记忆摘要: lwb.slice(0, 4),
+      主角状态: { 境界: sd.主角?.境界, 身份: sd.主角?.身份, 暗网点数: sd.主角?.暗网点数, 暗网声望: sd.主角?.暗网声望, 信用点: sd.主角?.魔导信用点 },
+      学园与社团: {
+        日期: sd.学园?.当前日期, 时段: sd.学园?.当前时段, 地点: sd.学园?.当前地点, 危机程度: sd.学园?.危机程度,
+        距大考日: sd.学园?.距下次大考日, 在场魔导士: sd.学园?.在场魔导士, 社团: sd.社团?.主社团
+      },
+      魔导士详细状态: Object.fromEntries(Object.entries(sd.魔导士 || {}).slice(0, 8)),
+      系统推演与魔核: { 系统推演: sd.系统推演, 异界纯阳魔核: sd.魔核?.异界纯阳魔核 },
+      进行中暗网委托: Object.keys(sd.暗网委托 || {}).filter(k => sd.暗网委托[k]?.状态 === '进行中'),
+      暗网情报目标: Object.keys(sd.暗网情报库 || {}).slice(0, 8)
+    }
+  };
+}
+
+export function formatDeduceMarkdown(data, expanded = null) {
+  if (!data && !expanded) return '';
   const lines = [];
-  if (data.局势总评) lines.push(`【局势总评】\n${data.局势总评}`);
-  if (Array.isArray(data.推演路线)) {
-    data.推演路线.forEach((rt, idx) => {
-      lines.push(`\n### ${idx + 1}. ${rt.路线名 || '推演路线'}（目标：${rt.目标人物 || '自选'} · 风险：${rt.风险等级 || '中'}）`);
-      if (rt.恶俗实操剧本) lines.push(`【恶俗实操】\n${rt.恶俗实操剧本}`);
-      if (rt.预期收益) lines.push(`【预期收益】${rt.预期收益}`);
-      if (rt.正文可用指令) lines.push(`【正文指令】${rt.正文可用指令}`);
-    });
+  if (data) {
+    if (data.局势总评) lines.push(`【局势总评】\n${data.局势总评}`);
+    if (Array.isArray(data.推演路线)) {
+      data.推演路线.forEach((rt, idx) => {
+        lines.push(`\n### ${idx + 1}. ${rt.路线名 || '战略路线'} [${rt.风格标签 || ''}]（目标：${rt.目标人物 || '待定'} · 风险：${rt.风险等级 || '中'}）`);
+        if (rt.切入时机) lines.push(`【切入时机】${rt.切入时机}`);
+        if (rt.中长线逻辑 || rt.恶俗实操剧本) lines.push(`【中长线推进逻辑】\n${rt.中长线逻辑 || rt.恶俗实操剧本}`);
+        if (rt.高潮爆点与收益 || rt.预期收益) lines.push(`【高潮爆点与收益】${rt.高潮爆点与收益 || rt.预期收益}`);
+      });
+    }
+    if (data.红线避坑) lines.push(`\n【红线避坑】\n${data.红线避坑}`);
   }
-  if (data.红线避坑) lines.push(`\n【红线避坑】\n${data.红线避坑}`);
+  if (expanded) {
+    lines.push(`\n==============================\n【120帧性爱导演细纲：${expanded.细纲标题 || ''}】\n${expanded.导演细纲 || ''}`);
+    if (expanded.行动指令版) lines.push(`\n【下一轮输入词 · 行动指令版】\n${expanded.行动指令版}`);
+    if (expanded.导演细纲锚定版) lines.push(`\n【下一轮输入词 · 导演细纲锚定版】\n${expanded.导演细纲锚定版}`);
+  }
   return lines.join('\n').trim();
 }
 
 export function renderDeduceApp(ui) {
   const sd = readMvuVars().stat_data;
+  const st = loadPhoneState();
+  const cfg = loadConfig();
   const ded = sd.系统推演 || {};
   const core = (sd.魔核 && sd.魔核.异界纯阳魔核) || {};
-  const routes = Array.isArray(ded.平行路线) ? ded.平行路线 : [];
-  const adviceObj = ui.deduceData || null;
-  const adviceText = ui.deduceAdvice || '';
-  const hasAdvice = !!(adviceObj || adviceText);
+  const mvuRoutes = Array.isArray(ded.平行路线) ? ded.平行路线 : [];
+  const dState = st.deduceState || {};
+  const routesData = ui.deduceData || dState.routesData || null;
+  const adviceText = ui.deduceAdvice || dState.rawText || '';
+  const activeRouteIdx = Number.isInteger(dState.activeRouteIdx) ? dState.activeRouteIdx : -1;
+  const expanded = dState.expanded || null;
+  const chatHist = Array.isArray(dState.chatHistory) ? dState.chatHistory : [];
+  const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
 
   return `
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div style="min-width:0;flex:1">
-          <div class="dp-card-title">系统推演与魔核进化看板</div>
-          <div class="dp-sub">已直连酒馆近期正文上下文、小白X记忆与 MVU 全量状态，支持恶俗母猪化战术推演与一键复制。</div>
+          <div class="dp-card-title">系统推演 · 三段式可对话导演室</div>
+          <div class="dp-sub">当前读取酒馆最近 <b style="color:#bae6fd">${ctxCount} 条</b> 正文上下文（可在「世界书工坊」修改）+ 小白X记忆 + MVU 全量状态。</div>
         </div>
         <span class="dp-badge ${sd.学园?.危机程度 === '致命' || sd.学园?.危机程度 === '危险' ? 'danger' : 'emerald'}" style="flex:0 0 auto">${esc(sd.学园?.危机程度 || '安全')}</span>
       </div>
       <div class="dp-kv" style="margin-top:8px">
-        <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}%</div>
-        <div><b>战绩累计：</b>已内射 ${core.已内射人数 ?? 0} 人（二阶 ${core.已内射二阶数 ?? 0} · 三阶 ${core.已内射三阶数 ?? 0} · 四阶 ${core.已征服四阶数 ?? 0} · 理事长 ${core.已征服理事长数 ?? 0}）</div>
+        <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}% · 已内射 ${core.已内射人数 ?? 0} 人</div>
         <div style="color:#a7f3d0"><b>当前底牌：</b>${esc(ded.当前底牌 || '异界纯阳魔核潜伏期')}</div>
         <div style="color:#fda4af"><b>红线警报：</b>${esc(ded.红线警报 || '暂无高危暴露威胁')}</div>
       </div>
-      <button class="dp-btn primary full" style="margin-top:9px" data-act="deduce-analyze">${ico('compass')}AI 战术参谋（读取上下文 · 恶俗母猪化推演）</button>
+      <button class="dp-btn primary full" style="margin-top:9px" data-act="deduce-analyze">${ico('compass')}第1步：生成 3 条长远剧情战略路线</button>
     </div>
 
-    ${hasAdvice ? `
+    ${(routesData || adviceText) ? `
       <div class="dp-card gold">
         <div class="dp-card-head" style="margin-bottom:8px">
-          <div class="dp-card-title" style="color:#fde68a">AI 战术参谋推演结果</div>
-          <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-copy-buf">${ico('copy')}一键复制全部</button>
+          <div class="dp-card-title" style="color:#fde68a">第1步：宏观战略选路（点击一条展开 120 帧细纲）</div>
+          <div class="dp-row" style="gap:5px">
+            <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-copy-buf">${ico('copy')}一键复制全部</button>
+            ${routesData && Array.isArray(routesData.推演路线) ? `<button class="dp-btn sm" data-act="deduce-save-mvu">写入MVU路线</button>` : ''}
+          </div>
         </div>
-        <textarea id="dp-deduce-copy-buf" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(adviceObj ? formatDeduceMarkdown(adviceObj) : adviceText)}</textarea>
+        <textarea id="dp-deduce-copy-buf" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatDeduceMarkdown(routesData, expanded) || adviceText)}</textarea>
 
-        ${adviceObj && Array.isArray(adviceObj.推演路线) ? `
-          ${adviceObj.局势总评 ? `<div class="dp-deduce-block"><b style="color:#fde68a">【当前上下文局势总评】</b>\n${esc(adviceObj.局势总评)}</div>` : ''}
-          ${adviceObj.推演路线.map((rt, idx) => `
-            <div class="dp-deduce-card">
+        ${routesData && Array.isArray(routesData.推演路线) ? `
+          ${routesData.局势总评 ? `<div class="dp-deduce-block"><b style="color:#fde68a">【上下文局势总评】</b>\n${esc(routesData.局势总评)}</div>` : ''}
+          ${routesData.推演路线.map((rt, idx) => `
+            <div class="dp-deduce-card" style="${activeRouteIdx === idx ? 'border-color:rgba(244,114,182,0.72);box-shadow:0 0 0 1px rgba(244,114,182,0.28)' : ''}">
               <div class="dp-row" style="justify-content:space-between;gap:6px">
-                <div class="dp-card-title" style="color:#fbcfe8;flex:1;min-width:0">${idx + 1}. ${esc(rt.路线名 || '战术路线')}</div>
-                <span class="dp-badge rose" style="flex:0 0 auto">风险:${esc(rt.风险等级 || '中')}</span>
+                <div class="dp-card-title" style="color:#fbcfe8;flex:1;min-width:0">${idx + 1}. ${esc(rt.路线名 || '战略路线')}</div>
+                <span class="dp-badge rose" style="flex:0 0 auto">${esc(rt.风险等级 || '中')}风险</span>
               </div>
-              <div class="dp-sub"><b>目标人物：</b>${esc(rt.目标人物 || '当前在场目标')}</div>
-              <div class="dp-deduce-block">${esc(rt.恶俗实操剧本 || '')}</div>
-              ${rt.预期收益 ? `<div class="dp-sub" style="color:#a7f3d0"><b>预期收益：</b>${esc(rt.预期收益)}</div>` : ''}
-              ${rt.正文可用指令 ? `
-                <div class="dp-kv" style="margin-top:2px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
-                    <b style="color:#bae6fd">可直接发给酒馆的推进指令：</b>
-                    <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-deduce-cmd-${idx}">复制指令</button>
-                  </div>
-                  <div id="dp-deduce-cmd-${idx}" style="white-space:pre-wrap;line-height:1.55;color:#e0f2fe">${esc(rt.正文可用指令)}</div>
-                </div>` : ''}
+              <div class="dp-row" style="gap:5px">
+                ${rt.风格标签 ? `<span class="dp-badge violet">${esc(rt.风格标签)}</span>` : ''}
+                <span class="dp-badge cyan">目标：${esc(rt.目标人物 || '在场目标')}</span>
+              </div>
+              ${rt.切入时机 ? `<div class="dp-sub"><b>切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
+              <div class="dp-deduce-block">${esc(rt.中长线逻辑 || rt.恶俗实操剧本 || '')}</div>
+              ${(rt.高潮爆点与收益 || rt.预期收益) ? `<div class="dp-sub" style="color:#a7f3d0"><b>爆点与收益：</b>${esc(rt.高潮爆点与收益 || rt.预期收益)}</div>` : ''}
+              <button class="dp-btn ${activeRouteIdx === idx ? 'emerald' : 'primary'} sm full" data-act="deduce-expand" data-idx="${idx}">
+                ${ico('flame')}${activeRouteIdx === idx && expanded ? '重新展开此线 120帧导演细纲 + 输入词' : '第2步：选定此线 → 展开 120帧导演细纲 & 生成下一轮输入词'}
+              </button>
             </div>
           `).join('')}
-          ${adviceObj.红线避坑 ? `<div class="dp-deduce-block" style="margin-top:9px;border-color:rgba(251,113,133,0.35)"><b style="color:#fda4af">【红线避坑提醒】</b>\n${esc(adviceObj.红线避坑)}</div>` : ''}
-        ` : `
-          <div class="dp-deduce-block">${esc(adviceText)}</div>
-        `}
+          ${routesData.红线避坑 ? `<div class="dp-deduce-block" style="margin-top:9px;border-color:rgba(251,113,133,0.35)"><b style="color:#fda4af">【红线避坑提醒】</b>\n${esc(routesData.红线避坑)}</div>` : ''}
+        ` : `<div class="dp-deduce-block">${esc(adviceText)}</div>`}
       </div>` : ''}
+
+    ${expanded ? `
+      <div class="dp-card accent">
+        <div class="dp-card-head" style="margin-bottom:8px">
+          <div style="min-width:0;flex:1">
+            <div class="dp-card-title" style="color:#fbcfe8">第2步：120帧性爱导演细纲（已严格锚定恶俗母猪化与性格反差）</div>
+            <div class="dp-sub">${esc(expanded.细纲标题 || '')}</div>
+          </div>
+          <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-deduce-expanded-txt">${ico('copy')}复制细纲</button>
+        </div>
+        <div class="dp-deduce-block" id="dp-deduce-expanded-txt">${esc(expanded.导演细纲 || '')}</div>
+
+        ${expanded.行动指令版 ? `
+          <div class="dp-kv" style="margin-top:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+              <b style="color:#a7f3d0">下一轮输入词 · 行动指令版（自然流）：</b>
+              <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-prompt-action">${ico('copy')}一键复制</button>
+            </div>
+            <div id="dp-deduce-prompt-action" style="white-space:pre-wrap;line-height:1.6;color:#ecfdf5">${esc(expanded.行动指令版)}</div>
+          </div>` : ''}
+
+        ${expanded.导演细纲锚定版 ? `
+          <div class="dp-kv" style="margin-top:8px;border-color:rgba(86,204,242,0.35)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+              <b style="color:#bae6fd">下一轮输入词 · 导演细纲锚定版（最稳防走偏）：</b>
+              <button class="dp-btn primary sm" data-act="copy-text" data-from-id="dp-deduce-prompt-director">${ico('copy')}一键复制</button>
+            </div>
+            <div id="dp-deduce-prompt-director" style="white-space:pre-wrap;line-height:1.6;color:#e0f2fe">${esc(expanded.导演细纲锚定版)}</div>
+          </div>` : ''}
+
+        <div style="margin-top:11px;padding-top:10px;border-top:1px solid var(--dp-line)">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:6px">
+            <div class="dp-card-title">第3步：导演室多轮讨论与修改</div>
+            ${chatHist.length ? `<button class="dp-btn sm" data-act="deduce-chat-clear">清空讨论</button>` : ''}
+          </div>
+          ${chatHist.length ? `
+            <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;max-height:220px;overflow-y:auto">
+              ${chatHist.map(m => `
+                <div class="dp-kv" style="margin-top:0;border-color:${m.role === 'user' ? 'rgba(52,211,153,0.38)' : 'rgba(244,114,182,0.35)'}">
+                  <b style="color:${m.role === 'user' ? '#6ee7b7' : '#f9a8d4'}">${m.role === 'user' ? '我' : '导演AI'}：</b>
+                  <span style="white-space:pre-wrap">${esc(m.text)}</span>
+                </div>`).join('')}
+            </div>` : `<div class="dp-sub" style="margin-bottom:7px">觉得节奏太快、想改场所或增加桌下偷情/电话查岗？直接在下面提要求，导演 AI 会为你改写上方细纲和输入词！</div>`}
+          <div class="dp-wc-input-row">
+            <input class="dp-input" id="dp-deduce-chat-input" placeholder="如：先在部活室隔帘试探一次再回宿舍、加上她未婚夫来电查岗">
+            <button class="dp-btn primary sm" data-act="deduce-chat-send">${ico('send')}讨论改稿</button>
+          </div>
+        </div>
+      </div>
+    ` : ''}
 
     <div class="dp-card">
       <div class="dp-card-title" style="margin-bottom:6px">MVU 正文局势研判</div>
@@ -532,8 +691,8 @@ export function renderDeduceApp(ui) {
     </div>
 
     <div class="dp-card">
-      <div class="dp-card-title" style="margin-bottom:6px">MVU 平行路线（${routes.length} 条）</div>
-      ${routes.length === 0 ? `<div class="dp-sub">当前尚未记录 MVU 平行路线卡片，可点击上方「AI 战术参谋」立即结合上下文推演 3 条排版清晰的实战路线。</div>` : routes.map(rt => `
+      <div class="dp-card-title" style="margin-bottom:6px">MVU 已保存平行路线（${mvuRoutes.length} 条）</div>
+      ${mvuRoutes.length === 0 ? `<div class="dp-sub">暂未写入 MVU 平行路线，生成路线后可点「写入MVU路线」同步过去。</div>` : mvuRoutes.map(rt => `
         <div class="dp-kv" style="margin-top:6px">
           ${typeof rt === 'string' ? esc(rt) : Object.entries(rt || {}).map(([k, v]) => `<div><b>${esc(k)}：</b>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('')}
         </div>`).join('')}
@@ -542,36 +701,90 @@ export function renderDeduceApp(ui) {
 }
 
 export async function apiAnalyzeDeduce() {
-  const sd = readMvuVars().stat_data;
   const cfg = loadConfig();
-  const ctx = getSTContext();
-  const recentChat = (ctx && Array.isArray(ctx.chat) ? ctx.chat.slice(-8) : [])
-    .map(m => `${m.is_user ? '【主角】' : `【${m.name || '正文'}】`} ${String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 340)}`)
-    .filter(Boolean)
-    .join('\n');
-  const lwb = readLittleWhiteBoxMemory();
-
-  const payload = {
-    最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录）',
-    小白X正文记忆摘要: lwb.slice(0, 4),
-    主角状态: { 境界: sd.主角?.境界, 身份: sd.主角?.身份, 暗网点数: sd.主角?.暗网点数, 暗网声望: sd.主角?.暗网声望, 信用点: sd.主角?.魔导信用点 },
-    学园与场景: { 日期: sd.学园?.当前日期, 时段: sd.学园?.当前时段, 地点: sd.学园?.当前地点, 危机程度: sd.学园?.危机程度, 在场魔导士: sd.学园?.在场魔导士 },
-    魔导士详细状态: Object.fromEntries(Object.entries(sd.魔导士 || {}).slice(0, 8)),
-    系统推演与魔核: { 系统推演: sd.系统推演, 异界纯阳魔核: sd.魔核?.异界纯阳魔核 },
-    进行中暗网委托: Object.keys(sd.暗网委托 || {}).filter(k => sd.暗网委托[k]?.状态 === '进行中'),
-    暗网情报目标: Object.keys(sd.暗网情报库 || {}).slice(0, 8)
-  };
-
+  const { payload } = buildDeduceContextPayload();
   const raw = await callDarknetLLM(
     cfg.prompts.deduce,
     JSON.stringify(payload),
-    { jsonMode: true, maxTokens: 2400 }
+    { jsonMode: true, maxTokens: 2800 }
   );
   const parsed = extractJsonBlock(raw);
+  const st = loadPhoneState();
   if (parsed && Array.isArray(parsed.推演路线)) {
-    return { structured: parsed, markdown: formatDeduceMarkdown(parsed) };
+    st.deduceState = { routesData: parsed, rawText: formatDeduceMarkdown(parsed), activeRouteIdx: -1, expanded: null, chatHistory: [] };
+    savePhoneState(st);
+    return { structured: parsed, markdown: st.deduceState.rawText };
   }
-  return { structured: null, markdown: String(raw || '').trim() };
+  const md = String(raw || '').trim();
+  st.deduceState = { routesData: null, rawText: md, activeRouteIdx: -1, expanded: null, chatHistory: [] };
+  savePhoneState(st);
+  return { structured: null, markdown: md };
+}
+
+export async function apiExpandDeduceRoute(idx) {
+  const st = loadPhoneState();
+  const dState = st.deduceState || {};
+  const route = dState.routesData?.推演路线?.[idx];
+  if (!route) throw new Error('请先生成第 1 步的 3 条战略路线');
+  const cfg = loadConfig();
+  const { payload } = buildDeduceContextPayload();
+  const userMsg = `选定战略路线：\n${JSON.stringify(route)}\n\n当前上下文与MVU状态：\n${JSON.stringify(payload)}`;
+  const raw = await callDarknetLLM(
+    cfg.prompts.deduceExpand,
+    userMsg,
+    { jsonMode: true, maxTokens: 3600 }
+  );
+  const parsed = extractJsonBlock(raw);
+  if (!parsed || !parsed.导演细纲) throw new Error('未能解析 120 帧导演细纲 JSON');
+  dState.activeRouteIdx = idx;
+  dState.expanded = parsed;
+  dState.chatHistory = parsed.编剧讨论回应 ? [{ role: 'assistant', text: parsed.编剧讨论回应 }] : [];
+  st.deduceState = dState;
+  savePhoneState(st);
+  return dState;
+}
+
+export async function apiChatDeduce(userPrompt) {
+  const st = loadPhoneState();
+  const dState = st.deduceState || {};
+  if (!dState.expanded) throw new Error('请先在第 1 步选定一条路线并展开 120 帧导演细纲');
+  const cfg = loadConfig();
+  const route = dState.routesData?.推演路线?.[dState.activeRouteIdx] || {};
+  const recentHist = (dState.chatHistory || []).slice(-6).map(m => `${m.role === 'user' ? '玩家' : '导演'}: ${m.text}`).join('\n');
+  const { payload } = buildDeduceContextPayload();
+  const sys = `${cfg.prompts.deduceExpand}\n\n【当前为第3步·导演室修改讨论模式】\n请严格根据玩家的最新修改意见，直接改写输出更新后的 \`细纲标题\`、\`导演细纲\`、\`行动指令版\`、\`导演细纲锚定版\`，并在 \`编剧讨论回应\` 中先简短回应玩家的想法再说明改了哪里。`;
+  const userMsg = `选定战略路线：${JSON.stringify(route)}\n当前细纲与输入词：${JSON.stringify(dState.expanded)}\n此前讨论记录：\n${recentHist || '无'}\n当前最新上下文摘要：${payload.最近正文对话上下文.slice(-900)}\n\n玩家最新修改要求：${userPrompt}`;
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: 3600 });
+  const parsed = extractJsonBlock(raw);
+  if (!parsed || !parsed.导演细纲) throw new Error('导演 AI 未返回有效的修订 JSON');
+  dState.expanded = parsed;
+  dState.chatHistory = [...(dState.chatHistory || []), { role: 'user', text: userPrompt }, { role: 'assistant', text: parsed.编剧讨论回应 || '已按你的要求改写上方 120 帧细纲与两版下一轮输入词！' }].slice(-16);
+  st.deduceState = dState;
+  savePhoneState(st);
+  return dState;
+}
+
+export async function saveDeduceToMvu() {
+  const st = loadPhoneState();
+  const dState = st.deduceState || {};
+  const routes = dState.routesData?.推演路线;
+  if (!Array.isArray(routes) || !routes.length) throw new Error('暂无可写入的战略路线');
+  await writeMvuVars((d) => {
+    if (!d.系统推演 || typeof d.系统推演 !== 'object') d.系统推演 = {};
+    if (dState.routesData.局势总评) d.系统推演.局势研判 = dState.routesData.局势总评;
+    if (dState.routesData.红线避坑) d.系统推演.红线警报 = dState.routesData.红线避坑;
+    d.系统推演.平行路线 = routes.slice(0, 3).map(rt => ({
+      路线名: rt.路线名 || '推演路线',
+      风格: rt.风格标签 || '战术推演',
+      推荐度: rt.风险等级 === '低' ? '★★★★★' : (rt.风险等级 === '中' ? '★★★★☆' : '★★★☆☆'),
+      风险: rt.风险等级 || '中',
+      具体行动: rt.中长线逻辑 || rt.切入时机 || '',
+      预期反应: rt.高潮爆点与收益 || '',
+      预计收获: rt.高潮爆点与收益 || '',
+      潜在风险: dState.routesData.红线避坑 || '注意风纪红线',
+      隐藏触发: rt.切入时机 || ''
+    }));
+  });
 }
 
 /* ==================== 14. 战绩与日程（每日签到 + 学园日程 + 流水） ==================== */

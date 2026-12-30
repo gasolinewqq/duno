@@ -1,7 +1,7 @@
 // Zero-intrusion read-only bridge to LittleWhiteBox (小白X) story summary + automatic <darkmsg> inbox harvester
 
 import { getSTContext } from './mvu.js';
-import { loadPhoneState, savePhoneState } from './storage.js';
+import { loadConfig, loadPhoneState, savePhoneState } from './storage.js';
 
 function tryParseJson(v) {
   if (typeof v !== 'string') return v;
@@ -169,13 +169,15 @@ export function buildCharacterMemoryContext(targetName, maxChars = 1800) {
 
   // Always attach latest 3 main-chat turns snippet as live immediate context fallback
   const ctx = getSTContext();
-  if (ctx && Array.isArray(ctx.chat) && ctx.chat.length) {
-    const tail = ctx.chat.slice(-4).map(m => {
+  const cfg = loadConfig();
+  const ctxCount = Math.max(0, Math.min(30, Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8));
+  if (ctxCount > 0 && ctx && Array.isArray(ctx.chat) && ctx.chat.length) {
+    const tail = ctx.chat.slice(-ctxCount).map(m => {
       const who = m.is_user ? '主角' : (m.name || '旁白');
       const txt = String(m.mes || '').replace(/<status>[\s\S]*?<\/status>/gi, '').replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '').trim();
       return `${who}: ${txt.slice(0, 260)}`;
     }).filter(Boolean);
-    if (tail.length) parts.push(`【主聊天最近几楼实况】\n${tail.join('\n')}`);
+    if (tail.length) parts.push(`【主聊天最近 ${ctxCount} 条实况】\n${tail.join('\n')}`);
   }
 
   return parts.join('\n\n').slice(0, maxChars);

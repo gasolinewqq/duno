@@ -30,11 +30,14 @@ import {
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
 import {
-  renderRankingsApp, rollBuiltinBets, apiRefreshBets, placeBet, settleBet,
+  renderRankingsApp, rollBuiltinBets, apiRefreshBets, placeBet, settleBet, dispatchFallenWork,
   renderCadApp, triggerCadRemote,
-  renderDeduceApp, apiAnalyzeDeduce,
+  renderDeduceApp, apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce, saveDeduceToMvu,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
+import {
+  renderClubsApp, saveClubToMvu, toggleInterestClubMvu, drawClubMemberEjs, generateClubMemberImage
+} from './modules/apps_clubs.js';
 import {
   renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
@@ -44,7 +47,7 @@ const APP_META = [
   { id: 'bounty', name: '悬赏委托', icon: 'bounty', tone: 'dp-tone-rose' },
   { id: 'intel', name: '情报档案', icon: 'intel', tone: 'dp-tone-violet' },
   { id: 'market', name: '黑市商城', icon: 'market', tone: 'dp-tone-gold' },
-  { id: 'bag', name: '我的背包', icon: 'bag', tone: 'dp-tone-emerald' },
+  { id: 'clubs', name: '社团中枢', icon: 'users', tone: 'dp-tone-emerald' },
   { id: 'archive', name: '人物档案库', icon: 'archive', tone: 'dp-tone-cyan' },
   { id: 'live', name: '夜场直播', icon: 'live', tone: 'dp-tone-pink' },
   { id: 'chat', name: '加密微信', icon: 'chat', tone: 'dp-tone-emerald' },
@@ -77,6 +80,9 @@ const ui = {
   addFriendSource: 'all',
   activeChatTarget: '',
   rankTab: 'fall',
+  clubTab: 'my',
+  clubCat: '全部',
+  activeClub: '',
   cadTarget: '',
   deduceAdvice: '',
   deduceData: null,
@@ -327,7 +333,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8.2</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.9.0</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -464,7 +470,7 @@ async function renderScreen(opts = {}) {
   const selStart = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionStart : null;
   const selEnd = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionEnd : null;
 
-  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad') {
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs') {
     await preloadWorldbookCharacters();
   }
   await preloadVisibleMedia();
@@ -509,6 +515,7 @@ async function renderScreen(opts = {}) {
     else if (ui.app === 'bounty') html = renderBountyApp(ui);
     else if (ui.app === 'intel') html = renderIntelApp(ui);
     else if (ui.app === 'market') html = renderMarketApp(ui);
+    else if (ui.app === 'clubs') html = renderClubsApp(ui);
     else if (ui.app === 'archive') html = renderArchiveApp(ui);
     else if (ui.app === 'auction') html = renderAuctionApp();
     else if (ui.app === 'live') html = renderLiveApp();
@@ -1064,6 +1071,13 @@ async function handleAction(el) {
 
   /* --- Rankings & Underground Betting --- */
   if (act === 'rank-tab') { ui.rankTab = el.dataset.tab; await renderScreen({ force: true }); return; }
+  if (act === 'rank-dispatch') {
+    await runBusy(`正在派遣【${el.dataset.name}】前往暗网创收...`, async () => {
+      const res = await dispatchFallenWork(el.dataset.name, el.dataset.mode);
+      showToast(`【${res.name}】${res.label}完成，赚取 +${res.earned} 暗网点（微信已收到撒娇汇报）！`);
+    });
+    return;
+  }
   if (act === 'bet-roll-local') {
     rollBuiltinBets(true);
     showToast('已免费随机换出 3 场暗盘赌局');
@@ -1107,14 +1121,104 @@ async function handleAction(el) {
     return;
   }
 
-  /* --- System Deduction & Daily Check-in Ledger --- */
+  /* --- System Deduction (3-Stage Director Room) & Daily Check-in Ledger --- */
   if (act === 'deduce-analyze') {
-    await runBusy('AI 战术参谋正在读取上下文并推演恶俗破局路线...', async () => {
+    await runBusy('第1步：导演 AI 正在读取上下文并规划 3 条长远剧情路线...', async () => {
       const res = await apiAnalyzeDeduce();
       ui.deduceData = res.structured;
       ui.deduceAdvice = res.markdown;
-      showToast('战术推演完成，已排版并支持一键复制');
+      showToast('已生成 3 条长远路线！请任选一条展开「120帧导演细纲」');
     });
+    return;
+  }
+  if (act === 'deduce-expand') {
+    const idx = Number(el.dataset.idx);
+    await runBusy('第2步：正在按《120帧性爱导演细纲编写指南》精雕细纲与下一轮输入词...', async () => {
+      const dState = await apiExpandDeduceRoute(idx);
+      ui.deduceData = dState.routesData;
+      showToast('120帧导演细纲与两版下一轮输入词已生成！');
+    });
+    return;
+  }
+  if (act === 'deduce-chat-send') {
+    const inp = document.getElementById('dp-deduce-chat-input');
+    const txt = (inp?.value || '').trim();
+    if (!txt) { showToast('请输入想和导演 AI 讨论修改的剧情意见'); return; }
+    if (inp) inp.value = '';
+    await runBusy('导演 AI 正在按你的要求修改 120帧细纲与输入词...', async () => {
+      await apiChatDeduce(txt);
+      showToast('已按讨论意见更新 120帧细纲与下一轮输入词！');
+    });
+    return;
+  }
+  if (act === 'deduce-chat-clear') {
+    const st = loadPhoneState();
+    if (st.deduceState) st.deduceState.chatHistory = [];
+    savePhoneState(st);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-save-mvu') {
+    await saveDeduceToMvu();
+    showToast('已把 3 条战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
+    await renderScreen({ force: true });
+    return;
+  }
+
+  /* --- Club Hub & MVU Sync --- */
+  if (act === 'club-tab') { ui.clubTab = el.dataset.tab; await renderScreen({ force: true }); return; }
+  if (act === 'club-cat') { ui.clubCat = el.dataset.cat; await renderScreen({ force: true }); return; }
+  if (act === 'club-open-detail') { ui.activeClub = el.dataset.club || ''; ui.clubTab = 'dir'; await renderScreen({ force: true }); return; }
+  if (act === 'club-save-mvu' || act === 'club-join-main') {
+    const name = act === 'club-join-main' ? (el.dataset.club || '') : (document.getElementById('dp-club-main-name')?.value || '');
+    const role = document.getElementById('dp-club-role')?.value?.trim() || '';
+    const grade = document.getElementById('dp-club-grade')?.value?.trim() || '';
+    const schedule = document.getElementById('dp-club-schedule')?.value?.trim() || '';
+    const match = document.getElementById('dp-club-match')?.value?.trim() || '';
+    await saveClubToMvu({ name, role, grade, schedule, match });
+    showToast(name ? `已加入【${name}】并同步写入 MVU 状态栏！` : '已清空 MVU 主社团状态');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-toggle-interest') {
+    const added = await toggleInterestClubMvu(el.dataset.club);
+    showToast(added ? `已加入兴趣社团【${el.dataset.club}】并同步 MVU` : `已退出兴趣社团【${el.dataset.club}】`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-accept-invite' || act === 'club-reject-invite') {
+    const cname = el.dataset.club;
+    if (act === 'club-accept-invite') await saveClubToMvu({ name: cname, role: '特邀加入骨干' });
+    await writeMvuVars((d) => { if (d.社团?.外社邀约) delete d.社团.外社邀约[cname]; });
+    showToast(act === 'club-accept-invite' ? `已接受【${cname}】转社邀约并写入 MVU！` : `已婉拒【${cname}】邀约`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-draw-ejs') {
+    const res = await drawClubMemberEjs(el.dataset.club, el.dataset.kind || 'member');
+    showToast(`已通过 EJS 抽签入驻【${res.name}】(${res.isTeacher ? '成年女顾问老师' : '社团女成员'}) 并存入档案库！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-gen-img') {
+    await runBusy(`正在为【${el.dataset.name}】生成 NAI v4.5 立绘...`, async () => {
+      await generateClubMemberImage(el.dataset.name);
+      showToast(`【${el.dataset.name}】社团立绘生成完成！`);
+    });
+    return;
+  }
+  if (act === 'club-secret-meet') {
+    const cname = el.dataset.club || '圣樱院社团';
+    const st = loadPhoneState();
+    st.pendingMainEvents.push({
+      id: 'evt_' + Date.now(),
+      ts: Date.now(),
+      title: `社团深夜秘会申请·${cname}`,
+      summary: `主角以CAD三核回路实测名义申请了【${cname}】深夜部活室/调校工房使用权，部活顾问女教师或社团核心女成员可于放学后深夜留训单独接触。`
+    });
+    savePhoneState(st);
+    showToast(`已向正文联动队列写入【${cname}】深夜部活室/调校工房秘会事件！`);
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'ledger-checkin') {
@@ -1132,6 +1236,16 @@ async function handleAction(el) {
 
   /* --- Multi-Worldbook Workshop & Prominent AI Chat Editor --- */
   if (act === 'wb-tab') { ui.loreTab = el.dataset.val; await renderScreen(); return; }
+  if (act === 'wb-set-ctx-count' || act === 'wb-save-ctx-count') {
+    const rawVal = act === 'wb-set-ctx-count' ? el.dataset.val : document.getElementById('dp-wb-ctx-count')?.value;
+    const n = Math.max(0, Math.min(30, Math.round(Number(rawVal) || 0)));
+    const c = loadConfig();
+    c.contextMsgCount = n;
+    saveConfig(c);
+    showToast(`已设定读取最近 ${n} 条酒馆正文上下文`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'wb-set-edit-book') {
     const b = el.dataset.book;
     const c = loadConfig();
@@ -1368,7 +1482,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.8.2)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.9.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1582,6 +1696,19 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.id === 'dp-club-select-dir') {
+          ui.activeClub = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-wb-ctx-count') {
+          const c = loadConfig();
+          c.contextMsgCount = Math.max(0, Math.min(30, Math.round(Number(t.value) || 0)));
+          saveConfig(c);
+          showToast(`正文上下文条数已设为 ${c.contextMsgCount} 条`);
+          await renderScreen({ force: true });
+          return;
+        }
         if (t.id === 'dp-sync-bridge-on') {
           const c = loadConfig();
           c.syncEventsToPrompt = !!t.checked;
@@ -1657,7 +1784,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.8.2] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.9.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

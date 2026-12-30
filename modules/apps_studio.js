@@ -41,6 +41,8 @@ export async function renderLorebookApp(ui) {
   const chatHist = st.loreChatHistory || [];
   const undoCount = (st.loreUndoStack || []).length;
 
+  const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
+
   // Full-Screen Flush AI Worldbook Chat View (same expansive viewport as WeChat!)
   if (tab === 'ai') {
     return `
@@ -55,7 +57,7 @@ export async function renderLorebookApp(ui) {
           </div>
           <div class="dp-tabs" style="margin-bottom:0">
             <button class="dp-tab active" data-act="wb-tab" data-val="ai">${ico('spark')}AI 全屏对话</button>
-            <button class="dp-tab" data-act="wb-tab" data-val="books">多本并存 (${activeBooks.length})</button>
+            <button class="dp-tab" data-act="wb-tab" data-val="books">多本并存 & 上下文 (${ctxCount}条)</button>
             <button class="dp-tab" data-act="wb-tab" data-val="entries">条目 (${entries.length})</button>
           </div>
         </div>
@@ -126,11 +128,28 @@ export async function renderLorebookApp(ui) {
 
       <div class="dp-tabs">
         <button class="dp-tab" data-act="wb-tab" data-val="ai">${ico('spark')}AI 全屏对话</button>
-        <button class="dp-tab ${tab === 'books' ? 'active' : ''}" data-act="wb-tab" data-val="books">多本并存 (${activeBooks.length})</button>
+        <button class="dp-tab ${tab === 'books' ? 'active' : ''}" data-act="wb-tab" data-val="books">多本并存 & 上下文</button>
         <button class="dp-tab ${tab === 'entries' ? 'active' : ''}" data-act="wb-tab" data-val="entries">条目勾选 (${entries.length})</button>
       </div>
 
       ${tab === 'books' ? `
+        <div class="dp-card gold">
+          <div class="dp-card-head">
+            <div style="min-width:0;flex:1">
+              <div class="dp-card-title" style="color:#fde68a">读取酒馆正文上下文条数设定</div>
+              <div class="dp-sub">控制「系统推演 / 导演室 / 暗网互动」每次回溯读取最近多少条酒馆正文对话（0~30 条，默认 8 条）。</div>
+            </div>
+            <span class="dp-badge cyan" style="flex:0 0 auto">${ctxCount} 条</span>
+          </div>
+          <div class="dp-row" style="margin-top:8px;gap:8px;flex-wrap:nowrap">
+            <input class="dp-input" id="dp-wb-ctx-count" type="number" min="0" max="30" step="1" value="${ctxCount}" style="width:90px;flex:0 0 auto">
+            <div class="dp-chip-group" style="flex:1">
+              ${[3, 8, 12, 20, 30].map(n => `<button class="dp-chip ${ctxCount === n ? 'active' : ''}" data-act="wb-set-ctx-count" data-val="${n}">${n}条</button>`).join('')}
+            </div>
+            <button class="dp-btn primary sm" style="flex:0 0 auto" data-act="wb-save-ctx-count">保存</button>
+          </div>
+        </div>
+
         <div class="dp-card">
           <div class="dp-card-title" style="margin-bottom:4px">多本世界书并存管理</div>
           <div class="dp-sub" style="margin-bottom:9px">勾选的所有世界书将同时作为 API 背景、EJS 抽签库与人物档案库来源并存生效；点「设为编辑目标」决定 AI 对话写入哪一本。</div>
@@ -254,7 +273,8 @@ export function renderSettingsApp(ui) {
     liveGenBatch: 'API 原创生成 6 位夜场主播',
     cadRemote: 'CAD 暗频远程调校系统',
     betBatch: '里·樱华地下暗盘赌局生成',
-    deduce: '系统推演（正文上下文 + 恶俗母猪战术参谋）',
+    deduce: '系统推演 第1步：战略选路大纲',
+    deduceExpand: '系统推演 第2/3步：120帧导演细纲与讨论修改',
     chat: '加密微信私聊（反差嘴硬 + CAD破防）',
     forum: '暗网匿名论坛热帖',
     customItem: '黑市高定 / 情趣道具锻造'
@@ -386,6 +406,7 @@ export function renderSettingsApp(ui) {
         </label>
         <div class="dp-kv">
           <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.connected ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.events.length} 事件 / ${lwb.facts.length} 事实）` : '当前聊天未检测到小白X记忆'}</div>
+          <div><b>正文上下文回溯条数：</b>最近 ${Number.isFinite(Number(cfg.contextMsgCount)) ? cfg.contextMsgCount : 8} 条（可在「世界书工坊 → 多本并存 & 上下文」随时调整）</div>
           <div><b>待承接手机事件队列：</b>${pending.length} 条 · <b>当前注入预览：</b>${syncPreview.length} 字符</div>
         </div>
         ${pending.length ? `
