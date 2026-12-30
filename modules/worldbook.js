@@ -218,27 +218,82 @@ const FALLBACK_POOLS = {
   mqiHip: ['夹持肉浪类·玉山自摆型', '巨浪拍打类·凌云夹型']
 };
 
-function parseSecLines(txt, heading) {
+function extractYamlSectionLines(txt, headingPrefix) {
   if (!txt) return [];
-  const idx = txt.indexOf(heading);
-  if (idx < 0) return [];
-  const slice = txt.slice(idx, idx + 3600).split('\n').slice(1);
+  const lines = String(txt).split('\n');
+  let baseIndent = -1;
   const out = [];
-  for (const line of slice) {
-    if (/^\s{0,2}\S+[:：]\s*$/.test(line) && out.length > 0) break;
-    if (/^#{1,4}\s/.test(line) && out.length > 0) break;
-    const cleaned = line.replace(/^[\s\-*·\d.]+/, '').trim();
+  for (const line of lines) {
+    if (baseIndent < 0) {
+      const m = line.match(/^(\s*)([^\s].*)$/);
+      if (m && m[2].startsWith(headingPrefix) && (/[:：]\s*$/.test(m[2].trim()) || (/^[一-龥A-Za-z0-9]+类.*→/.test(m[2])))) {
+        baseIndent = m[1].length;
+      }
+      continue;
+    }
+    if (line.startsWith('<')) break;
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const indent = line.match(/^(\s*)/)[1].length;
+    if (indent <= baseIndent) break;
+    out.push({ indent, trimmed, raw: line });
+  }
+  return out;
+}
+
+function parseSecLines(txt, heading) {
+  const secLines = extractYamlSectionLines(txt, heading);
+  if (!secLines.length) return [];
+  const minIndent = Math.min(...secLines.map(x => x.indent));
+  const out = [];
+  for (const { indent, trimmed } of secLines) {
+    if (indent > minIndent) continue;
+    if (/[:：]\s*$/.test(trimmed)) continue;
+    const cleaned = trimmed.replace(/^[\-*·\d.]+\s*/, '').trim();
     if (!cleaned || cleaned.length > 140) continue;
-    if (/^(说明|铁律|注|用途|设计|层级|区分|已废除)/.test(cleaned)) continue;
+    if (/^(说明|铁律|注|用途|设计|层级|区分|已废除|写入变量|法理|抽法|分布参考|重叠规则|家族名|真随机|抽\d)/.test(cleaned)) continue;
+    if (/[。]|\$\{|→/.test(cleaned)) continue;
     for (const part of cleaned.split(/[、，,\/｜|\s]+/)) {
       const p = part.replace(/（[^）]*）|\([^)]*\)|\[[^\]]*\]/g, '').trim();
-      if (p && p.length >= 1 && p.length <= 24 && !/抽\d|说明|规则|示例|用途|双字常见|单项|常见姓/.test(p)) out.push(p);
+      if (p && p.length >= 1 && p.length <= 20 && !/抽\d|说明|规则|示例|用途|双字常见|单项|常见姓|铁律|注[:：]/.test(p)) out.push(p);
     }
   }
   return [...new Set(out)];
 }
 
+function parseMqiLines(txt, heading) {
+  const secLines = extractYamlSectionLines(txt, heading);
+  if (!secLines.length) return [];
+  const out = [];
+  for (const { trimmed } of secLines) {
+    if (/^(说明|铁律|注|用途|设计|层级|抽签|边界|阴毛)[:：]?/.test(trimmed)) continue;
+    const m = trimmed.match(/^(?:-\s*)?([^\s—\-:：]+·[^\s—\-:：]+)/);
+    if (m && m[1].length >= 4 && m[1].length <= 20) out.push(m[1].trim());
+  }
+  return [...new Set(out)];
+}
+
 function parseBlockItems(txt, marker) {
+  const secLines = extractYamlSectionLines(txt, marker);
+  if (secLines.length) {
+    const out = [];
+    for (const { trimmed } of secLines) {
+      if (/[:：]\s*$/.test(trimmed)) continue;
+      if (/^(说明|铁律|全池|用途|设计|双字常见|组合铁律)/.test(trimmed)) continue;
+      const m = trimmed.match(/^([^\s—\[\(]+)\s*(?:\[|—|-)/);
+      if (m && m[1].length >= 2 && m[1].length <= 16) {
+        out.push(m[1].trim());
+        continue;
+      }
+      const clean = trimmed.replace(/\[[^\]]*\]/g, '').trim();
+      if (clean && !/[:：]|说明|铁律|全池/.test(clean)) {
+        for (const w of clean.split(/\s+/)) {
+          if (w.length >= 1 && w.length <= 8) out.push(w);
+        }
+      }
+    }
+    return [...new Set(out)];
+  }
   if (!txt) return [];
   const idx = txt.indexOf(marker);
   if (idx < 0) return [];
@@ -376,7 +431,7 @@ export async function refreshParsedWorldbook(force = false) {
       trySet('given', mergedGiven);
     }
 
-    // 2. 性格池
+    // 2. 性格池 (同时兼容 3.0 的 底色_深层驱动 / 主色调_日常面具 / 点缀_ / 色气点_)
     trySet('base', parseSecLines(wiChar, '底色'));
     trySet('tone', parseSecLines(wiChar, '主色调'));
     trySet('dot', parseSecLines(wiChar, '点缀'));
@@ -392,16 +447,32 @@ export async function refreshParsedWorldbook(force = false) {
     trySet('eyeShape', parseSecLines(wiFace, '日系眼型'));
     trySet('eyeCol', parseSecLines(wiFace, '独立瞳色'));
     trySet('pupilType', parseSecLines(wiFace, '异型瞳孔'));
-    trySet('skinCol', parseSecLines(wiFace, '肤色'));
+    const skinRaw = extractYamlSectionLines(wiFace, '肤色');
+    const skinParsed = [];
+    for (const { trimmed } of skinRaw) {
+      if (/^(真随机|铁律|注)[:：]?/.test(trimmed)) continue;
+      const body = trimmed.replace(/^[^:：]+[:：]\s*/, '');
+      for (const s of body.split(/[\/、]+/)) {
+        const clean = s.trim();
+        if (clean && clean.length >= 2 && clean.length <= 12) skinParsed.push(clean);
+      }
+    }
+    trySet('skinCol', [...new Set(skinParsed)]);
     trySet('skinQ', parseSecLines(wiFace, '肌肤质感'));
 
-    // 4. 名器池 (支持 现代魔导学院 v3.0 九种类型 & 传统七大类)
+    // 4. 名器池 (优先精确提取 现代魔导学院 v3.0 48型「类·型」及三维名器)
+    const mqi48 = parseMqiLines(wiMqi, '七大屄部名器类与型');
     const mqi9 = parseBlockItems(wiMqi, '九种类型');
-    if (mqi9.length >= 5) trySet('mqi', mqi9);
+    if (mqi48.length >= 10) trySet('mqi', mqi48);
+    else if (mqi9.length >= 5) trySet('mqi', mqi9);
     else trySet('mqi', parseSecLines(wiMqi, '七大屄部名器类与型'));
-    trySet('mqiOral', parseSecLines(wiMqi, '口腔名器'));
-    trySet('mqiAnal', parseSecLines(wiMqi, '后庭名器'));
-    trySet('mqiHip', parseSecLines(wiMqi, '臀部名器'));
+
+    const mOral = parseMqiLines(wiMqi, '口腔名器');
+    const mAnal = parseMqiLines(wiMqi, '后庭名器');
+    const mHip = parseMqiLines(wiMqi, '臀部名器');
+    trySet('mqiOral', mOral.length >= 5 ? mOral : parseSecLines(wiMqi, '口腔名器'));
+    trySet('mqiAnal', mAnal.length >= 5 ? mAnal : parseSecLines(wiMqi, '后庭名器'));
+    trySet('mqiHip', mHip.length >= 5 ? mHip : parseSecLines(wiMqi, '臀部名器'));
 
     // 5. 发妆 & 着装 & 体型
     const hList = parseHairEntries(wiHair);
