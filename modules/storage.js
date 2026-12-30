@@ -310,6 +310,7 @@ function normalizeConfig(raw) {
     temperature: typeof r.temperature === 'number' ? r.temperature : 0.85,
     maxTokens: Number(r.maxTokens) || 3200,
     chatu8Enabled: r.chatu8Enabled !== false,
+    vaultStorageMode: r.vaultStorageMode === 'local' ? 'local' : 'server',
     imgPrefix: r.imgPrefix || NAI45_DEFAULT_PREFIX,
     imgNegative: r.imgNegative || NAI45_DEFAULT_NEGATIVE,
     raceWeights: { ...DEFAULT_RACE_NAI_WEIGHTS, ...(r.raceWeights && typeof r.raceWeights === 'object' ? r.raceWeights : {}) },
@@ -538,10 +539,77 @@ export async function preloadImageUrls(ids) {
   } catch {}
 }
 
+async function getStRequestHeaders() {
+  try {
+    const ctx = typeof SillyTavern !== 'undefined' && SillyTavern.getContext ? SillyTavern.getContext() : null;
+    if (ctx && typeof ctx.getRequestHeaders === 'function') {
+      return ctx.getRequestHeaders();
+    }
+  } catch {}
+  try {
+    const res = await fetch('/csrf-token');
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.token) return { 'Content-Type': 'application/json', 'X-CSRF-Token': data.token };
+    }
+  } catch {}
+  return { 'Content-Type': 'application/json' };
+}
+
+export async function uploadImageToSillyTavernServer(dataUrl, meta = {}) {
+  const str = String(dataUrl || '');
+  const m = str.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([\s\S]+)$/);
+  if (!m) return null;
+  let fmt = m[1].toLowerCase().replace('jpeg', 'jpg');
+  if (!/^(png|jpg|webp|gif)$/.test(fmt)) fmt = 'png';
+  const base64Body = m[2].replace(/\s+/g, '');
+  const safeTarget = String(meta.target || 'DarkPhone').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 24) || 'DarkPhone';
+  const filename = String(meta.filename || `dp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`).replace(/[^a-zA-Z0-9_-]/g, '');
+
+  const headers = await getStRequestHeaders();
+  const res = await fetch('/api/images/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify({
+      image: base64Body,
+      format: fmt,
+      ch_name: `DarkPhone_${safeTarget}`,
+      filename
+    })
+  });
+  if (!res.ok) return null;
+  const json = await res.json().catch(() => null);
+  const rawPath = json && (json.path || json.url);
+  if (!rawPath || typeof rawPath !== 'string') return null;
+  return rawPath.startsWith('/') || /^https?:/i.test(rawPath) ? rawPath : ('/' + rawPath);
+}
+
 export async function saveGalleryImage(meta) {
-  const db = await openImgDb();
   const id = meta.id || ('img_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
-  const rec = { id, ts: Date.now(), target: meta.target || '暗网藏品', tag: meta.tag || '通用', prompt: meta.prompt || '', dataUrl: meta.dataUrl };
+  let storedUrl = meta.dataUrl || '';
+  let storageMode = meta.storageMode || (storedUrl.startsWith('data:') ? 'local' : 'server');
+
+  const cfg = loadConfig();
+  if (!meta.skipServerUpload && cfg.vaultStorageMode !== 'local' && typeof storedUrl === 'string' && storedUrl.startsWith('data:image/')) {
+    try {
+      const serverPath = await uploadImageToSillyTavernServer(storedUrl, { target: meta.target || 'DarkPhone', filename: id });
+      if (serverPath) {
+        storedUrl = serverPath;
+        storageMode = 'server';
+      }
+    } catch {}
+  }
+
+  const db = await openImgDb();
+  const rec = {
+    id,
+    ts: Date.now(),
+    target: meta.target || '暗网藏品',
+    tag: meta.tag || '通用',
+    prompt: meta.prompt || '',
+    storageMode,
+    dataUrl: storedUrl
+  };
   if (rec.dataUrl) _imgMemCache.set(id, rec.dataUrl);
   if (Array.isArray(_galleryListCache)) {
     _galleryListCache = [rec, ..._galleryListCache.filter(x => x && x.id !== id)];
@@ -552,6 +620,125 @@ export async function saveGalleryImage(meta) {
     tx.oncomplete = () => resolve(rec);
     tx.onerror = () => reject(tx.error);
   });
+}
+
+export async function migrateVaultToServer() {
+  const list = await listGalleryImages(true);
+  const localOnes = list.filter(r => r && typeof r.dataUrl === 'string' && r.dataUrl.startsWith('data:image/'));
+  if (!localOnes.length) return { migrated: 0, failed: 0, totalLocal: 0 };
+  const db = await openImgDb();
+  let migrated = 0;
+  let failed = 0;
+  for (const r of localOnes) {
+    try {
+      const serverPath = await uploadImageToSillyTavernServer(r.dataUrl, { target: r.target || 'DarkPhone', filename: r.id });
+      if (serverPath) {
+        const nextRec = { ...r, dataUrl: serverPath, storageMode: 'server' };
+        _imgMemCache.set(r.id, serverPath);
+        await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(nextRec);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+        migrated++;
+      } else {
+        failed++;
+      }
+    } catch {
+      failed++;
+    }
+  }
+  _galleryListCache = null;
+  await listGalleryImages(true);
+  return { migrated, failed, totalLocal: localOnes.length };
+}
+
+let _extChatu8Cache = null;
+
+function extractImageUrlFromUnknownRecord(val) {
+  if (!val) return '';
+  if (typeof val === 'string') {
+    if (val.startsWith('data:image/') || /^(https?:|\/user\/|\/assets\/|blob:)/i.test(val)) return val;
+    return '';
+  }
+  if (typeof Blob !== 'undefined' && val instanceof Blob) {
+    try { return URL.createObjectURL(val); } catch { return ''; }
+  }
+  if (typeof val === 'object') {
+    for (const k of ['url', 'path', 'src', 'imageUrl', 'dataUrl', 'thumbnail', 'thumb', 'image', 'data', 'blob', 'file']) {
+      if (val[k]) {
+        const hit = extractImageUrlFromUnknownRecord(val[k]);
+        if (hit) return hit;
+      }
+    }
+  }
+  return '';
+}
+
+export function clearExternalChatu8Cache() {
+  _extChatu8Cache = null;
+}
+
+export async function listExternalChatu8Images(limit = 48, forceReload = false) {
+  if (!forceReload && Array.isArray(_extChatu8Cache)) return _extChatu8Cache.slice(0, limit);
+  if (typeof indexedDB === 'undefined' || typeof indexedDB.databases !== 'function') {
+    return [];
+  }
+  const dbs = await indexedDB.databases().catch(() => []);
+  const targetDbs = (dbs || []).filter(d => d && d.name && d.name !== DB_NAME && /chatu8|gallery|media|image|st-/i.test(d.name));
+  // Fallback: if naming didn't match, inspect all non-DarkPhone DBs up to 5
+  const scanDbs = targetDbs.length ? targetDbs : (dbs || []).filter(d => d && d.name && d.name !== DB_NAME).slice(0, 5);
+  const found = [];
+
+  for (const dbInfo of scanDbs) {
+    try {
+      const db = await new Promise((resolve, reject) => {
+        const req = indexedDB.open(dbInfo.name);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      const storeNames = [...(db.objectStoreNames || [])];
+      for (const sName of storeNames) {
+        if (found.length >= 160) break;
+        try {
+          const rows = await new Promise((resolve) => {
+            const tx = db.transaction(sName, 'readonly');
+            const st = tx.objectStore(sName);
+            const items = [];
+            const cur = st.openCursor(null, 'prev');
+            cur.onsuccess = (ev) => {
+              const c = ev.target.result;
+              if (!c || items.length >= 80) { resolve(items); return; }
+              items.push({ key: c.key, val: c.value });
+              c.continue();
+            };
+            cur.onerror = () => resolve(items);
+          });
+          for (const row of rows) {
+            const imgUrl = extractImageUrlFromUnknownRecord(row.val);
+            if (!imgUrl) continue;
+            const v = row.val && typeof row.val === 'object' ? row.val : {};
+            found.push({
+              extId: `${dbInfo.name}::${sName}::${String(row.key)}`,
+              dbName: dbInfo.name,
+              storeName: sName,
+              ts: Number(v.createdAt || v.timestamp || v.ts || v.time || 0),
+              target: String(v.character || v.target || v.name || v.title || '智绘姬图库'),
+              tag: String(v.tag || v.model || sName || 'Chatu8'),
+              prompt: String(v.prompt || v.positive || ''),
+              url: imgUrl
+            });
+          }
+        } catch {}
+      }
+      try { db.close(); } catch {}
+    } catch {}
+  }
+
+  found.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  _extChatu8Cache = found;
+  return found.slice(0, limit);
 }
 
 export async function getGalleryImage(id) {
@@ -614,8 +801,18 @@ export async function deleteGalleryImage(id) {
 
 export function computeGalleryStatsFromList(list = []) {
   let bytes = 0;
-  for (const r of list) bytes += String(r?.dataUrl || '').length;
-  return { count: list.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
+  let serverCount = 0;
+  let localCount = 0;
+  for (const r of list) {
+    const u = String(r?.dataUrl || '');
+    if (u.startsWith('data:')) {
+      localCount++;
+      bytes += u.length;
+    } else if (u) {
+      serverCount++;
+    }
+  }
+  return { count: list.length, serverCount, localCount, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) };
 }
 
 export async function getGalleryStats() {

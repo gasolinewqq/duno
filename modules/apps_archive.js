@@ -109,16 +109,23 @@ export function collectUnifiedCharacters() {
   // Priority 1: MVU 魔导士 (live StatusBar characters — ALWAYS top priority, supersedes 小白X!)
   for (const [nm, m] of Object.entries(sd.魔导士 || {})) {
     if (!m || typeof m !== 'object') continue;
+    const mvuFace = m.五官肌发 || m.外貌 || (m.外观 && typeof m.外观 === 'string' ? m.外观 : '') || '';
+    const mvuAge = m.年龄 || '';
+    const mvuRace = m.血统人种 || m.血统 || m.种族 || '';
+    const mvuBody = m.身材 || m.身材体型 || (m.外观 && m.外观.身材) || '';
+    const mvuOutfit = m.衣着 || m.着装 || (m.外观 && m.外观.上衣款式 ? `${m.外观.上衣款式} · ${m.外观.丝袜颜色 || ''}${m.外观.丝袜款型 || ''}` : '');
     merge(nm, {
       source: 'MVU状态栏',
       isMvuLive: true,
+      age: mvuAge,
+      raceLabel: mvuRace,
       rank: m.魔导阶级 || m.阶级 || '',
       role: m.身份 || m.职业 || '',
-      body: m.身材 || (m.外观 && m.外观.身材) || '',
+      body: mvuBody,
       will: m.意志等级 || '',
       personality: typeof m.性格 === 'string' ? m.性格 : '',
-      faceHair: m.外貌 || (m.外观 && typeof m.外观 === 'string' ? m.外观 : '') || '',
-      outfit: m.衣着 || m.着装 || '',
+      faceHair: mvuFace,
+      outfit: mvuOutfit,
       mvuExtra: summarizeMvuRecord(m),
       favor: m.好感度 != null ? `好感 ${m.好感度} · 堕落 ${m.堕落度 || 0}` : ''
     }, 1);
@@ -336,6 +343,7 @@ ${esc(ch.rawYaml)}
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
             <b style="color:#fde68a">NovelAI V4.5 (N5) 生图词（可直接修改）</b>
             <div class="dp-row" style="gap:5px">
+              <button class="dp-btn gold sm" data-act="archive-recalc-nai" data-name="${esc(ch.name)}">🔄 重算精确生图词</button>
               <button class="dp-btn sm" data-act="archive-weight-nai" data-name="${esc(ch.name)}" data-race="${esc(`${ch.raceLabel || ''} ${ch.faceHair || ''}`)}">人种加权</button>
               <button class="dp-btn emerald sm" data-act="archive-save-nai" data-name="${esc(ch.name)}">保存词条</button>
               <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-char-nai-prompt">复制</button>

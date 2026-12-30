@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import {
   loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent, DEFAULT_PROMPTS,
   listGalleryImages, deleteGalleryImage, computeGalleryStatsFromList, pruneOrphanGalleryImages, clearAllGalleryImages,
-  getCachedImageUrl, upsertCharacterArchive, addWeChatFriend
+  getCachedImageUrl, upsertCharacterArchive, addWeChatFriend, listExternalChatu8Images
 } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
@@ -1048,40 +1048,87 @@ export async function apiRefreshForum() {
 
 /* ==================== 8. 私密相册与媒体库 (Vault) ==================== */
 export async function renderVaultApp(ui = {}) {
+  const cfg = loadConfig();
+  const vTab = ui.vaultTab === 'chatu8' ? 'chatu8' : 'local';
   const imgs = await listGalleryImages();
   const stats = computeGalleryStatsFromList(imgs);
   const limit = Number(ui.vaultLimit) || 24;
+  const extLimit = Number(ui.vaultExtLimit) || 24;
+  const serverMode = cfg.vaultStorageMode !== 'local';
+
+  let extImgs = [];
+  if (vTab === 'chatu8') {
+    extImgs = await listExternalChatu8Images(extLimit);
+  }
   const shown = imgs.slice(0, limit);
+
   return `
-    <div class="dp-card accent">
-      <div class="dp-card-head">
-        <div>
-          <div class="dp-card-title">私密加密相册（共 ${imgs.length} 张 · ${stats.mb} MB）</div>
-          <div class="dp-sub">存放智绘姬 (NAI v4.5) 生图成品与本地导入的头像/照片（存本机 IndexedDB，懒加载零卡顿）</div>
-        </div>
-        <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
-      </div>
-      ${imgs.length ? `
-        <div class="dp-row" style="margin-top:8px">
-          <button class="dp-btn sm" data-act="vault-prune">${ico('refresh')}清理无引用废图</button>
-          <button class="dp-btn danger sm" data-act="vault-clear">${ico('trash')}清空相册</button>
-        </div>` : ''}
+    <div class="dp-tabs">
+      <button class="dp-tab ${vTab === 'local' ? 'active' : ''}" data-act="vault-tab" data-tab="local">私密相册 (${imgs.length})</button>
+      <button class="dp-tab ${vTab === 'chatu8' ? 'active' : ''}" data-act="vault-tab" data-tab="chatu8">🎨 直连智绘姬图库</button>
     </div>
-    ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在档案库 / 直播间 / 情报库一键生图保存</div>` : `
-      <div class="dp-gallery-grid">
-        ${shown.map((im, idx) => `
-          <div class="dp-gallery-card">
-            <img src="${im.dataUrl}" alt="${esc(im.target)}" loading="lazy" decoding="async" style="cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">
-            <div class="dp-gallery-meta">
-              <div style="font-weight:700;color:var(--dp-text-0);cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">${esc(im.target)}</div>
-              <div class="dp-row" style="justify-content:space-between;margin-top:4px">
-                <span>${esc(im.tag)}</span>
-                <button class="dp-btn danger sm" data-act="vault-del" data-id="${im.id}">${ico('trash')}</button>
-              </div>
-            </div>
-          </div>`).join('')}
+
+    ${vTab === 'local' ? `
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">私密加密相册（共 ${imgs.length} 张）</div>
+            <div class="dp-sub">酒馆服务器: <b style="color:#a7f3d0">${stats.serverCount} 张 (0 MB浏览器占用)</b> · 浏览器本地DB: <b style="color:#fde68a">${stats.localCount} 张 (${stats.mb} MB)</b></div>
+          </div>
+          <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
+        </div>
+        <div class="dp-row" style="margin-top:8px;gap:6px">
+          <button class="dp-btn sm ${serverMode ? 'emerald' : ''}" data-act="vault-toggle-mode">${serverMode ? '✅ 优先存酒馆服务器（省浏览器空间）' : '💾 当前仅存浏览器本地（点此切服务器）'}</button>
+          ${stats.localCount > 0 ? `<button class="dp-btn gold sm" data-act="vault-migrate-server">☁ 将本地 ${stats.localCount} 张图转存酒馆服务器</button>` : ''}
+        </div>
+        ${imgs.length ? `
+          <div class="dp-row" style="margin-top:6px;gap:6px">
+            <button class="dp-btn sm" data-act="vault-prune">${ico('refresh')}清理无引用废图</button>
+            <button class="dp-btn danger sm" data-act="vault-clear">${ico('trash')}清空相册</button>
+          </div>` : ''}
       </div>
-      ${imgs.length > shown.length ? `<button class="dp-btn sm full" style="margin-top:8px" data-act="vault-show-more">加载更多照片（当前 ${shown.length}/${imgs.length} 张）</button>` : ''}`}
+      ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在「🎨 直连智绘姬图库」直接调取智绘姬已生成图片</div>` : `
+        <div class="dp-gallery-grid">
+          ${shown.map((im, idx) => `
+            <div class="dp-gallery-card">
+              <img src="${im.dataUrl}" alt="${esc(im.target)}" loading="lazy" decoding="async" style="cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">
+              <div class="dp-gallery-meta">
+                <div style="font-weight:700;color:var(--dp-text-0);cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">${esc(im.target)} ${im.storageMode === 'server' ? '<span style="color:#6ee7b7;font-size:9px">[云]</span>' : ''}</div>
+                <div class="dp-row" style="justify-content:space-between;margin-top:4px">
+                  <span>${esc(im.tag)}</span>
+                  <button class="dp-btn danger sm" data-act="vault-del" data-id="${im.id}">${ico('trash')}</button>
+                </div>
+              </div>
+            </div>`).join('')}
+        </div>
+        ${imgs.length > shown.length ? `<button class="dp-btn sm full" style="margin-top:8px" data-act="vault-show-more">加载更多照片（当前 ${shown.length}/${imgs.length} 张）</button>` : ''}`}
+    ` : `
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">🎨 直连智绘姬 (Chatu8) 图库（当前展示 ${extImgs.length} 张）</div>
+            <div class="dp-sub">直接读取同源智绘姬 IndexedDB，不重复占双份存储空间；点击「收入相册」可按服务器模式零占用收藏。</div>
+          </div>
+          <button class="dp-btn sm" data-act="vault-ext-refresh">${ico('refresh')}刷新图库</button>
+        </div>
+      </div>
+      ${extImgs.length === 0 ? `<div class="dp-empty">暂未扫描到智绘姬图库记录<br>请确认智绘姬已在本浏览器生成过图片（或浏览器允许 indexedDB.databases() 枚举）</div>` : `
+        <div class="dp-gallery-grid">
+          ${extImgs.map((im, idx) => `
+            <div class="dp-gallery-card">
+              <img src="${im.url}" alt="${esc(im.target)}" loading="lazy" decoding="async">
+              <div class="dp-gallery-meta">
+                <div style="font-weight:700;color:var(--dp-text-0);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(im.target)}</div>
+                <div class="dp-sub" style="font-size:9.5px">${esc(im.dbName)} · ${esc(im.tag)}</div>
+                <div class="dp-row" style="margin-top:4px;gap:4px">
+                  <button class="dp-btn emerald sm" style="width:100%;font-size:10px;padding:3px 6px" data-act="vault-import-ext" data-idx="${idx}">收入本相册(存服务器)</button>
+                </div>
+              </div>
+            </div>`).join('')}
+        </div>
+        <button class="dp-btn sm full" style="margin-top:8px" data-act="vault-ext-more">加载更多智绘姬图片（当前最多 ${extLimit} 张）</button>
+      `}
+    `}
   `;
 }
 

@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.2.2 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.2.3 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -7,13 +7,18 @@ import {
   DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive, setCharacterAvatarFromImage, purgeImageReferences,
   pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
-  listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput
+  listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
+  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt, ensureCrossoverTagInPrompt, clearWorldbookCaches } from './modules/worldbook.js';
+import {
+  getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment,
+  sanitizeNai45Tags, applyRaceWeightsToPrompt, ensureCrossoverTagInPrompt, clearWorldbookCaches,
+  buildCharacterNaiFromWorldbook
+} from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
@@ -50,7 +55,7 @@ import {
   splitOutfitIntoParts, saveMixMatchAsOutfit, equipMixMatchToCharacter, previewMixMatchNai,
   generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
   removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
-  buildMixSlotCandidates
+  buildMixSlotCandidates, composeWardrobeFormNaiTags, retranslateAllWardrobeItems
 } from './modules/apps_wardrobe.js';
 import {
   applyPresetToPrompt, POSE_PRESETS, CAMERA_ANGLES, NSFW_STYLE_MODIFIERS, OUTFIT_PRESETS,
@@ -1186,6 +1191,17 @@ async function handleAction(el) {
         showToast('已叠加情趣/材质标签');
       }
     }
+    if (isWardrobeForm) {
+      next = composeWardrobeFormNaiTags({
+        title: fTitle?.value || '',
+        desc: fDesc?.value || '',
+        silkType: fSilk?.value || '',
+        silkColor: fSilkCol?.value || '',
+        gloves: fGloves?.value || '',
+        shoes: fShoes?.value || '',
+        panty: fPanty?.value || ''
+      }, next);
+    }
     ta.value = next;
     return;
   }
@@ -1436,6 +1452,21 @@ async function handleAction(el) {
       ui.archiveReturnApp = '';
     }
     await renderScreen();
+    return;
+  }
+  if (act === 'archive-recalc-nai') {
+    const nm = el.dataset.name;
+    const ch = collectUnifiedCharacters().find(x => x.name === nm);
+    const ta = document.getElementById('dp-char-nai-prompt');
+    if (!nm || !ch || !ta) return;
+    const fresh = buildCharacterNaiFromWorldbook(ch);
+    ta.value = fresh;
+    upsertCharacterArchive({ name: nm, naiPrompt: fresh });
+    const sd = readMvuVars(true).stat_data;
+    if (sd.暗网情报库 && sd.暗网情报库[nm]) {
+      await writeMvuVars((d) => { if (d.暗网情报库 && d.暗网情报库[nm]) d.暗网情报库[nm].生图英文提示词 = fresh; });
+    }
+    showToast(`已按【${nm}】真实发色/挑染/瞳色/年龄/身材/记忆点重算精确生图词！`);
     return;
   }
   if (act === 'archive-save-nai' || act === 'archive-weight-nai') {
@@ -1777,6 +1808,62 @@ async function handleAction(el) {
       };
     });
     showToast(`已将帖子转为悬赏《${title}》！`);
+    return;
+  }
+  if (act === 'vault-tab') {
+    ui.vaultTab = el.dataset.tab === 'chatu8' ? 'chatu8' : 'local';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-toggle-mode') {
+    const cfg = loadConfig();
+    cfg.vaultStorageMode = cfg.vaultStorageMode === 'local' ? 'server' : 'local';
+    saveConfig(cfg);
+    showToast(cfg.vaultStorageMode === 'server' ? '已切换：优先存酒馆服务器（省浏览器空间）' : '已切换：仅存浏览器本地 IndexedDB');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-migrate-server') {
+    await runBusy('正在把本地图片上传转存至酒馆服务器以释放浏览器空间...', async () => {
+      const res = await migrateVaultToServer();
+      if (res.totalLocal === 0) showToast('当前没有需要转存的本地图片');
+      else if (res.migrated > 0) showToast(`已成功转存 ${res.migrated}/${res.totalLocal} 张图片至酒馆服务器${res.failed ? `（${res.failed}张失败保留本地）` : ''}！`);
+      else showToast('转存酒馆服务器失败（请确认处于正常酒馆连接状态）', true);
+    });
+    return;
+  }
+  if (act === 'vault-ext-refresh') {
+    clearExternalChatu8Cache();
+    showToast('正在重新扫描智绘姬图库...');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-ext-more') {
+    ui.vaultExtLimit = (Number(ui.vaultExtLimit) || 24) + 24;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'vault-import-ext') {
+    const list = await listExternalChatu8Images(Number(ui.vaultExtLimit) || 24);
+    const item = list[Number(el.dataset.idx)];
+    if (!item || !item.url) { showToast('未找到该智绘姬图片'); return; }
+    let dataUrl = item.url;
+    if (dataUrl.startsWith('blob:')) {
+      try {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        dataUrl = await new Promise((resolve) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result || ''));
+          fr.onerror = () => resolve('');
+          fr.readAsDataURL(blob);
+        });
+      } catch {}
+    }
+    if (!dataUrl) { showToast('无法读取该图片数据'); return; }
+    await saveGalleryImage({ target: item.target || '智绘姬图库', tag: item.tag || '智绘姬导入', prompt: item.prompt || '', dataUrl });
+    showToast('已收入本相册（已优先转存酒馆服务器）！');
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'vault-show-more') {
@@ -2147,6 +2234,16 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'wd-draft-sync-nai') {
+    const d = captureWardrobeDraftForm();
+    if (!d) return;
+    const ta = document.getElementById('dp-wd-f-nai');
+    if (ta) {
+      ta.value = composeWardrobeFormNaiTags(d, ta.value);
+      showToast('已将上方袜履/手套/高跟/内裤及中文细节同步到英文生图框！');
+    }
+    return;
+  }
   if (act === 'wd-draft-toggle-prompt') {
     const d = captureWardrobeDraftForm();
     if (d) ui.wardrobeDraftForm = d;
@@ -2210,6 +2307,19 @@ async function handleAction(el) {
     } catch (e) { showToast(e.message); }
     return;
   }
+  if (act === 'wd-mix-clear-img') {
+    const st = loadPhoneState();
+    st.wardrobeMixPreviewImgId = '';
+    savePhoneState(st);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-retranslate-all') {
+    const cnt = retranslateAllWardrobeItems();
+    showToast(`已按新版规则重译更新 ${cnt} 套服装的 NAI 4.5 标签！`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'wd-mix-preview') {
     const nm = el.dataset.name || '';
     const dmg = !!ui.wardrobePreviewWithDamage;
@@ -2217,7 +2327,11 @@ async function handleAction(el) {
     queueImageTask({
       label: `${nm || '混搭'}·混搭预览`,
       toastMsg: '8槽混搭生图预览',
-      run: () => previewMixMatchNai(nm, dmg, customPrompt)
+      run: () => previewMixMatchNai(nm, dmg, customPrompt),
+      onDone: async (res) => {
+        ui.wardrobeTab = 'mix';
+        if (res?.rec?.id) await preloadImageUrls([res.rec.id]);
+      }
     });
     return;
   }
@@ -2693,7 +2807,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.2.2)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.2.3)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3078,7 +3192,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.2.2] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.2.3] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
