@@ -24,7 +24,7 @@ import {
   renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia, preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu
 } from './modules/apps_archive.js';
 import {
-  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate,
+  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
   renderChatApp, apiSendChatMessage,
   renderForumApp, apiRefreshForum,
   renderVaultApp, deleteVaultImage
@@ -326,7 +326,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.8.1</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -495,8 +495,6 @@ async function renderScreen(opts = {}) {
     }
   }
 
-  const screen = document.getElementById('dp-screen');
-  if (!screen) return;
   const prevApp = screen.dataset.curApp || '';
   const prevScrollTop = prevApp === ui.app ? screen.scrollTop : 0;
   const prevTabScroll = prevApp === ui.app ? (screen.querySelector('.dp-tabs')?.scrollLeft || 0) : 0;
@@ -848,6 +846,17 @@ async function handleAction(el) {
     const st = loadPhoneState(); st.liveRooms = []; st.activeRoomId = ''; savePhoneState(st);
     showToast('已清空夜场直播大厅');
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'live-shuffle-danmaku') {
+    const st = loadPhoneState();
+    const room = (st.liveRooms || []).find(r => r.id === el.dataset.id);
+    if (room) {
+      room.danmaku = shuffleRoomDanmaku(room);
+      savePhoneState(st);
+      showToast('已随机抽取一批新暗网弹幕');
+      await renderScreen({ force: true });
+    }
     return;
   }
   if (act === 'live-book-date' || act === 'live-book-overnight') {
@@ -1315,7 +1324,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.8.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.8.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1604,7 +1613,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.8.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.8.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
