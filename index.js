@@ -357,6 +357,7 @@ async function handleAction(el) {
 
   /* --- Intel Actions (Parallel Rank Range + 6 Tracks) --- */
   if (act === 'intel-set-track') { ui.intelTrack = el.dataset.val; await renderScreen(); return; }
+  if (act === 'intel-set-source') { ui.intelSource = el.dataset.val || 'mixed'; await renderScreen(); return; }
   if (act === 'intel-toggle-rank') {
     const idx = Number(el.dataset.idx);
     const cur = Array.isArray(ui.intelRanks) ? [...ui.intelRanks] : [1, 2];
@@ -370,8 +371,8 @@ async function handleAction(el) {
     return;
   }
   if (act === 'intel-buy-api') {
-    await runBusy('正在抽取并生成全套情报与相关人员档案...', async () => {
-      const res = await buyCustomIntel(ui.intelTrack, ui.intelRanks);
+    await runBusy('正在真随机抽取本人 + 关联人物并生成全套档案...', async () => {
+      const res = await buyCustomIntel(ui.intelTrack, ui.intelRanks, ui.intelSource || 'mixed');
       showToast(`机密情报【${res.name}】已送达并同步至人物档案库！`);
     });
     return;
@@ -873,7 +874,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.3.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.4.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1121,7 +1122,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.3.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.4.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) renderScreen(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

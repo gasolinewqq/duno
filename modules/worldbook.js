@@ -320,7 +320,34 @@ export async function refreshParsedWorldbook(force = false) {
             if (re.test(head)) { rk = lb; tier = t; break; }
           }
         }
-        builtin[tier].push({ name: nm, rank: rk, identity: ident.split('（')[0].slice(0, 32), uid: e.uid, bookName });
+        const ageM = ct.slice(0, 600).match(/Age:\s*"?([^"\n]+)"?/);
+        const archM = ct.match(/Archetype:\s*"([^"]+)"/);
+        const raceM = ct.match(/Race:\s*"([^"]+)"/);
+        const faceM = ct.match(/Face_Hair:\s*"([^"]+)"/);
+        const figM = ct.match(/Figure:\s*\|\s*\n([\s\S]{10,400}?)(?=\n\s*(?:Genitals|Personality_Traits):)/);
+        const styleM = ct.match(/Style_1:\s*"([^"]+)"/);
+        const p3M = ct.match(/Phase_3:\s*"([^"]+)"/);
+        const ageVal = ageM ? (/\d$/.test(ageM[1].trim()) ? ageM[1].trim() + '岁' : ageM[1].trim()) : '18岁';
+        const bodyVal = figM ? figM[1].replace(/\n\s+/g, ' ').trim().slice(0, 140) : '';
+        const faceVal = faceM ? faceM[1].trim().slice(0, 180) : '';
+        const persVal = archM ? archM[1].trim() : '';
+        const outVal = styleM ? styleM[1].trim().slice(0, 180) : '';
+        const bgVal = p3M ? p3M[1].trim().slice(0, 200) : '';
+        builtin[tier].push({
+          name: nm,
+          rank: rk,
+          identity: ident.split('（')[0].slice(0, 48),
+          fullIdentity: ident,
+          age: ageVal,
+          raceLabel: raceM ? raceM[1].trim() : '世界书在籍角色',
+          body: bodyVal,
+          faceHair: faceVal,
+          personality: persVal,
+          outfit: outVal,
+          background: bgVal,
+          uid: e.uid,
+          bookName
+        });
       }
     }
   }

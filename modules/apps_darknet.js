@@ -5,7 +5,7 @@ import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive } fr
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyWorldbookOps } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyWorldbookOps } from './worldbook.js';
 
 export const MARKET_CATALOG = [
   { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
@@ -200,6 +200,26 @@ export function renderBountyApp(ui) {
   `;
 }
 
+function makeBuiltinSkeleton(b, pools) {
+  const fallback = rollFullSkeleton(pools, { forceLocal: true });
+  const sk = {
+    name: b.name,
+    isForeign: /异域|混血|北欧|斯拉夫|拉美|黑皮/.test(b.raceLabel || ''),
+    age: b.age || '18岁',
+    raceLabel: b.raceLabel || '世界书内置角色',
+    residency: b.fullIdentity || b.identity || '圣樱院在籍人员',
+    body: b.body || fallback.body,
+    will: /四阶|五阶|圣域/.test(b.rank) ? '坚固' : '普通',
+    personality: b.personality || fallback.personality,
+    faceHair: b.faceHair || fallback.faceHair,
+    outfit: b.outfit || fallback.outfit,
+    meiki5d: fallback.meiki5d,
+    background: b.background || ''
+  };
+  sk.imgPromptHint = sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${b.name}, anime woman, ${sk.isForeign ? 'voluptuous curvy body' : 'japanese school uniform or elegant outfit'}, stockings, detailed eyes`);
+  return sk;
+}
+
 export async function apiRefreshBountyBatch() {
   const sd = readMvuVars().stat_data;
   const { pools, builtin } = await refreshParsedWorldbook();
@@ -208,29 +228,54 @@ export async function apiRefreshBountyBatch() {
   const allowedTiers = rep >= 81 ? ['C', 'B', 'A', 'S'] : (rep >= 51 ? ['C', 'B', 'A'] : (rep >= 21 ? ['C', 'B'] : ['C', 'B']));
   const tierToRank = { C: ['未入阶/见习', '一阶魔导士'], B: ['二阶魔导士'], A: ['三阶魔导士'], S: ['四阶魔导士', '五阶圣域魔导士'] };
 
-  // Roll 4 full skeletons upfront
+  // Roll 4 core targets (with real Worldbook traits if a builtin character is drawn!) + 2 EJS sub-skeletons per task (4 + 8 = 12 rolls)
   const batchSkels = [];
+  const usedNames = new Set();
   for (let i = 0; i < 4; i++) {
     const tier = allowedTiers[i % allowedTiers.length];
-    const useBuiltin = builtin[tier] && builtin[tier].length && Math.random() < 0.25;
-    const sk = rollFullSkeleton(pools, { forceForeign: i === 3 && Math.random() < 0.5 });
-    let name = sk.name;
-    let rank = pick(tierToRank[tier]);
-    let src = 'EJS抽取';
-    let ident = '';
+    const useBuiltin = builtin[tier] && builtin[tier].length && cryptoRandomFloat() < 0.3;
+    let sk = null, name = '', rank = pick(tierToRank[tier]), src = 'EJS抽取', ident = '';
+
     if (useBuiltin) {
-      const b = pick(builtin[tier]);
-      name = b.name; rank = b.rank; src = '内置角色'; ident = b.identity;
+      const avail = builtin[tier].filter(x => !usedNames.has(x.name));
+      const b = pick(avail.length ? avail : builtin[tier]);
+      if (b) {
+        name = b.name;
+        rank = b.rank;
+        src = '内置角色';
+        ident = b.fullIdentity || b.identity || '';
+        sk = makeBuiltinSkeleton(b, pools);
+      }
     }
-    batchSkels.push({ idx: i + 1, tier, rank, src, name, ident, sk });
+    if (!sk) {
+      sk = rollFullSkeleton(pools, { forceForeign: i === 3 && cryptoRandomFloat() < 0.5 });
+      name = sk.name;
+      sk.age = sk.isForeign ? `${21 + Math.floor(cryptoRandomFloat() * 8)}岁` : `${18 + Math.floor(cryptoRandomFloat() * 10)}岁`;
+    }
+    usedNames.add(name);
+
+    // Roll 2 independent related-person skeletons from EJS/crypto pools
+    const relSkels = [];
+    for (let j = 0; j < 2; j++) {
+      let rSk = rollFullSkeleton(pools, { forceForeign: sk.isForeign && cryptoRandomFloat() < 0.6 });
+      if (usedNames.has(rSk.name)) rSk = rollFullSkeleton(pools);
+      usedNames.add(rSk.name);
+      rSk.age = `${18 + Math.floor(cryptoRandomFloat() * 18)}岁`;
+      relSkels.push(rSk);
+    }
+
+    batchSkels.push({ idx: i + 1, tier, rank, src, name, ident, sk, relSkels });
   }
 
   const cfg = loadConfig();
-  const skelText = batchSkels.map(b => (
-    `【第${b.idx}单骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜血统:${b.sk.raceLabel}｜体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜五维名器:${b.sk.meiki5d}｜NAI4.5底词:${b.sk.imgPromptHint}`
-  )).join('\n');
+  const skelText = batchSkels.map(b => {
+    const relLine = b.relSkels.map((rs, k) =>
+      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜血统:${rs.raceLabel}｜体型:${rs.body}｜性格:${rs.personality}｜五官:${rs.faceHair}｜穿搭:${rs.outfit}`
+    ).join('\n');
+    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age || '20岁'}｜血统:${b.sk.raceLabel}｜体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
+  }).join('\n\n');
 
-  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格基于以下 4 份实抽骨架，一次性生成【4单】完整悬赏委托（每单都必须附带 1~2 位相关女性人员的完整设定档案与 NovelAI V4.5 英文标签）：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
+  const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、体型、五官、性格；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
   const raw = await callDarknetLLM(cfg.prompts.bounty, userPrompt, { jsonMode: true, maxTokens: 3800 });
   const parsed = extractJsonBlock(raw);
   const list = Array.isArray(parsed?.任务列表) ? parsed.任务列表 : (Array.isArray(parsed) ? parsed : [parsed]);
@@ -258,7 +303,7 @@ export async function apiRefreshBountyBatch() {
 
       const relNames = [targetName + '（核心目标）', ...relProfiles.map(x => `${x.姓名}（${x.关系}）`)];
       const profile = {
-        年龄: b.sk.isForeign ? '24岁' : '22岁',
+        年龄: b.sk.age || (b.sk.isForeign ? '24岁' : '20岁'),
         魔导阶级: item.魔导阶级 || b.rank,
         血统人种: b.sk.raceLabel,
         身材体型: b.sk.body,
@@ -269,7 +314,7 @@ export async function apiRefreshBountyBatch() {
         五维预备名器: b.sk.meiki5d,
         偶遇地点: item.偶遇地点 || '新东京暗网接头坐标',
         常去原因: item.常去原因 || '',
-        隐秘弱点与背景: item.隐秘弱点 || '',
+        隐秘弱点与背景: item.隐秘弱点 || b.sk.background || '',
         生图英文提示词: targetNai
       };
 
@@ -360,7 +405,16 @@ export function renderIntelApp(ui) {
       </div>
 
       <div class="dp-field">
-        <span class="dp-label">② 并行选择魔导阶级范围（可多选，自动覆盖首尾区间，如点「未入阶」+「三阶」= 未入阶～三阶内随机抽取）</span>
+        <span class="dp-label">② 人物来源模式（含是否抽取世界书 140+ 内置角色）</span>
+        <div class="dp-chip-group">
+          <button class="dp-chip ${(ui.intelSource || 'mixed') === 'mixed' ? 'active' : ''}" data-act="intel-set-source" data-val="mixed">混合抽签 (30%内置 / 70%真随机)</button>
+          <button class="dp-chip ${ui.intelSource === 'random' ? 'active' : ''}" data-act="intel-set-source" data-val="random">纯真随机新人物</button>
+          <button class="dp-chip ${ui.intelSource === 'builtin' ? 'active' : ''}" data-act="intel-set-source" data-val="builtin">锁定世界书内置角色</button>
+        </div>
+      </div>
+
+      <div class="dp-field">
+        <span class="dp-label">③ 并行选择魔导阶级范围（可多选，自动覆盖首尾区间，如点「未入阶」+「三阶」= 未入阶～三阶内随机抽取）</span>
         <div class="dp-chip-group">
           ${RANK_LEVELS.map(rk => {
             const inRange = rk.idx >= rangeInfo.min && rk.idx <= rangeInfo.max;
@@ -407,23 +461,47 @@ export function renderIntelApp(ui) {
   `;
 }
 
-export async function buyCustomIntel(trackId, selectedRankIndices) {
+export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 'mixed') {
   const track = INTEL_TRACKS.find(x => x.id === trackId) || INTEL_TRACKS[0];
   const sd = readMvuVars().stat_data;
   if (sd.主角.暗网点数 < track.cost) throw new Error(`暗网点不足（当前 ${sd.主角.暗网点数} 暗网点，需 ${track.cost} 暗网点）`);
 
   const rangeInfo = resolveRankRange(selectedRankIndices);
   const pickedRank = pick(rangeInfo.range);
-  const { pools } = await refreshParsedWorldbook();
+  const { pools, builtin } = await refreshParsedWorldbook();
   const wbCtx = await getSelectedContextForAPI();
-  const sk = rollFullSkeleton(pools, {
-    forceForeign: track.id === 'foreign',
-    origin: track.id === 'noble' ? '华族名门' : (track.id === 'career' ? '财阀官僚' : undefined)
-  });
 
-  const age = track.id === 'milf' ? `${35 + Math.floor(Math.random() * 11)}岁` : (track.id === 'campus' ? `${19 + Math.floor(Math.random() * 3)}岁` : `${21 + Math.floor(Math.random() * 10)}岁`);
+  let sk = null;
+  let age = '';
+  let sourceLabel = 'EJS真随机抽取';
+  const builtinPool = (builtin[pickedRank.tier] && builtin[pickedRank.tier].length)
+    ? builtin[pickedRank.tier]
+    : Object.values(builtin).flat();
+  const tryBuiltin = sourceMode === 'builtin' || (sourceMode !== 'random' && builtinPool.length && cryptoRandomFloat() < 0.3);
+
+  if (tryBuiltin && builtinPool.length && track.id !== 'foreign') {
+    const b = pick(builtinPool);
+    sk = makeBuiltinSkeleton(b, pools);
+    age = b.age || '18岁';
+    sourceLabel = `世界书内置角色(${b.name})`;
+  } else {
+    sk = rollFullSkeleton(pools, {
+      forceForeign: track.id === 'foreign',
+      origin: track.id === 'noble' ? '华族名门' : (track.id === 'career' ? '财阀官僚' : undefined)
+    });
+    age = track.id === 'milf' ? `${35 + Math.floor(cryptoRandomFloat() * 11)}岁` : (track.id === 'campus' ? `${19 + Math.floor(cryptoRandomFloat() * 3)}岁` : `${21 + Math.floor(cryptoRandomFloat() * 10)}岁`);
+  }
+
+  // Also roll 2 independent related-person skeletons so related people come from true crypto-random pools too!
+  const relSkels = [0, 1].map(() => {
+    const r = rollFullSkeleton(pools, { forceForeign: track.id === 'foreign' && cryptoRandomFloat() < 0.6 });
+    r.age = `${18 + Math.floor(cryptoRandomFloat() * 18)}岁`;
+    return r;
+  });
+  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜血统:${r.raceLabel}｜体型:${r.body}｜性格:${r.personality}｜五官:${r.faceHair}｜穿搭:${r.outfit}`).join('\n');
+
   const cfg = loadConfig();
-  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n实抽骨架：姓名:${sk.name}｜年龄:${age}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身材:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜五维名器:${sk.meiki5d}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
+  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身材:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
   const raw = await callDarknetLLM(cfg.prompts.intel, userPrompt, { jsonMode: true });
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
