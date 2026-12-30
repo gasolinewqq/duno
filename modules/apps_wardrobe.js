@@ -193,6 +193,8 @@ export function renderWardrobeApp(ui) {
     if (search && !`${it.title} ${it.desc} ${(it.tags || []).join(' ')}`.toLowerCase().includes(search)) return false;
     return true;
   });
+  const limit = search ? filteredItems.length : (Number(ui.wardrobeLimit) || 40);
+  const shownItems = filteredItems.slice(0, limit);
 
   const editingItem = ui.wardrobeEditId ? (items.find(x => x.id === ui.wardrobeEditId) || null) : null;
 
@@ -269,7 +271,7 @@ export function renderWardrobeApp(ui) {
         <input class="dp-input" id="dp-wd-search" value="${esc(ui.wardrobeSearch || '')}" placeholder="搜索服装名/标签（如：旗袍、白丝、女仆）...">
       </div>
 
-      ${filteredItems.map(it => {
+      ${shownItems.map(it => {
         const previewThumb = it.imgId ? getCachedImageUrl(it.imgId) : '';
         return `
         <div class="dp-card">
@@ -293,6 +295,7 @@ export function renderWardrobeApp(ui) {
           </div>
         </div>`;
       }).join('')}
+      ${filteredItems.length > shownItems.length ? `<button class="dp-btn sm full" style="margin-top:6px" data-act="wd-show-more">展开更多服装（当前显示 ${shownItems.length}/${filteredItems.length} 套）</button>` : ''}
     ` : ''}
 
     ${tab === 'manage' ? `
@@ -306,7 +309,7 @@ export function renderWardrobeApp(ui) {
         </div>
       </div>
 
-      ${items.map(it => `
+      ${items.slice(0, Number(ui.wardrobeLimit) || 40).map(it => `
         <div class="dp-card">
           <div class="dp-card-head">
             <div style="min-width:0;flex:1">
@@ -322,6 +325,7 @@ export function renderWardrobeApp(ui) {
           <div class="dp-sub" style="margin-top:4px;font-family:monospace;color:#bae6fd;font-size:10.5px">${esc(it.naiTags || '')}</div>
         </div>
       `).join('')}
+      ${items.length > (Number(ui.wardrobeLimit) || 40) ? `<button class="dp-btn sm full" style="margin-top:6px" data-act="wd-show-more">展开更多衣柜条目（当前 ${Math.min(items.length, Number(ui.wardrobeLimit) || 40)}/${items.length} 套）</button>` : ''}
     ` : ''}
 
     ${tab === 'edit' ? `
@@ -538,7 +542,7 @@ export async function importZhenxinWardrobeJson(jsonObj) {
   const existingTitles = new Set(cur.map(x => x.title));
   let imported = 0;
 
-  for (const row of list.slice(0, 60)) {
+  for (const row of list.slice(0, 600)) {
     const title = String(row.title || row.name || '').trim();
     if (!title || existingTitles.has(title)) continue;
     existingTitles.add(title);

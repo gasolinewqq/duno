@@ -94,6 +94,7 @@ const ui = {
   wardrobeStyle: '全部',
   wardrobeSearch: '',
   wardrobeEditId: '',
+  wardrobeLimit: 40,
   cadTarget: '',
   deduceAdvice: '',
   deduceData: null,
@@ -1246,7 +1247,8 @@ async function handleAction(el) {
     return;
   }
   if (act === 'wd-tab') { ui.wardrobeTab = el.dataset.tab; await renderScreen({ force: true }); return; }
-  if (act === 'wd-style') { ui.wardrobeStyle = el.dataset.val; await renderScreen({ force: true }); return; }
+  if (act === 'wd-show-more') { ui.wardrobeLimit = (Number(ui.wardrobeLimit) || 40) + 40; await renderScreen({ force: true }); return; }
+  if (act === 'wd-style') { ui.wardrobeStyle = el.dataset.val; ui.wardrobeLimit = 40; await renderScreen({ force: true }); return; }
   if (act === 'wd-equip') {
     const res = await equipOutfitToCharacter(el.dataset.name, el.dataset.id);
     showToast(res.wroteMvu ? `已为【${el.dataset.name}】换上【${res.item.title}】并同步 MVU 外观与衣柜！` : `已为【${el.dataset.name}】换上【${res.item.title}】（档案与正文联动已更新）！`);
