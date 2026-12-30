@@ -5,20 +5,56 @@ import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive } fr
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyWorldbookOps } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyWorldbookOps } from './worldbook.js';
 
 export const MARKET_CATALOG = [
-  { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, desc: '即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
-  { id: 'c02', cat: '补给与催化', name: '深渊魔导催情喷雾', cost: 6, rep: 0, desc: '无色微香雾剂，大幅降低目标意志防线并令感官敏感度倍增。' },
-  { id: 'c03', cat: '情趣与调教', name: 'CAD 暗频隐形震动蛋（远程可控）', cost: 8, rep: 0, desc: '植入后可在「加密微信」中直接触发低/中/高三档暗频震动与公开场域破防演出。' },
-  { id: 'c04', cat: '通行与密档', name: '伪造高阶教工/校医通行卡', cost: 9, rep: 5, desc: '自由出入禁区、医务室隔间与贵宾档案室，显著压低暴露风险。' },
-  { id: 'c05', cat: '补给与催化', name: '超浓度受孕催化安瓿', cost: 11, rep: 10, desc: '显著提升指定播种植种委托的着床成功率并引发强烈母性依赖。' },
+  { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
+  { id: 'c02', cat: '补给与催化', name: '深渊魔导催情喷雾', cost: 6, rep: 0, useEffect: { will: -10, msg: '已激活催情雾剂随身状态（下场攻略判定目标敏感度倍增）' }, desc: '【正文消耗：目标意志压制 -25%】无色微香雾剂，大幅降低目标防线并令感官敏感度倍增。' },
+  { id: 'c03', cat: '情趣与调教', name: 'CAD 暗频隐形震动蛋（远程可控）', cost: 8, rep: 0, desc: '【微信遥控：触发高潮失控】植入后可在「加密微信」直接遥控低/中/高三档暗频震动与破防演出。' },
+  { id: 'c04', cat: '通行与密档', name: '伪造高阶教工/校医通行卡', cost: 9, rep: 5, useEffect: { risk: -10 }, desc: '【使用：暴露危机 -10】自由出入禁区、医务室隔间与贵宾档案室，显著压低暴露风险。' },
+  { id: 'c05', cat: '补给与催化', name: '超浓度受孕催化安瓿', cost: 11, rep: 10, desc: '【正文道具：受孕着床率 +40%】显著提升指定播种植种委托的着床成功率并引发强烈母性依赖。' },
   { id: 'c06', cat: '高定全套礼盒', name: '【黑金丝绒秘会】高定全套礼盒', cost: 14, rep: 15, desc: '完整套装：露背黑金丝绒礼服 + 极薄油亮过膝黑丝 + 真丝及肘长手套 + 10cm红底细高跟。' },
   { id: 'c07', cat: '高定全套礼盒', name: '【圣樱院禁欲教官】定制全套礼盒', cost: 15, rep: 18, desc: '完整套装：修身开叉白衬衣包臀裙 + 珍珠白蝉翼连裤袜 + 镂空蕾丝长手套 + 漆皮尖头高跟。' },
-  { id: 'c08', cat: '情趣与调教', name: '暗网双频穿戴式榨汁项圈套装', cost: 16, rep: 20, desc: '含蓝牙微电流颈环与暗频内置按摩棒，记录高潮数据并实时回传手机端。' },
-  { id: 'c09', cat: '通行与密档', name: '三阶名门加密把柄密档（通用）', cost: 18, rep: 25, desc: '含财阀财务瑕疵或名门丑闻线索，可作为强效勒索筹码迫使目标私下赴约。' },
-  { id: 'c10', cat: '情趣与调教', name: '圣域级魔导刻印纹章针', cost: 24, rep: 40, desc: '于下腹铭刻隐形奴役魔纹，高潮时自动发光并同步触发强烈顺从反射。' },
-  { id: 'c11', cat: '通行与密档', name: '里·樱华黑金贵宾引荐函', cost: 28, rep: 51, desc: '直接开启四阶大魔导士与名门贵妇圈层私人酒会通道，解锁 S 级暗网资源。' }
+  { id: 'c08', cat: '情趣与调教', name: '暗网双频穿戴式榨汁项圈套装', cost: 16, rep: 20, desc: '【调教装备：好感/堕落双倍积累】含蓝牙微电流颈环与暗频内置按摩棒，记录高潮数据并实时回传手机。' },
+  { id: 'c09', cat: '通行与密档', name: '三阶名门加密把柄密档（通用）', cost: 18, rep: 25, desc: '【勒索道具：强制约见一至三阶目标】含财阀财务瑕疵或名门丑闻线索，可迫使目标私下赴约。' },
+  { id: 'c10', cat: '情趣与调教', name: '圣域级魔导刻印纹章针', cost: 24, rep: 40, desc: '【永久刻印：顺从度 +50%】于下腹铭刻隐形奴役魔纹，高潮时自动发光并同步触发顺从反射。' },
+  { id: 'c11', cat: '通行与密档', name: '里·樱华黑金贵宾引荐函', cost: 28, rep: 51, useEffect: { ticket: '黑金贵宾引荐函' }, desc: '【使用：更新引荐凭证为四阶尊享】直接开启四阶大魔导士与名门贵妇私人酒会通道，解锁 S 级资源。' },
+
+  // --- 新增 32 件非服装黑市商品（含明确数值影响）---
+  { id: 'n01', cat: '补给与催化', name: '魔导精力浓缩安瓿（强效）', cost: 6, rep: 0, useEffect: { hp: 80, will: 30 }, desc: '【直接使用：体力 +80 · 意志 +30】高纯度魔导营养液，瞬间满血恢复并稳固精神上限。' },
+  { id: 'n02', cat: '补给与催化', name: '圣樱院特供·无色发情露（滴剂）', cost: 7, rep: 0, desc: '【正文催化：目标情欲 +40 / 好感增量 +25%】滴入饮品无色无味，30分钟内令目标双颊潮红、花穴自发溢水。' },
+  { id: 'n03', cat: '补给与催化', name: '超感宫口软化香薰蜡烛', cost: 9, rep: 5, desc: '【场景Buff：高潮快感 +50% / 意志防线软化】房间弥漫甜腻催情雾气，大幅放大内射与破防反应。' },
+  { id: 'n04', cat: '补给与催化', name: '暴乳泌乳刺激精油（外敷）', cost: 10, rep: 8, desc: '【采集增产：必定触发泌乳，鲜乳产量×2】涂抹巨乳后 15 分钟诱导乳腺肿胀泌出甜香鲜乳（适合寄售变现）。' },
+  { id: 'n05', cat: '补给与催化', name: '浓精增殖与受孕祝圣胶囊', cost: 12, rep: 12, useEffect: { hp: 20 }, desc: '【使用：体力 +20 / 正文射精量×3】主角服用后单次射精量翻三倍、粘稠度激增，指定受孕率拉满。' },
+  { id: 'n06', cat: '补给与催化', name: '记忆蒙尘致幻酒心糖', cost: 11, rep: 10, useEffect: { risk: -20 }, desc: '【使用：暴露危机 -20】令目标在高潮后对过程产生“春梦幻觉”模糊记忆，大幅压低事后暴露危险。' },
+  { id: 'n07', cat: '补给与催化', name: '持久耐力神经阻滞贴片', cost: 8, rep: 5, useEffect: { will: 40 }, desc: '【直接使用：意志 +40 / 体力消耗减半】贴于腰椎显著延长战斗持久力，轻松榨哭高阶巨乳目标。' },
+  { id: 'n08', cat: '补给与催化', name: '娇嫩敏感度倍增按摩膏', cost: 9, rep: 6, desc: '【正文催化：局部触觉 +300%】涂抹阴蒂与乳尖后隔着丝袜轻蹭即可触发剧烈痉挛潮吹。' },
+  { id: 'n09', cat: '补给与催化', name: '事后急速洁净魔导泡沫喷雾', cost: 5, rep: 0, useEffect: { risk: -15 }, desc: '【直接使用：暴露危机 -15】一喷秒清衣裙丝袜上的精斑腥味与爱液渍，偷情后极速安全脱身。' },
+  { id: 'n10', cat: '补给与催化', name: '虚弱期强效安抚信息素凝胶', cost: 13, rep: 15, desc: '【正文催化：事后好感度额外 +15】高潮后涂抹于颈侧，令目标从羞耻抗拒迅速转为黏人依恋。' },
+
+  { id: 'n11', cat: '情趣与调教', name: '双通道暗频吸吮阴蒂夹（隐形款）', cost: 10, rep: 5, desc: '【穿戴调教：堕落度积累 +30%】藏于内裤内无声吸附震动，在「加密微信」可同步联动高潮失禁。' },
+  { id: 'n12', cat: '情趣与调教', name: '充气扩张型软硅胶肛塞尾饰', cost: 12, rep: 10, desc: '【后庭开发：步态羞耻压制 +35%】塞入后庭可微量充气撑开肠道，迫使名门高冷走路夹腿扭腰。' },
+  { id: 'n13', cat: '情趣与调教', name: '透明硅胶自锁式防漏精液堵栓', cost: 11, rep: 10, desc: '【内射封存：耻辱持续时间 +100%】内射灌满后即刻封堵穴口，让目标顶着满腹浓精去上课开会。' },
+  { id: 'n14', cat: '情趣与调教', name: '魔导微电流乳头脉冲贴（无线版）', cost: 13, rep: 12, desc: '【远程惩罚：意志削弱 +25%】贴于巨乳乳晕，在对方与闺蜜上司对话时悄悄电击乳尖破防。' },
+  { id: 'n15', cat: '情趣与调教', name: '定制口球与拉丝防咬撑口环', cost: 9, rep: 5, desc: '【深喉训练：口腔名器顺从 +30%】强制张口令口水拉丝流淌，方便深喉榨精与母猪颜艺取证。' },
+  { id: 'n16', cat: '情趣与调教', name: '无线透传·体内温度与潮吹传感器', cost: 14, rep: 15, desc: '【数据回传：高潮收益/暗网打赏 +20%】贴合宫颈壁实时监测宫缩与兴奋度，数据直传手机直播。' },
+  { id: 'n17', cat: '情趣与调教', name: '真皮记忆金属可调式分腿束缚杆', cost: 16, rep: 20, desc: '【M字固定：体位压制 +40%】折叠可随身携带，展开将丰腴肉腿大张锁死成最羞耻 M 字角度。' },
+  { id: 'n18', cat: '情趣与调教', name: '全自动拟真舌舔吸盘自慰器', cost: 15, rep: 18, desc: '【连续高潮：可单人触发破防录像】带多段温热吮吸唇舌，可绑在椅面强迫目标骑乘失禁。' },
+  { id: 'n19', cat: '情趣与调教', name: '刻度透明宫颈深度测量按摩棒', cost: 14, rep: 16, desc: '【名器破防：内窥录屏悬赏验货加分】带柔光内窥镜与厘米刻度，专用于突破名器九型深处。' },
+  { id: 'n20', cat: '情趣与调教', name: '阶层逆转·低频服从耳骨共振环', cost: 22, rep: 35, desc: '【跨阶压制：高阶目标顺从判定 +35%】戴在耳廓隐蔽如耳骨夹，发号施令时释放催眠级低频共振。' },
+
+  { id: 'n21', cat: '通行与密档', name: '针孔级魔导反光镜片微型摄像仪', cost: 12, rep: 5, desc: '【取证神器：床照/录像类悬赏报酬暗网点 +20%】伪装成校徽或眼镜，无声录制高清破防画面。' },
+  { id: 'n22', cat: '通行与密档', name: 'CAD 校园端历史定位与开房轨迹解密器', cost: 15, rep: 15, useEffect: { risk: -10 }, desc: '【使用：暴露危机 -10 / 精准定位】调取目标近两周夜间行踪与私密记录，轻松抓出高岭之花把柄。' },
+  { id: 'n23', cat: '通行与密档', name: '声纹克隆与伪造熟人邀约短信模块', cost: 16, rep: 18, desc: '【诱骗赴约：目标戒备心 -40%】模仿目标闺蜜/导师声线发语音，将目标精准骗入无人房间。' },
+  { id: 'n24', cat: '通行与密档', name: '匿名暗网直播自动剪辑推流盒', cost: 18, rep: 25, useEffect: { rep: 6 }, desc: '【使用：暗网声望 +6】自动打码截取高潮 15 秒片花发往暗网论坛，大幅拉升名气与打赏倍率。' },
+  { id: 'n25', cat: '通行与密档', name: '二阶～三阶校务考核扣分威胁回执', cost: 20, rep: 30, desc: '【学园勒索：迫使一至三阶目标服从】伪造带官方印鉴的降阶警告单，足以令在读生咬牙签契约。' },
+  { id: 'n26', cat: '通行与密档', name: '家族债务与地下借贷债权转移书（空头）', cost: 28, rep: 50, desc: '【终极把柄：直接锁定债奴关系】把目标或家族的高利贷记录转至主角名下，顺从度瞬间飙升。' },
+  { id: 'n27', cat: '通行与密档', name: '圣樱院午夜安保巡逻盲区电子密钥', cost: 10, rep: 5, useEffect: { risk: -25 }, desc: '【直接使用：暴露危机 -25】使画室、料理社与旧校舍监控循环播放空画面，夜间校内偷情零风险。' },
+  { id: 'n28', cat: '通行与密档', name: '港区高档会员制私密情趣酒店房卡（无限次）', cost: 14, rep: 12, useEffect: { risk: -15 }, desc: '【使用：暴露危机 -15 / 解锁港区秘会】含隔音结界、镜面天花板与暗拍摄像，专供人妻名媛密会。' },
+  { id: 'n29', cat: '通行与密档', name: '樱花通杂货铺夜间包场与反锁权限码', cost: 9, rep: 4, desc: '【专属场景：周末闭店滞留兼职生】合法留置店内兼职美少女“盘点加班”，彻底隔绝外界视线。' },
+  { id: 'n30', cat: '通行与密档', name: '医务室深度体检专用封闭隔间预约单', cost: 13, rep: 10, desc: '【专属场景：体液采样合法借口】以“魔导体液与敏感度复查”为由召见目标完成全套开发。' },
+  { id: 'n31', cat: '通行与密档', name: '绝对保密·暗网母猪奴役电子契约模板', cost: 24, rep: 38, useEffect: { rep: 10 }, desc: '【使用：声望 +10 / 锁死背叛惩罚】签下指纹魔纹后如敢敷衍违背，其私密视频自动群发全校。' },
+  { id: 'n32', cat: '通行与密档', name: '圣域级·名门专属私人游艇晚宴请柬', cost: 32, rep: 60, useEffect: { ticket: '圣域私人游艇请柬', rep: 12 }, desc: '【使用：声望 +12 · 解锁公海游艇调教】可携多名已攻略目标同时登船展开零风险海上调教。' }
 ];
 
 export const SPECIALTY_SELL_RULES = [
@@ -84,12 +120,14 @@ export function renderBountyApp(ui) {
     ['done', `已完结 (${tasks.filter(([, t]) => t?.状态 === '已完成' || t?.状态 === '已失败').length})`]
   ];
 
+  const poolMeta = getCachedPoolMeta();
   return `
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div>
           <div class="dp-card-title">里·樱华暗网悬赏总板</div>
           <div class="dp-sub">当前持有 <b style="color:#fde68a">${pts} 暗网点</b> · 声望 ${rep} · 每次一键刷新 4 单完整悬赏及全部相关人员档案</div>
+          ${poolMeta ? `<div class="dp-sub" style="color:#a7f3d0;margin-top:2px">真随机抽签池：${poolMeta.fromWorldbook ? `已同步《${esc(poolMeta.booksUsed[0] || '世界书')}》` : '内置基础池'}（${poolMeta.surnameCount}姓×${poolMeta.givenCount}名 / ${poolMeta.bodyCount}体型 / ${poolMeta.mqiCount}名器）</div>` : ''}
         </div>
       </div>
       <div class="dp-row">
@@ -470,27 +508,34 @@ export function renderMarketApp(ui) {
   const catFilter = ui.marketCat || '全部';
   const cats = ['全部', '补给与催化', '情趣与调教', '高定全套礼盒', '通行与密档'];
 
+  const st = loadPhoneState();
+  const bag = sd.主角.物品栏 || {};
+  const rec = sd.主角.本周暗网记录 || {};
+  const fullCatalog = [...MARKET_CATALOG, ...(st.customMarketItems || [])];
+
   // Sort strictly: 1) Affordable & Unlocked FIRST -> 2) Unlocked but need more points -> 3) Rep locked LAST
-  const sortedItems = MARKET_CATALOG
+  const sortedItems = fullCatalog
     .filter(it => catFilter === '全部' || it.cat === catFilter)
     .map(it => {
-      const repOk = rep >= it.rep;
-      const ptsOk = pts >= it.cost;
+      const repOk = rep >= (Number(it.rep) || 0);
+      const ptsOk = pts >= (Number(it.cost) || 0);
       const canBuy = repOk && ptsOk;
       const priority = canBuy ? 0 : (repOk ? 1 : 2);
       return { ...it, repOk, ptsOk, canBuy, priority };
     })
     .sort((a, b) => a.priority - b.priority || a.cost - b.cost);
 
-  const bag = sd.主角.物品栏 || {};
-  const rec = sd.主角.本周暗网记录 || {};
+  const bagEntries = Object.entries(bag).filter(([, v]) => {
+    const q = typeof v === 'number' ? v : (v && typeof v === 'object' ? Number(v.数量 || v.count || 0) : 0);
+    return q > 0;
+  });
 
   return `
     <div class="dp-card gold">
       <div class="dp-hero-top">
         <div>
-          <div class="dp-card-title" style="color:#fde68a">里·樱华黑市典藏阁</div>
-          <div class="dp-sub">当前可立即购买物品已自动置顶排序</div>
+          <div class="dp-card-title" style="color:#fde68a">里·樱华黑市典藏阁（共 ${fullCatalog.length} 件常驻）</div>
+          <div class="dp-sub">所有固定与 AI 定制商品永久常驻可反复购买；可直接购买商品自动置顶排序</div>
         </div>
         <span class="dp-badge gold">${esc(rates.tokenName)}</span>
       </div>
@@ -502,9 +547,10 @@ export function renderMarketApp(ui) {
     </div>
 
     <div class="dp-tabs">
-      <button class="dp-tab ${tab === 'shop' ? 'active' : ''}" data-act="market-tab" data-val="shop">黑市典藏商品</button>
-      <button class="dp-tab ${tab === 'sell' ? 'active' : ''}" data-act="market-tab" data-val="sell">特产变现 / 兑换</button>
-      <button class="dp-tab ${tab === 'custom' ? 'active' : ''}" data-act="market-tab" data-val="custom">AI 定制私品</button>
+      <button class="dp-tab ${tab === 'shop' ? 'active' : ''}" data-act="market-tab" data-val="shop">黑市商品 (${fullCatalog.length})</button>
+      <button class="dp-tab ${tab === 'bag' ? 'active' : ''}" data-act="market-tab" data-val="bag">我的背包 (${bagEntries.length})</button>
+      <button class="dp-tab ${tab === 'sell' ? 'active' : ''}" data-act="market-tab" data-val="sell">变现 / 兑换</button>
+      <button class="dp-tab ${tab === 'custom' ? 'active' : ''}" data-act="market-tab" data-val="custom">AI 定制</button>
     </div>
 
     ${tab === 'shop' ? `
@@ -514,10 +560,11 @@ export function renderMarketApp(ui) {
       ${sortedItems.map(it => `
         <div class="dp-shop-item ${it.canBuy ? 'affordable' : (it.repOk ? '' : 'locked')}">
           <div class="dp-shop-top">
-            <div style="min-width:0;flex:1">
+            <div style="min-width:0;flex:1 1 170px">
               <div class="dp-row" style="gap:5px;margin-bottom:4px">
                 <span class="dp-badge ${it.canBuy ? 'emerald' : (it.repOk ? 'gold' : 'danger')}">${it.canBuy ? '可直接购买' : (it.repOk ? '暗网点不足' : `需声望 ${it.rep}`)}</span>
                 <span class="dp-badge">${esc(it.cat)}</span>
+                ${it.isCustom ? `<span class="dp-badge violet">定制常驻</span>` : ''}
               </div>
               <div class="dp-card-title">${esc(it.name)}</div>
             </div>
@@ -525,12 +572,34 @@ export function renderMarketApp(ui) {
           </div>
           <div class="dp-shop-desc">${esc(it.desc)}</div>
           <div class="dp-shop-foot">
-            <span class="dp-sub">${it.rep > 0 ? `声望门槛：${it.rep}（当前 ${rep}）` : '无声望门槛'}</span>
-            <button class="dp-btn ${it.canBuy ? 'gold' : ''} sm" data-act="market-buy" data-id="${it.id}" ${it.canBuy ? '' : 'disabled'}>
+            <span class="dp-sub">${it.rep > 0 ? `声望门槛：${it.rep}（当前 ${rep}）` : '无声望门槛 · 永久常驻'}</span>
+            <button class="dp-btn ${it.canBuy ? 'gold' : ''} sm" data-act="market-buy" data-id="${esc(it.id)}" ${it.canBuy ? '' : 'disabled'}>
               ${it.canBuy ? `${ico('check')}支付 ${it.cost} 暗网点购买` : (it.repOk ? `还差 ${it.cost - pts} 暗网点` : `需声望 ${it.rep}`)}
             </button>
           </div>
         </div>`).join('')}
+    ` : ''}
+
+    ${tab === 'bag' ? `
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:4px">主角当前物品栏（MVU 实时同步）</div>
+        <div class="dp-sub">体力：<b>${sd.主角.体力}</b> · 意志：<b>${sd.主角.意志}</b> · 暴露危机：<b>${sd.主角.暴露危机}%</b></div>
+      </div>
+      ${bagEntries.length === 0 ? `<div class="dp-empty">背包空空如也，快去黑市商城采购暗网装备吧</div>` : bagEntries.map(([name, val]) => {
+        const qty = typeof val === 'number' ? val : Number(val.数量 || val.count || 1);
+        const catItem = fullCatalog.find(x => x.name === name);
+        const usable = !!(catItem && catItem.useEffect);
+        return `
+          <div class="dp-card">
+            <div class="dp-card-head">
+              <div style="min-width:0;flex:1">
+                <div class="dp-card-title">${esc(name)} <span class="dp-badge gold">×${qty}</span></div>
+                ${catItem ? `<div class="dp-sub">${esc(catItem.desc)}</div>` : ''}
+              </div>
+              ${usable ? `<button class="dp-btn emerald sm" data-act="market-use-item" data-name="${esc(name)}">${ico('spark')}使用 1 件</button>` : `<span class="dp-badge">正文/场景道具</span>`}
+            </div>
+          </div>`;
+      }).join('')}
     ` : ''}
 
     ${tab === 'sell' ? `
@@ -585,19 +654,55 @@ export function renderMarketApp(ui) {
 }
 
 export async function buyMarketItem(id) {
-  const it = MARKET_CATALOG.find(x => x.id === id);
+  const st = loadPhoneState();
+  const fullCatalog = [...MARKET_CATALOG, ...(st.customMarketItems || [])];
+  const it = fullCatalog.find(x => x.id === id);
   if (!it) throw new Error('商品不存在');
   const sd = readMvuVars().stat_data;
-  if (sd.主角.暗网声望 < it.rep) throw new Error(`声望不足（需 ${it.rep}）`);
-  if (sd.主角.暗网点数 < it.cost) throw new Error(`暗网点不足（需 ${it.cost} 暗网点）`);
+  if (sd.主角.暗网声望 < (Number(it.rep) || 0)) throw new Error(`声望不足（需 ${it.rep}）`);
+  if (sd.主角.暗网点数 < (Number(it.cost) || 0)) throw new Error(`暗网点不足（需 ${it.cost} 暗网点）`);
   await writeMvuVars((d) => {
-    d.主角.暗网点数 -= it.cost;
+    d.主角.暗网点数 -= Number(it.cost);
     const prev = d.主角.物品栏[it.name];
     if (typeof prev === 'number') d.主角.物品栏[it.name] = prev + 1;
     else if (prev && typeof prev === 'object') d.主角.物品栏[it.name] = { ...prev, 数量: (Number(prev.数量) || 1) + 1 };
     else d.主角.物品栏[it.name] = 1;
   });
   return it;
+}
+
+export async function useMarketBagItem(name) {
+  const st = loadPhoneState();
+  const fullCatalog = [...MARKET_CATALOG, ...(st.customMarketItems || [])];
+  const it = fullCatalog.find(x => x.name === name);
+  if (!it || !it.useEffect) throw new Error('该道具属于场景/调教常驻道具，请在正文中直接使用');
+  const eff = it.useEffect;
+  const changes = [];
+  await writeMvuVars((d) => {
+    const ok = consumeBagItem(d.主角.物品栏, name);
+    if (!ok) throw new Error('背包数量不足');
+    if (eff.hp) {
+      d.主角.体力 = Math.min(150, Math.max(0, (Number(d.主角.体力) || 0) + eff.hp));
+      changes.push(`体力 ${eff.hp > 0 ? '+' : ''}${eff.hp}`);
+    }
+    if (eff.will) {
+      d.主角.意志 = Math.min(150, Math.max(0, (Number(d.主角.意志) || 0) + eff.will));
+      changes.push(`意志 ${eff.will > 0 ? '+' : ''}${eff.will}`);
+    }
+    if (eff.risk) {
+      d.主角.暴露危机 = Math.max(0, (Number(d.主角.暴露危机) || 0) + eff.risk);
+      changes.push(`暴露危机 ${eff.risk > 0 ? '+' : ''}${eff.risk}%`);
+    }
+    if (eff.rep) {
+      d.主角.暗网声望 = Math.max(0, (Number(d.主角.暗网声望) || 0) + eff.rep);
+      changes.push(`声望 +${eff.rep}`);
+    }
+    if (eff.ticket) {
+      d.主角.引荐凭证 = { 档位: 'S级尊享', 目标姓名: '名门贵宾圈', 接触路径: eff.ticket, 剩余日: 7 };
+      changes.push(`已激活凭证：${eff.ticket}`);
+    }
+  });
+  return changes.join(' · ') || eff.msg || '已生效';
 }
 
 export async function sellSpecialtyItem(ruleKey) {
@@ -628,8 +733,22 @@ export async function apiGenerateCustomItem(reqText) {
   if (sd.主角.暗网点数 < cost) throw new Error(`定制报价 ${cost} 暗网点，当前仅 ${sd.主角.暗网点数} 暗网点`);
   await writeMvuVars((d) => {
     d.主角.暗网点数 -= cost;
-    d.主角.物品栏[item.名称] = 1;
+    const prev = d.主角.物品栏[item.名称];
+    if (typeof prev === 'number') d.主角.物品栏[item.名称] = prev + 1;
+    else d.主角.物品栏[item.名称] = 1;
   });
+  const st = loadPhoneState();
+  if (!Array.isArray(st.customMarketItems)) st.customMarketItems = [];
+  st.customMarketItems.unshift({
+    id: 'cust_' + Date.now(),
+    cat: item.分类 || '情趣与调教',
+    name: item.名称,
+    cost,
+    rep: Number(item.要求声望) || 0,
+    desc: item.描述 || '',
+    isCustom: true
+  });
+  savePhoneState(st);
   return { ...item, cost };
 }
 

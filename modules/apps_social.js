@@ -264,7 +264,7 @@ export function renderChatApp(ui) {
             ${avatarHtml(target, avId, 'sm')}
             <div style="min-width:0">
               <div class="dp-card-title" style="font-size:13.5px">${esc(friend.remark || target)}</div>
-              <div class="dp-sub" style="font-size:10.5px">${esc(friend.rank || arc.rank || '加密好友')}${lwb.available ? ' · 已接小白X记忆' : ''}</div>
+              <div class="dp-sub" style="font-size:10.5px">${esc(friend.rank || arc.rank || '加密好友')}${lwb.connected ? ' · 已接小白X记忆' : ''}</div>
             </div>
           </div>
           <div class="dp-row" style="gap:5px">

@@ -258,6 +258,7 @@ function normalizeState(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
   return {
     auctionItems: Array.isArray(r.auctionItems) ? r.auctionItems : [],
+    customMarketItems: Array.isArray(r.customMarketItems) ? r.customMarketItems : [],
     liveRooms: Array.isArray(r.liveRooms) ? r.liveRooms : [],
     activeRoomId: r.activeRoomId || '',
     friends: Array.isArray(r.friends) ? r.friends : [],

@@ -169,7 +169,7 @@ export function collectUnifiedCharacters() {
   // Priority 5: LittleWhiteBox (小白X) characters
   for (const c of lwb.characters || []) {
     if (!c || !c.name) continue;
-    merge(c.name, { source: '小白X记忆', role: c.summary || '' }, 5);
+    merge(c.name, { source: '小白X记忆', role: c.role || c.summary || '' }, 5);
   }
 
   return [...map.values()].sort((a, b) => {

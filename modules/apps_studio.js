@@ -8,7 +8,7 @@ import { callDarknetLLM, fetchModelList } from './llm.js';
 import { detectChatu8Status } from './chatu8.js';
 import {
   listWorldbooks, resolveActiveBookNames, getBookEntriesList, getSelectedContextForAPI,
-  applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook
+  applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook, isRecommendedCoreComment
 } from './worldbook.js';
 
 function parseOpsFromReply(text) {
@@ -106,7 +106,7 @@ export async function renderLorebookApp(ui) {
   const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[editBook]) ? cfg.selectedEntryMap[editBook] : null;
   const uidSet = mapArr
     ? new Set(mapArr.map(Number))
-    : new Set(entries.filter(e => !e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)).map(e => e.uid));
+    : new Set(entries.filter(e => isRecommendedCoreComment(e.comment, e.disable)).map(e => e.uid));
 
   return `
     <div style="padding:12px 13px 16px;overflow-y:auto;flex:1;min-height:0">
@@ -156,14 +156,15 @@ export async function renderLorebookApp(ui) {
 
       ${tab === 'entries' ? `
         <div class="dp-card">
-          <div class="dp-row" style="justify-content:space-between;margin-bottom:8px">
+          <div class="dp-card-head" style="margin-bottom:8px">
             <div class="dp-card-title">《${esc(editBook || '未选择')}》条目勾选</div>
             <div class="dp-row" style="gap:5px">
-              <button class="dp-btn sm" data-act="wb-select-preset">推荐核心</button>
+              <button class="dp-btn primary sm" data-act="wb-select-preset">推荐核心(防爆Token)</button>
               <button class="dp-btn sm" data-act="wb-select-all">全选</button>
               <button class="dp-btn sm" data-act="wb-select-none">清空</button>
             </div>
           </div>
+          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：大世界书全选可达数十万 Token！建议只点「推荐核心」，抽签库与角色库已由本地引擎自动读取，不占额外 Token。</div>
           <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
           <div class="dp-entry-list" style="max-height:360px">
             ${filteredEntries.slice(0, 140).map(e => `
@@ -190,11 +191,26 @@ export async function apiWorldbookChat(userText) {
   savePhoneState(st);
 
   const entries = await getBookEntriesList(editBook);
-  const directory = entries.map(e => `UID:${e.uid} | ${e.comment} | keys:${e.key.join(',')}`).join('\n').slice(0, 5500);
+  const queryLower = userText.toLowerCase();
+  const sortedEntries = [...entries].sort((a, b) => {
+    const aHit = (queryLower.includes(a.comment.toLowerCase()) || a.key.some(k => k && queryLower.includes(k.toLowerCase()))) ? 1 : 0;
+    const bHit = (queryLower.includes(b.comment.toLowerCase()) || b.key.some(k => k && queryLower.includes(k.toLowerCase()))) ? 1 : 0;
+    if (aHit !== bHit) return bHit - aHit;
+    const aCore = isRecommendedCoreComment(a.comment, a.disable) ? 1 : 0;
+    const bCore = isRecommendedCoreComment(b.comment, b.disable) ? 1 : 0;
+    if (aCore !== bCore) return bCore - aCore;
+    return a.uid - b.uid;
+  });
+  const directory = sortedEntries.map(e => `UID:${e.uid}|${e.comment}|${e.key.slice(0, 3).join(',')}`).join('\n').slice(0, 12000);
+  const matchedFull = sortedEntries
+    .filter(e => e.key.some(k => k && queryLower.includes(k.toLowerCase())) || (e.comment && queryLower.includes(e.comment.split('/')[1]?.toLowerCase() || '___')))
+    .slice(0, 3)
+    .map(e => `### [命中原文 UID:${e.uid}] ${e.comment}\n${e.content.slice(0, 3000)}`)
+    .join('\n\n');
   const wbCtx = await getSelectedContextForAPI();
   const recent = st.loreChatHistory.slice(-6).map(m => `${m.role === 'user' ? '玩家' : 'AI'}: ${m.text}`).join('\n');
 
-  const prompt = `当前写入目标世界书：《${editBook}》（共 ${entries.length} 条）\n条目目录：\n${directory}\n\n当前勾选的多世界书参考内容：\n${wbCtx.text.slice(0, 6500)}\n\n对话记录：\n${recent}`;
+  const prompt = `当前写入目标世界书：《${editBook}》（共 ${entries.length} 条）\n优先索引目录：\n${directory}\n\n${matchedFull ? `直接命中当前提问的条目原文：\n${matchedFull}\n\n` : ''}当前勾选的多世界书参考内容：\n${wbCtx.text.slice(0, 7000)}\n\n对话记录：\n${recent}`;
   const reply = await callDarknetLLM(cfg.prompts.loreChat, prompt, { jsonMode: false, maxTokens: 3800 });
   const ops = parseOpsFromReply(reply);
 
@@ -333,7 +349,7 @@ export function renderSettingsApp(ui) {
       <div class="dp-card">
         <div class="dp-card-title" style="margin-bottom:6px">扩展联动状态</div>
         <div class="dp-kv">
-          <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.available ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.memories.length} 记忆）` : '当前聊天未检测到小白X记忆'}</div>
+          <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.connected ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.events.length} 事件 / ${lwb.facts.length} 事实）` : '当前聊天未检测到小白X记忆'}</div>
           <div><b>正文同步预览长度：</b>${buildMainPromptSyncPreview(sd).length} 字符</div>
         </div>
         <div class="dp-row" style="margin-top:10px">

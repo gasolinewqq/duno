@@ -98,6 +98,16 @@ export async function getBookEntriesList(bookName) {
     .sort((a, b) => a.uid - b.uid);
 }
 
+export function isRecommendedCoreComment(comment, disable = false) {
+  if (disable) return false;
+  const cm = String(comment || '');
+  return /世界观\/里·樱华暗网|世界观\/校园阶层生态|世界观\/魔导五阶战力体系|世界观\/校园自然邂逅|世界观\/校园日常与对抗战锚点|世界观\/社会阶层|规则\/着装与外貌铁律/.test(cm);
+}
+
+export function getCachedPoolMeta() {
+  return _cachedParsed.meta || null;
+}
+
 export async function getSelectedContextForAPI() {
   const cfg = loadConfig();
   const books = await resolveActiveBookNames();
@@ -109,7 +119,7 @@ export async function getSelectedContextForAPI() {
     const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[bookName]) ? cfg.selectedEntryMap[bookName] : null;
     const legacyArr = (bookName === cfg.selectedBook && Array.isArray(cfg.selectedEntryUids)) ? cfg.selectedEntryUids : null;
     const uidSet = mapArr ? new Set(mapArr.map(Number)) : (legacyArr ? new Set(legacyArr.map(Number)) : null);
-    const picked = list.filter(e => uidSet ? uidSet.has(e.uid) : (!e.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(e.comment)));
+    const picked = list.filter(e => uidSet ? uidSet.has(e.uid) : isRecommendedCoreComment(e.comment, e.disable));
     totalCount += picked.length;
     for (const e of picked) {
       chunks.push(`### [${bookName} | UID:${e.uid}] ${e.comment}\n${e.content}`);

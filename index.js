@@ -9,11 +9,11 @@ import {
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook } from './modules/worldbook.js';
+import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
-  renderMarketApp, buyMarketItem, sellSpecialtyItem, apiGenerateCustomItem,
+  renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, apiGenerateCustomItem,
   renderAuctionApp, apiRefreshAuction,
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
@@ -417,6 +417,14 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'market-use-item') {
+    try {
+      const msg = await useMarketBagItem(el.dataset.name);
+      showToast(`已使用【${el.dataset.name}】：${msg}`);
+    } catch (e) { showToast(e.message); }
+    await renderScreen();
+    return;
+  }
   if (act === 'market-sell') {
     try {
       const res = await sellSpecialtyItem(el.dataset.key);
@@ -491,7 +499,13 @@ async function handleAction(el) {
     const sd = readMvuVars(true).stat_data;
     if (sd.主角.暗网点数 < price) { showToast(`暗网点不足（需 ${price} 暗网点）`); return; }
     if (act === 'auction-buyout') {
-      await writeMvuVars((d) => { d.主角.暗网点数 -= price; d.主角.物品栏[it.name] = 1; });
+      await writeMvuVars((d) => {
+        d.主角.暗网点数 -= price;
+        const prev = d.主角.物品栏[it.name];
+        if (typeof prev === 'number') d.主角.物品栏[it.name] = prev + 1;
+        else if (prev && typeof prev === 'object') d.主角.物品栏[it.name] = { ...prev, 数量: (Number(prev.数量) || 1) + 1 };
+        else d.主角.物品栏[it.name] = 1;
+      });
       it.price = price; it.bidder = '我（一口价）'; it.sold = true;
       savePhoneState(st);
       showToast(`成交！已支付 ${price} 暗网点拿下【${it.name}】`);
@@ -663,7 +677,7 @@ async function handleAction(el) {
     if (!c.selectedEntryMap) c.selectedEntryMap = {};
     if (act === 'wb-select-all') c.selectedEntryMap[book] = list.map(x => x.uid);
     else if (act === 'wb-select-none') c.selectedEntryMap[book] = [];
-    else c.selectedEntryMap[book] = list.filter(x => !x.disable && /暗网|抽签库|阶级|身材|世界观\/社会|职业/.test(x.comment)).map(x => x.uid);
+    else c.selectedEntryMap[book] = list.filter(x => isRecommendedCoreComment(x.comment, x.disable)).map(x => x.uid);
     saveConfig(c);
     await renderScreen();
     return;
@@ -859,7 +873,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.2.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.3.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1107,7 +1121,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.2.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.3.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) renderScreen(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
