@@ -190,7 +190,7 @@ function normalizeOutfitImgIds(it) {
   return { imgIds: uniq, imgId: uniq[idx] || '', activeImgIdx: idx };
 }
 
-const OUTFIT_TAG_GEN_VER = 3;
+const OUTFIT_TAG_GEN_VER = 4;
 
 function ensureWardrobeSeeded() {
   const st = loadPhoneState();
@@ -317,14 +317,25 @@ function extractLocalGarmentColor(seg = '') {
   // Strip hardware/lace/edge trim/stocking colors so "银灰色边框的盾形章" or "红底高跟" or "烟黑色薄丝袜" does not steal garment color!
   const cleaned = String(seg || '')
     .replace(/银灰色?边框|金属扣|金扣|银扣|漆皮红底|红底|烟黑(?:色)?(?:薄)?丝袜|黑丝(?!绒|绸|缎)|白丝(?!绒|绸|缎)|肉丝|黑发|金发|红唇/g, '');
+  // Pick the FIRST color mentioned in the segment (main garment color comes before trim/belt/cuff colors!)
+  let bestIdx = Infinity;
+  let bestCol = '';
   for (const [re, col] of GARMENT_COLOR_MAP) {
-    if (re.test(cleaned)) return col;
+    const m = cleaned.match(re);
+    if (m && m.index !== undefined && m.index < bestIdx) {
+      bestIdx = m.index;
+      bestCol = col;
+    }
   }
-  return '';
+  return bestCol;
 }
 
 function translateGarmentSection(rawSeg = '', slotHint = '', fullTitle = '') {
-  const seg = String(rawSeg || '').replace(/漆皮[红底高跟细跟短靴凉鞋单鞋]+/g, '').trim();
+  const seg = String(rawSeg || '')
+    .replace(/漆皮[红底高跟细跟短靴凉鞋单鞋]+/g, '')
+    .replace(/叠穿于[^，,。；]+外侧/g, '')
+    .replace(/(?:搭配|配)[^，,。；]*(?:丝袜|长筒袜|过膝袜|连裤袜|单鞋|高跟鞋|乐福鞋|厚底鞋|平底鞋|帽饰|发饰)[^，,。；]*/g, '')
+    .trim();
   if (!seg) return [];
   const out = [];
   const col = extractLocalGarmentColor(seg) || (slotHint === 'intro' ? extractLocalGarmentColor(fullTitle) : '');
@@ -387,7 +398,7 @@ function translateGarmentSection(rawSeg = '', slotHint = '', fullTitle = '') {
     out.push(`${isCropped ? 'cropped ' : ''}${prefix}${jKind}`.trim());
     if (isMatte) out.push('matte fabric');
   }
-  if (/西装|西服|小香风/.test(seg) && !/西装裤|西装短裤/.test(seg)) {
+  if (/西装(?!驳领|裤|短裤)|西服|小香风/.test(seg)) {
     out.push(`${prefix}${isCropped ? 'cropped ' : ''}${/小香风/.test(seg) ? 'tweed ' : ''}blazer, suit jacket`.trim());
   }
   if (/风衣/.test(seg)) out.push(`${/敞/.test(seg) ? 'open ' : ''}${prefix}trench coat`.trim());
@@ -414,23 +425,25 @@ function translateGarmentSection(rawSeg = '', slotHint = '', fullTitle = '') {
   } else if (/连衣裙|连身裙|长裙/.test(seg) && (slotHint === 'dress' || /连衣裙|连身裙/.test(seg))) {
     out.push(`${qp}${isTight ? 'bodycon ' : ''}dress`.trim());
   }
-  if (/连体衣|紧身连体|芭蕾连体|高叉连体|连体/.test(seg) && !/连衣裙|连裤袜/.test(seg)) {
-    out.push(`${qp}bodysuit, leotard`.trim());
+  if (/连体衣|紧身连体|芭蕾连体|高叉连体|连体舞衣|连体泳装/.test(seg) && !/连衣裙|连裤袜/.test(seg)) {
+    out.push(`${qp}${/泳装/.test(seg) ? 'one-piece swimsuit' : 'bodysuit, leotard'}`.trim());
   }
-  if (/束腰|紧身胸衣|马甲/.test(seg)) out.push(`${qp}corset, bustier`.trim());
+  if (/束腰|紧身胸衣|马甲/.test(seg)) out.push(`${qp}${/马甲/.test(seg) ? 'waistcoat, vest' : 'corset, bustier'}`.trim());
 
   // Tops
   if (/衬衫|衬衣|雪纺衫|通勤/.test(seg) && !/衬衫裙/.test(seg)) {
     out.push(`${qp}collared shirt, blouse`.trim());
     if (/解开|敞领|扣子绷紧/.test(seg)) out.push('unbuttoned, cleavage');
+    if (/短袖/.test(seg)) out.push('short sleeves');
   }
   if (/毛衣|针织衫|套头衫/.test(seg) && !/毛衣裙|连衣裙/.test(seg)) {
     if (/露背/.test(seg) && /高领/.test(seg)) out.push(`${prefix}virgin killer sweater, turtleneck, backless`.trim());
     else out.push(`${qp}sweater`.trim());
   }
   if (/卫衣|连帽/.test(seg)) out.push(`${prefix}hoodie`.trim());
-  if (/T恤|短袖/.test(seg) && !/短袖夹克/.test(seg)) out.push(`${prefix}t-shirt`.trim());
-  if (/细肩带|细吊带|吊带背心|背心|内搭/.test(seg) && !/吊带袜|吊带裙|连衣裙/.test(seg)) {
+  if (/T恤|短袖T/.test(seg)) out.push(`${prefix}t-shirt`.trim());
+  if (/短袖/.test(seg) && !/衬衫|衬衣|连衣裙|礼服|夹克|西装/.test(seg) && !/T恤/.test(seg)) out.push('short sleeves');
+  if (/细肩带|细吊带|吊带背心|背心|(?:^|[^\u4e00-\u9fff])内搭(?!上衣|衬衫|衬衣)/.test(seg) && !/吊带袜|吊带裙|连衣裙|衬衫/.test(seg)) {
     out.push(`${qp}camisole, spaghetti straps`.trim());
   }
   if (/抹胸|裹胸/.test(seg) && !/裙/.test(seg)) out.push(`${qp}strapless, bandeau`.trim());
@@ -533,9 +546,22 @@ export function chineseOutfitToNaiTags(title = '', desc = '', tags = [], opts = 
     const descOnly = stripAux(desc);
     const bracketParts = parseBracketParts(descOnly).filter(p => ['outer', 'top', 'bottom', 'dress', 'accessory'].includes(p.slot));
     if (bracketParts.length) {
-      // Only translate intro prose inside desc (NOT title, which would steal colors/duplicate parts!)
+      // If >= 2 bracket sections exist, only keep global style keywords from intro (avoid duplicating/stealing garment colors!)
       const descIntro = descOnly.split('【')[0].trim();
-      if (descIntro) out.push(...translateGarmentSection(descIntro, 'intro', title));
+      const hasBottomOrDress = bracketParts.some(p => p.slot === 'bottom' || p.slot === 'dress');
+      if (descIntro) {
+        if (bracketParts.length < 2 || !hasBottomOrDress) {
+          // Split intro summary by clause separators/搭配/叠穿 so truncated 【下装】 entries still keep their skirt/pants!
+          for (const sub of descIntro.split(/[、，,。；]|搭配|叠穿/).map(x => x.trim()).filter(Boolean)) {
+            out.push(...translateGarmentSection(sub, 'intro', title));
+          }
+        } else {
+          if (/战术/.test(descIntro)) out.push('tactical');
+          if (/制服|学院风/.test(descIntro) && !/水手服/.test(descIntro)) out.push('uniform');
+          if (/哥特/.test(descIntro)) out.push('gothic');
+          if (/新中式|汉服/.test(descIntro)) out.push('chinese clothes');
+        }
+      }
       for (const p of bracketParts) {
         if (partOnly && partOnly !== 'outfit' && p.slot !== partOnly) continue;
         out.push(...translateGarmentSection(p.text, p.slot, title));
@@ -557,7 +583,8 @@ export function chineseOutfitToNaiTags(title = '', desc = '', tags = [], opts = 
   }
 
   if (wantSocks) {
-    const sockSeg = (s.match(/(?:丝袜|袜品)[:：]?[^\s｜，,。]*|[^\s｜，,。]*(?:丝袜|连裤袜|长筒袜|吊带袜|吊袜带|渔网袜|白丝|黑丝|肉丝)[^\s｜，,。]*/g) || []).join(' ') || s;
+    const sockTokens = s.split(/[。；｜|，,、\n]+/).filter(tok => /(?:丝袜|连裤袜|长筒袜|吊带袜|吊袜带|过膝袜|渔网袜|白丝|黑丝|肉丝)/.test(tok));
+    const sockSeg = sockTokens.join(' ') || s;
     if (/吊带袜|吊袜带|吊带长筒袜|吊带过膝|过膝/.test(sockSeg)) {
       if (/白|珍珠白/.test(sockSeg)) out.push('sheer white thighhighs, garter straps');
       else if (/炭灰|灰/.test(sockSeg)) out.push('sheer charcoal thighhighs, garter straps');
@@ -1248,7 +1275,8 @@ export async function equipOutfitToCharacter(targetName, itemId) {
       m.外观.内裤款式 = it.panty || '半透蕾丝内裤';
       m.外观.丝袜破损阶段 = 0;
       m.外观.末次换装日 = sdNow.学园?.当前日期 || new Date().toISOString().slice(0, 10);
-      if (it.outer && it.outer !== '无') m.外观.外搭轻薄真丝开衫材质 = it.outer;
+      m.外观.外搭轻薄真丝开衫材质 = (it.outer && it.outer !== '无') ? it.outer : '无';
+      if ('衣着' in m) m.衣着 = `${it.title}（${it.outer && it.outer !== '无' ? `外搭:${it.outer}，` : ''}${it.silkColor || ''}${it.silkType || ''}，${it.gloves || ''}，${it.shoes || ''}）`;
       const curList = Array.isArray(m.外观.衣柜) ? [...m.外观.衣柜] : [];
       const isCol = it.zone === '藏品';
       const daily = curList.filter(x => !String(x).startsWith('[藏品]'));
