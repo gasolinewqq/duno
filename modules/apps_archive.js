@@ -6,6 +6,7 @@ import { readMvuVars, writeMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
 import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
+import { renderPromptLabHtml } from './presets_library.js';
 
 let _wbCharListCache = [];
 
@@ -16,6 +17,48 @@ export async function preloadWorldbookCharacters(force = false) {
     console.warn('[DarkPhone] scanWorldbookCharacters failed:', e);
   }
   return _wbCharListCache;
+}
+
+export function matchesArchiveTriState(ch, triMap = {}) {
+  const cls = classifyCharacter(ch);
+  const hasImg = !!(ch.avatarId || (ch.photoIds && ch.photoIds.length));
+  const checks = {
+    mvu: cls.mvu,
+    crossover: cls.crossover,
+    hasImg,
+    noImg: !hasImg,
+    hs: cls.hs,
+    uni: cls.uni,
+    adult: cls.adult
+  };
+  for (const [k, state] of Object.entries(triMap || {})) {
+    if (!state || state === 'off') continue;
+    const hit = !!checks[k];
+    if (state === 'include' && !hit) return false;
+    if (state === 'exclude' && hit) return false;
+  }
+  return true;
+}
+
+export function batchRefreshCharacterNaiPrompts(targetChars = []) {
+  const list = targetChars.length ? targetChars : collectUnifiedCharacters();
+  const st = loadPhoneState();
+  let updated = 0;
+  for (const ch of list) {
+    if (!ch || !ch.name) continue;
+    const base = ch.naiPrompt || buildCharacterNaiFromWorldbook(ch);
+    const fixed = ensureCrossoverTagInPrompt(
+      applyRaceWeightsToPrompt(base, `${ch.raceLabel || ''} ${ch.faceHair || ''}`, ch.name),
+      ch.name
+    );
+    const prev = st.characterArchive[ch.name] || { name: ch.name, photoIds: [] };
+    if (prev.naiPrompt !== fixed) {
+      st.characterArchive[ch.name] = { ...prev, name: ch.name, naiPrompt: fixed, updatedAt: Date.now() };
+      updated++;
+    }
+  }
+  savePhoneState(st);
+  return updated;
 }
 
 export function avatarHtml(name, avatarId, sizeCls = '') {
@@ -299,6 +342,7 @@ ${esc(ch.rawYaml)}
             </div>
           </div>
           <textarea class="dp-textarea" id="dp-char-nai-prompt" style="min-height:84px;font-family:monospace;font-size:11px;color:#bae6fd" placeholder="可自由编辑 NovelAI V4.5 英文标签；点「人种加权」自动按角色人种注入 NAI4.5 权重">${esc(ch.naiPrompt || applyRaceWeightsToPrompt('1girl, solo, very aesthetic, masterpiece, no text, anime style, voluptuous body, stockings, elbow gloves', `${ch.raceLabel || ''} ${ch.faceHair || ''}`))}</textarea>
+          ${renderPromptLabHtml({ targetId: 'dp-char-nai-prompt', charName: ch.name, raceText: `${ch.raceLabel || ''} ${ch.faceHair || ''}`, poseSys: ui.labPoseSys, outfitCat: ui.labOutfitCat })}
         </div>
 
         <div class="dp-row" style="margin-top:10px">
@@ -307,7 +351,10 @@ ${esc(ch.rawYaml)}
           <label class="dp-btn sm" style="cursor:pointer">${ico('image')}本地传照片<input type="file" accept="image/*" style="display:none" data-act="upload-char-photo" data-name="${esc(ch.name)}"></label>
           <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="char-photo" data-name="${esc(ch.name)}">${ico('vault')}相册添照片</button>
           <button class="dp-btn primary sm" data-act="archive-gen-img" data-name="${esc(ch.name)}">${ico('spark')}NAI4.5 生图</button>
+          <button class="dp-btn gold sm" data-act="wd-char-multiview" data-name="${esc(ch.name)}">${ico('image')}多视角套图(正/背/特写)</button>
+          <button class="dp-btn sm" data-act="archive-turnaround" data-name="${esc(ch.name)}">三视图设定卡</button>
           <button class="dp-btn sm" data-act="wd-jump" data-name="${esc(ch.name)}">${ico('wardrobe')}衣柜更衣</button>
+          <button class="dp-btn sm" data-act="archive-sync-to-st" data-name="${esc(ch.name)}">${ico('send')}同步人设到酒馆框</button>
           <button class="dp-btn gold sm" data-act="archive-rewrite-yaml" data-name="${esc(ch.name)}">${ico('spark')}母猪化YAML扩写写世界书</button>
           ${!ch.isMvuLive ? `<button class="dp-btn sm" data-act="archive-push-mvu" data-name="${esc(ch.name)}">${ico('plus')}建档入MVU状态栏</button>` : ''}
           ${isFriend
@@ -328,9 +375,21 @@ ${esc(ch.rawYaml)}
 
   const q = String(ui.archiveSearch || '').trim().toLowerCase();
   const filter = ui.archiveFilter || 'all';
-  const filtered = filterCharactersByBucket(list, filter, q);
+  const arTri = ui.archiveTri || {};
+  const filtered = filterCharactersByBucket(list, filter, q).filter(ch => matchesArchiveTriState(ch, arTri));
   const limit = q ? filtered.length : (Number(ui.archiveLimit) || 60);
   const shown = filtered.slice(0, limit);
+  const missingImgCount = filtered.filter(ch => !ch.avatarId && !(ch.photoIds && ch.photoIds.length)).length;
+
+  const arTriChips = [
+    ['mvu', 'MVU在线'],
+    ['crossover', '同人原著'],
+    ['hasImg', '已有图'],
+    ['noImg', '缺图待补'],
+    ['hs', '高中'],
+    ['uni', '大学'],
+    ['adult', '成年']
+  ];
 
   const tabs = [
     ['all', `全部 (${list.length})`],
@@ -356,6 +415,19 @@ ${esc(ch.rawYaml)}
         <button class="dp-btn sm" data-act="archive-rescan-wb">${ico('refresh')}重扫世界书</button>
       </div>
       <input class="dp-input" id="dp-archive-search" placeholder="搜索姓名、高几/职业、血统或来源..." value="${esc(ui.archiveSearch || '')}" style="margin-top:8px">
+      <div class="dp-chip-group" style="margin-top:7px">
+        <span class="dp-sub" style="align-self:center;margin-right:2px">三态筛选:</span>
+        ${arTriChips.map(([k, lb]) => {
+          const tv = arTri[k] || 'off';
+          const cls = tv === 'include' ? 'tri-inc' : (tv === 'exclude' ? 'tri-exc' : '');
+          const prefix = tv === 'include' ? '✓ ' : (tv === 'exclude' ? '✕ ' : '');
+          return `<button class="dp-chip ${cls}" data-act="archive-tri-filter" data-key="${k}">${prefix}${lb}</button>`;
+        }).join('')}
+      </div>
+      <div class="dp-row" style="margin-top:8px;gap:6px">
+        <button class="dp-btn primary sm" data-act="archive-batch-gen-missing">批量补齐当前缺图 (最多8人 · 缺${missingImgCount})</button>
+        <button class="dp-btn emerald sm" data-act="archive-batch-fix-nai">一键补全同人/NAI4.5词条</button>
+      </div>
     </div>
 
     <div class="dp-tabs dp-tabs-wrap">

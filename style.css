@@ -450,6 +450,17 @@
   border-color: rgba(244, 114, 182, 0.62);
   color: #fdf2f8;
 }
+.dp-chip.tri-inc {
+  background: rgba(52, 211, 153, 0.18);
+  border-color: rgba(52, 211, 153, 0.68);
+  color: #a7f3d0;
+}
+.dp-chip.tri-exc {
+  background: rgba(251, 113, 133, 0.18);
+  border-color: rgba(251, 113, 133, 0.68);
+  color: #fecdd3;
+  text-decoration: line-through;
+}
 
 /* Segmented Tabs */
 .dp-tabs {

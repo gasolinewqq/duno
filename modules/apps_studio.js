@@ -455,11 +455,15 @@ export function renderSettingsApp(ui) {
       </div>
 
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">全量备份与恢复</div>
-        <div class="dp-sub" style="margin-bottom:8px">导出全部配置、人种权重、人物档案、直播间、微信聊天记录（已自动脱敏 API Key）。</div>
-        <div class="dp-row">
-          <button class="dp-btn gold sm" data-act="dp-export-all">${ico('download')}导出手机全量备份</button>
-          <label class="dp-btn sm" style="cursor:pointer">${ico('upload')}导入恢复备份<input type="file" id="dp-import-all-file" accept=".json" style="display:none"></label>
+        <div class="dp-card-title" style="margin-bottom:6px">全量备份与防丢恢复</div>
+        <div class="dp-sub" style="margin-bottom:8px">导出全部配置、人种权重、人物档案、衣柜、混搭槽位、直播间、微信聊天记录（已自动脱敏 API Key），支持合并导入避免覆盖现有存档。</div>
+        <div class="dp-row" style="gap:6px">
+          <button class="dp-btn gold sm" data-act="dp-export-all">${ico('download')}导出轻量备份(不含图)</button>
+          <button class="dp-btn primary sm" data-act="dp-export-all-imgs">${ico('download')}导出含相册完整备份</button>
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <label class="dp-btn emerald sm" style="cursor:pointer">${ico('upload')}合并恢复备份(推荐)<input type="file" id="dp-import-all-merge" accept=".json" style="display:none"></label>
+          <label class="dp-btn sm" style="cursor:pointer">${ico('upload')}整机覆盖还原<input type="file" id="dp-import-all-file" accept=".json" style="display:none"></label>
         </div>
       </div>`;
     })() : ''}

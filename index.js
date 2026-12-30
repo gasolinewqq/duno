@@ -7,7 +7,7 @@ import {
   DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive, setCharacterAvatarFromImage, purgeImageReferences,
   pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
-  listGalleryImages, getCachedImageUrl
+  listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
@@ -22,7 +22,9 @@ import {
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
 import {
-  renderArchiveApp, collectUnifiedCharacters, saveCharacterMedia, preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu
+  renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
+  preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu,
+  matchesArchiveTriState, batchRefreshCharacterNaiPrompts
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
@@ -44,8 +46,11 @@ import {
   renderWardrobeApp, equipOutfitToCharacter, setCharacterSilkDamageMvu, cleanCharacterAppearanceMvu,
   rollEjsOutfitAndEquip, previewOutfitNai, apiGenerateWardrobeOutfit, importZhenxinWardrobeJson,
   composeOutfitNaiPrompt, chineseOutfitToNaiTags,
-  attachImageToOutfit, switchOutfitImage, setOutfitCoverImage, removeOutfitActiveImage
+  attachImageToOutfit, switchOutfitImage, setOutfitCoverImage, removeOutfitActiveImage,
+  splitOutfitIntoParts, saveMixMatchAsOutfit, equipMixMatchToCharacter, previewMixMatchNai,
+  generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS
 } from './modules/apps_wardrobe.js';
+import { applyPresetToPrompt } from './modules/presets_library.js';
 import {
   renderLorebookApp, apiWorldbookChat, applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
@@ -83,10 +88,15 @@ const ui = {
   marketTab: 'shop',
   marketCat: '全部',
   archiveFilter: 'all',
+  archiveTri: {},
   archiveSearch: '',
   archiveLimit: 60,
   archiveChar: '',
   archiveReturnApp: '',
+  labPoseSys: '全身单人・性感系',
+  labOutfitCat: '全部',
+  wdImportSkipImg: false,
+  wardrobeTri: {},
   chatTab: 'chats',
   addFriendSource: 'all',
   addFriendSearch: '',
@@ -1064,6 +1074,55 @@ async function handleAction(el) {
     showToast(n ? `已取消 ${n} 张排队生图任务` : '当前没有等待中的排队任务');
     return;
   }
+
+  /* --- Prompt Lab (Pose / Angle / Outfit / NSFW Modifiers) --- */
+  if (act === 'lab-apply-angle' || act === 'lab-apply-pose' || act === 'lab-apply-outfit' || act === 'lab-apply-mod') {
+    const targetId = el.dataset.targetId || 'dp-char-nai-prompt';
+    const ta = document.getElementById(targetId);
+    if (!ta) { showToast('未找到目标提示词输入框'); return; }
+    const charName = el.dataset.char || '';
+    const raceText = el.dataset.race || '';
+    let next = ta.value;
+    if (act === 'lab-apply-angle') {
+      next = applyPresetToPrompt(ta.value, { replaceAngle: true, angleId: el.dataset.angleId, charName, raceText });
+      showToast('已切换机位视角');
+    } else if (act === 'lab-apply-pose') {
+      const poseId = document.getElementById('dp-lab-pose-sel')?.value || '';
+      next = applyPresetToPrompt(ta.value, { poseId, charName, raceText });
+      showToast('已注入姿势动作标签');
+    } else if (act === 'lab-apply-outfit') {
+      const outfitId = document.getElementById('dp-lab-outfit-sel')?.value || '';
+      next = applyPresetToPrompt(ta.value, { outfitId, charName, raceText });
+      showToast('已注入 Danbooru 服装预设');
+    } else if (act === 'lab-apply-mod') {
+      next = applyPresetToPrompt(ta.value, { modId: el.dataset.modId, charName, raceText });
+      showToast('已叠加情趣/材质标签');
+    }
+    ta.value = next;
+    return;
+  }
+
+  if (act === 'bounty-sync-to-st') {
+    const title = el.dataset.title || '';
+    const sd = readMvuVars().stat_data;
+    const t = sd.暗网委托?.[title];
+    if (!t) return;
+    const p = t.目标档案 || {};
+    const cue = `[暗网悬赏任务同步·${title}] 目标：${t.目标 || ''}（${p.身份职业 || ''}｜穿搭：${p.日常穿搭 || ''}｜常去地点：${p.偶遇地点 || ''}｜弱点：${p.隐秘弱点与背景 || ''}）。任务要求：${t.要求 || ''}`;
+    if (pushCueToTavernInput(cue)) showToast('已将悬赏目标与任务同步写入酒馆输入框！');
+    else showToast('未找到酒馆主输入框，但可继续在暗网操作');
+    return;
+  }
+  if (act === 'intel-sync-to-st') {
+    const nm = el.dataset.name || '';
+    const sd = readMvuVars().stat_data;
+    const d = sd.暗网情报库?.[nm];
+    if (!d) return;
+    const cue = `[暗网机密情报同步·${nm}] 身份：${d.具体职业 || d.赛道标签 || ''}｜穿搭：${d.日常穿搭 || ''}｜偶遇地点：${d.偶遇地点 || ''}｜隐秘弱点：${d.隐秘弱点与背景 || ''}`;
+    if (pushCueToTavernInput(cue)) showToast(`已将【${nm}】情报线索同步写入酒馆输入框！`);
+    else showToast('未找到酒馆主输入框');
+    return;
+  }
   if (act === 'intel-weight-nai') {
     const idx = el.dataset.idx;
     const inp = document.getElementById(`dp-intel-nai-${idx}`);
@@ -1222,6 +1281,58 @@ async function handleAction(el) {
 
   /* --- Archive Actions --- */
   if (act === 'archive-filter') { ui.archiveFilter = el.dataset.val; ui.archiveLimit = 60; await renderScreen(); return; }
+  if (act === 'archive-tri-filter') {
+    const k = el.dataset.key;
+    if (!k) return;
+    ui.archiveTri = ui.archiveTri || {};
+    const cur = ui.archiveTri[k] || 'off';
+    ui.archiveTri[k] = cur === 'off' ? 'include' : (cur === 'include' ? 'exclude' : 'off');
+    ui.archiveLimit = 60;
+    await renderScreen();
+    return;
+  }
+  if (act === 'archive-batch-fix-nai') {
+    const cnt = batchRefreshCharacterNaiPrompts();
+    showToast(`已刷新 ${cnt} 位角色的同人原著与 NAI4.5 权重词条！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-batch-gen-missing') {
+    const list = collectUnifiedCharacters();
+    const q = String(ui.archiveSearch || '').trim().toLowerCase();
+    const filtered = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
+    const targets = filtered.filter(ch => !ch.avatarId && !(ch.photoIds && ch.photoIds.length)).slice(0, 8);
+    if (!targets.length) { showToast('当前筛选范围内没有缺图角色'); return; }
+    for (const ch of targets) {
+      const prompt = ensureCrossoverTagInPrompt(ch.naiPrompt || '', ch.name);
+      queueImageTask({
+        label: `${ch.name}·补图`,
+        toastMsg: `【${ch.name}】立绘`,
+        silentToast: true,
+        run: () => generateIntelPortrait(ch.name, prompt)
+      });
+    }
+    showToast(`已批量入队 ${targets.length} 位缺图角色（单轮上限8人，顶部可随时清队列）`);
+    return;
+  }
+  if (act === 'archive-turnaround') {
+    const nm = el.dataset.name || '';
+    queueImageTask({
+      label: `${nm}·三视图设定卡`,
+      toastMsg: `【${nm}】三视图设定卡`,
+      run: () => generateMultiViewImages(nm, '', 'turnaround', false)
+    });
+    return;
+  }
+  if (act === 'archive-sync-to-st') {
+    const nm = el.dataset.name || '';
+    const ch = collectUnifiedCharacters().find(x => x.name === nm);
+    if (!ch) return;
+    const cue = `[人物档案同步·${ch.name}] 身份：${ch.role || ''}｜外貌身材：${ch.body || ''} ${ch.faceHair || ''}｜穿搭：${ch.outfit || ''}｜隐秘弱点：${ch.weakness || ''}`;
+    if (pushCueToTavernInput(cue)) showToast(`已将【${nm}】档案同步至酒馆输入框！`);
+    else showToast('未找到酒馆主输入框');
+    return;
+  }
   if (act === 'archive-show-more') { ui.archiveLimit = (Number(ui.archiveLimit) || 60) + 60; await renderScreen(); return; }
   if (act === 'archive-open-char') {
     ui.archiveReturnApp = el.dataset.from || (ui.app !== 'archive' ? ui.app : '');
@@ -1846,6 +1957,117 @@ async function handleAction(el) {
   if (act === 'wd-char-bucket') { ui.wardrobeCharBucket = el.dataset.val || 'all'; await renderScreen({ force: true }); return; }
   if (act === 'wd-show-more') { ui.wardrobeLimit = (Number(ui.wardrobeLimit) || 40) + 40; await renderScreen({ force: true }); return; }
   if (act === 'wd-style') { ui.wardrobeStyle = el.dataset.val; ui.wardrobeLimit = 40; await renderScreen({ force: true }); return; }
+  if (act === 'wd-tri-filter') {
+    const k = el.dataset.key;
+    if (!k) return;
+    ui.wardrobeTri = ui.wardrobeTri || {};
+    const cur = ui.wardrobeTri[k] || 'off';
+    ui.wardrobeTri[k] = cur === 'off' ? 'include' : (cur === 'include' ? 'exclude' : 'off');
+    ui.wardrobeLimit = 40;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-sync-to-st') {
+    try {
+      const cue = buildOutfitSyncCue(el.dataset.name);
+      if (pushCueToTavernInput(cue)) showToast(`已将【${el.dataset.name}】当前穿搭同步写入酒馆输入框！`);
+      else showToast('未找到酒馆主输入框');
+    } catch (e) { showToast(e.message); }
+    return;
+  }
+  if (act === 'wd-char-multiview' || act === 'wd-multiview-item') {
+    const nm = el.dataset.name || '';
+    const itemId = act === 'wd-multiview-item' ? (el.dataset.id || '') : '';
+    const withDamage = !!ui.wardrobePreviewWithDamage;
+    queueImageTask({
+      label: `${nm || '角色'}·多视角3图`,
+      toastMsg: `【${nm || '角色'}】正面/背面/特写多视角套图`,
+      run: () => generateMultiViewImages(nm, itemId, 'multiview', withDamage)
+    });
+    return;
+  }
+  if (act === 'wd-split-parts') {
+    try {
+      const cnt = splitOutfitIntoParts(el.dataset.id);
+      showToast(cnt ? `已成功拆出 ${cnt} 件部位单品存入衣柜（可用于8槽混搭台）！` : '这些部位单品已存在');
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message); }
+    return;
+  }
+  if (act === 'wd-mix-clear') {
+    const st = loadPhoneState();
+    st.wardrobeMixSlots = {};
+    savePhoneState(st);
+    showToast('已清空 8 槽位混搭台');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-mix-random') {
+    const st = loadPhoneState();
+    const items = st.wardrobeItems || [];
+    const next = {};
+    for (const slot of WARDROBE_SLOTS) {
+      if (slot.key === 'dress' && Math.random() < 0.5) continue;
+      if (slot.key === 'outer' && Math.random() < 0.45) continue;
+      const pool = items.filter(it => it.wearSlot === slot.key);
+      const pickPool = pool.length ? pool : items;
+      if (pickPool.length) next[slot.key] = pickPool[Math.floor(Math.random() * pickPool.length)].id;
+    }
+    st.wardrobeMixSlots = next;
+    savePhoneState(st);
+    showToast('已随机组合一套 8 槽位穿搭');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-mix-save') {
+    try {
+      const it = await saveMixMatchAsOutfit();
+      showToast(`已保存混搭套装【${it.title}】到衣柜库！`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message); }
+    return;
+  }
+  if (act === 'wd-mix-equip') {
+    try {
+      const res = await equipMixMatchToCharacter(el.dataset.name);
+      showToast(`已将混搭套装【${res.item.title}】穿到【${el.dataset.name}】身上！`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message); }
+    return;
+  }
+  if (act === 'wd-mix-preview') {
+    const nm = el.dataset.name || '';
+    const dmg = !!ui.wardrobePreviewWithDamage;
+    queueImageTask({
+      label: `${nm || '混搭'}·混搭预览`,
+      toastMsg: '8槽混搭生图预览',
+      run: () => previewMixMatchNai(nm, dmg)
+    });
+    return;
+  }
+  if (act === 'wd-batch-nai') {
+    const cnt = batchFillWardrobeNaiTags();
+    showToast(`已批量补全 ${cnt} 套服装的 NAI4.5 英文标签！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-batch-img') {
+    const st = loadPhoneState();
+    const nm = el.dataset.name || '';
+    const missing = (st.wardrobeItems || []).filter(x => !getItemImages(x).length).slice(0, 8);
+    if (!missing.length) { showToast('当前所有衣柜服装均已有预览图'); return; }
+    const dmg = !!ui.wardrobePreviewWithDamage;
+    for (const it of missing) {
+      queueImageTask({
+        label: `${it.title.slice(0, 10)}·补图`,
+        toastMsg: `【${it.title}】预览图`,
+        silentToast: true,
+        run: () => previewOutfitNai(nm, it.id, dmg)
+      });
+    }
+    showToast(`已批量入队 ${missing.length} 套缺图服装（单轮上限8套，顶部可查看队列）`);
+    return;
+  }
   if (act === 'wd-img-prev') { switchOutfitImage(el.dataset.id, -1); await renderScreen({ force: true }); return; }
   if (act === 'wd-img-next') { switchOutfitImage(el.dataset.id, 1); await renderScreen({ force: true }); return; }
   if (act === 'wd-img-cover') { setOutfitCoverImage(el.dataset.id); showToast('已设为该服装主封面图'); await renderScreen({ force: true }); return; }
@@ -2205,14 +2427,19 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
-  if (act === 'dp-export-all') {
-    const payload = { version: 2, exportedAt: new Date().toISOString(), config: { ...loadConfig(), apiKey: '' }, phoneState: loadPhoneState() };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `sakurain_darkphone_v2_backup_${new Date().toISOString().slice(0, 10)}.json`; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    showToast('已导出全量备份（已脱敏 API Key）');
+  if (act === 'dp-export-all' || act === 'dp-export-all-imgs') {
+    const withImgs = act === 'dp-export-all-imgs';
+    await runBusy(withImgs ? '正在打包全量备份（含相册图片）...' : '正在导出轻量全量备份...', async () => {
+      const payload = await buildFullBackupPayload(withImgs);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sakurain_darkphone_v3_backup${withImgs ? '_full' : ''}_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      showToast(withImgs ? `已导出完整备份（含 ${payload.galleryImages?.length || 0} 张相册原图，已脱敏 Key）` : '已导出轻量全量备份（已脱敏 API Key）');
+    });
     return;
   }
 }
@@ -2508,6 +2735,30 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.id === 'dp-lab-pose-sys') {
+          ui.labPoseSys = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-lab-outfit-cat') {
+          ui.labOutfitCat = t.value;
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.classList && t.classList.contains('dp-wd-mix-sel')) {
+          const slot = t.dataset.slot;
+          if (slot) {
+            const st = loadPhoneState();
+            st.wardrobeMixSlots = { ...(st.wardrobeMixSlots || {}), [slot]: t.value || '' };
+            savePhoneState(st);
+            await renderScreen({ force: true });
+          }
+          return;
+        }
+        if (t.id === 'dp-wd-imp-skip-img') {
+          ui.wdImportSkipImg = !!t.checked;
+          return;
+        }
         if (t.id === 'dp-wd-preview-dmg') {
           ui.wardrobePreviewWithDamage = !!t.checked;
           showToast(ui.wardrobePreviewWithDamage ? '生图预览将套用当前丝袜破损阶段' : '生图预览已切换为完好新衣状态');
@@ -2515,9 +2766,10 @@ function mountDarkPhone() {
         }
         if (t.id === 'dp-wd-import-json' && t.files && t.files[0]) {
           const file = t.files[0];
-          await runBusy('正在导入甄心甄意衣柜 JSON 并转换 NAI4.5 标签...', async () => {
+          const skipImages = !!ui.wdImportSkipImg;
+          await runBusy(`正在导入外部衣柜 JSON${skipImages ? '（极速纯文本模式）' : '（自动压缩存图）'}...`, async () => {
             const jsonObj = JSON.parse(await file.text());
-            const cnt = await importZhenxinWardrobeJson(jsonObj);
+            const cnt = await importZhenxinWardrobeJson(jsonObj, { skipImages });
             showToast(`成功导入 ${cnt} 套服装并自动生成 NAI4.5 标签！`);
           });
           t.value = '';
@@ -2539,11 +2791,14 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
-        if (t.id === 'dp-import-all-file' && t.files && t.files[0]) {
-          const obj = JSON.parse(await t.files[0].text());
-          if (obj.config) { const prevKey = loadConfig().apiKey; saveConfig({ ...loadConfig(), ...obj.config, apiKey: prevKey || obj.config.apiKey || '' }); }
-          if (obj.phoneState) savePhoneState(obj.phoneState);
-          showToast('已恢复暗网手机全量备份！');
+        if ((t.id === 'dp-import-all-file' || t.id === 'dp-import-all-merge') && t.files && t.files[0]) {
+          const mode = t.id === 'dp-import-all-merge' ? 'merge' : 'overwrite';
+          const file = t.files[0];
+          await runBusy(mode === 'merge' ? '正在智能合并恢复备份...' : '正在整机还原备份...', async () => {
+            const obj = JSON.parse(await file.text());
+            const res = await restoreFullBackupPayload(obj, mode);
+            showToast(`${mode === 'merge' ? '已合并恢复' : '已整机还原'}暗网手机备份${res.restoredImages ? `（含 ${res.restoredImages} 张图片）` : ''}！`);
+          });
           t.value = '';
           await renderScreen({ force: true });
           return;

@@ -372,6 +372,7 @@ function normalizeState(raw) {
     customClubs: Array.isArray(r.customClubs) ? r.customClubs : [],
     clubLoreMap: r.clubLoreMap && typeof r.clubLoreMap === 'object' ? r.clubLoreMap : {},
     wardrobeItems: Array.isArray(r.wardrobeItems) ? r.wardrobeItems : [],
+    wardrobeMixSlots: r.wardrobeMixSlots && typeof r.wardrobeMixSlots === 'object' ? r.wardrobeMixSlots : {},
     deduceState: r.deduceState && typeof r.deduceState === 'object' ? r.deduceState : null,
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),
@@ -718,37 +719,163 @@ export async function clearAllGalleryImages() {
   });
 }
 
+export function compressDataUrl(rawUrl, maxSide = 680, quality = 0.82) {
+  const s = String(rawUrl || '');
+  if (!s.startsWith('data:image/') || typeof Image === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(s);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onerror = () => resolve(s);
+    img.onload = () => {
+      try {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (!w || !h) { resolve(s); return; }
+        if (Math.max(w, h) <= maxSide && s.length < 180 * 1024) { resolve(s); return; }
+        if (Math.max(w, h) > maxSide) {
+          const scale = maxSide / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const out = canvas.toDataURL('image/webp', quality);
+        resolve(out.startsWith('data:image/webp') ? out : canvas.toDataURL('image/jpeg', quality));
+      } catch {
+        resolve(s);
+      }
+    };
+    img.src = s;
+  });
+}
+
 /* --- Client-side Image Compression for Fast Mobile Avatar/Photo Uploads --- */
 export function compressImageFile(file, maxSide = 640, quality = 0.84) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('读取本地图片失败'));
-    reader.onload = () => {
-      const rawUrl = String(reader.result || '');
-      const img = new Image();
-      img.onerror = () => resolve(rawUrl);
-      img.onload = () => {
-        try {
-          let w = img.naturalWidth || img.width;
-          let h = img.naturalHeight || img.height;
-          if (!w || !h) { resolve(rawUrl); return; }
-          if (Math.max(w, h) > maxSide) {
-            const scale = maxSide / Math.max(w, h);
-            w = Math.round(w * scale);
-            h = Math.round(h * scale);
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', quality));
-        } catch {
-          resolve(rawUrl);
-        }
-      };
-      img.src = rawUrl;
-    };
+    reader.onload = () => compressDataUrl(String(reader.result || ''), maxSide, quality).then(resolve);
     reader.readAsDataURL(file);
   });
+}
+
+/* --- Full Phone Backup & Schema-Validated Recovery --- */
+export async function buildFullBackupPayload(includeImages = false) {
+  const payload = {
+    format: 'sakurain-darkphone-backup',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    config: { ...loadConfig(), apiKey: '' },
+    phoneState: loadPhoneState()
+  };
+  if (includeImages) {
+    const imgs = await listGalleryImages();
+    payload.galleryImages = imgs.map(im => ({
+      id: im.id,
+      ts: im.ts || Date.now(),
+      target: im.target || '',
+      tag: im.tag || '',
+      prompt: im.prompt || '',
+      dataUrl: im.dataUrl || ''
+    })).filter(x => x.id && x.dataUrl);
+  }
+  return payload;
+}
+
+export async function restoreFullBackupPayload(obj, mode = 'merge') {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error('备份 JSON 格式无效：根节点必须是对象');
+  }
+  if (!obj.config && !obj.phoneState && !Array.isArray(obj.galleryImages)) {
+    throw new Error('未在文件中检测到暗网手机备份字段（config / phoneState）');
+  }
+
+  const prevCfg = loadConfig();
+  if (obj.config && typeof obj.config === 'object') {
+    const keepKey = prevCfg.apiKey || '';
+    saveConfig({ ...prevCfg, ...obj.config, apiKey: obj.config.apiKey || keepKey });
+  }
+
+  let restoredImages = 0;
+  if (Array.isArray(obj.galleryImages)) {
+    for (const im of obj.galleryImages) {
+      if (!im || !im.id || typeof im.dataUrl !== 'string' || !im.dataUrl.startsWith('data:image/')) continue;
+      try {
+        await saveGalleryImage(im);
+        restoredImages++;
+      } catch {}
+    }
+  }
+
+  if (obj.phoneState && typeof obj.phoneState === 'object') {
+    if (mode === 'overwrite') {
+      savePhoneState(obj.phoneState);
+    } else {
+      const cur = loadPhoneState();
+      const inc = normalizeState(obj.phoneState);
+      // Merge characterArchive (preserve existing avatars/photos + union photoIds)
+      const mergedArc = { ...(cur.characterArchive || {}) };
+      for (const [nm, rec] of Object.entries(inc.characterArchive || {})) {
+        if (!rec || !nm) continue;
+        const old = mergedArc[nm];
+        if (!old) mergedArc[nm] = rec;
+        else {
+          const photos = [...new Set([...(old.photoIds || []), ...(rec.photoIds || [])].filter(Boolean))];
+          mergedArc[nm] = {
+            ...rec,
+            ...old,
+            avatarId: old.avatarId || rec.avatarId || photos[0] || '',
+            photoIds: photos,
+            naiPrompt: old.naiPrompt || rec.naiPrompt || ''
+          };
+        }
+      }
+      // Merge wardrobeItems by id/title
+      const curWdIds = new Set((cur.wardrobeItems || []).map(w => w.id));
+      const curWdTitles = new Set((cur.wardrobeItems || []).map(w => w.title));
+      const mergedWd = [...(cur.wardrobeItems || [])];
+      for (const w of (inc.wardrobeItems || [])) {
+        if (w && !curWdIds.has(w.id) && !curWdTitles.has(w.title)) mergedWd.push(w);
+      }
+      // Merge friends by name
+      const curFr = new Set((cur.friends || []).map(f => f.name));
+      const mergedFr = [...(cur.friends || [])];
+      for (const f of (inc.friends || [])) {
+        if (f && f.name && !curFr.has(f.name)) mergedFr.push(f);
+      }
+      // Merge chats
+      const mergedChats = { ...(cur.chats || {}) };
+      for (const [nm, msgs] of Object.entries(inc.chats || {})) {
+        if (!Array.isArray(msgs)) continue;
+        if (!Array.isArray(mergedChats[nm]) || !mergedChats[nm].length) mergedChats[nm] = msgs;
+      }
+      savePhoneState({
+        ...inc,
+        ...cur,
+        characterArchive: mergedArc,
+        wardrobeItems: mergedWd,
+        friends: mergedFr,
+        chats: mergedChats,
+        wardrobeMixSlots: { ...(inc.wardrobeMixSlots || {}), ...(cur.wardrobeMixSlots || {}) }
+      });
+    }
+  }
+  return { restoredImages };
+}
+
+export function pushCueToTavernInput(cueText) {
+  const txt = String(cueText || '').trim();
+  if (!txt) return false;
+  if (typeof document === 'undefined') return false;
+  const ta = document.getElementById('send_textarea') || document.querySelector('textarea#send_textarea');
+  if (!ta) return false;
+  const prev = String(ta.value || '').trim();
+  ta.value = prev ? `${prev}\n${txt}` : txt;
+  try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+  try { ta.focus(); } catch {}
+  return true;
 }

@@ -219,7 +219,15 @@ export function renderBountyApp(ui) {
               <div class="dp-row" style="margin-top:6px;gap:6px">
                 <button class="dp-btn primary sm" data-act="bounty-gen-img" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('image')}${relProfiles.length ? `一键全员生图 (核心+相关${relProfiles.length}人)` : '生成核心人物图片'}</button>
                 ${relProfiles.length ? `<button class="dp-btn sm" data-act="bounty-gen-core-only" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">仅生核心</button>` : ''}
+                <button class="dp-btn gold sm" data-act="wd-char-multiview" data-name="${esc(t.目标 || '')}">多视角3图</button>
                 <button class="dp-btn sm" data-act="bounty-save-nai" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">保存词条</button>
+              </div>
+              <div class="dp-chip-group" style="margin-top:6px">
+                <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-bounty-nai-${bIdx}" data-angle-id="front" data-char="${esc(t.目标 || '')}">正面</button>
+                <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-bounty-nai-${bIdx}" data-angle-id="back" data-char="${esc(t.目标 || '')}">背面</button>
+                <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-bounty-nai-${bIdx}" data-angle-id="high" data-char="${esc(t.目标 || '')}">俯视</button>
+                <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-bounty-nai-${bIdx}" data-angle-id="low" data-char="${esc(t.目标 || '')}">仰视</button>
+                <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-bounty-nai-${bIdx}" data-angle-id="closeup" data-char="${esc(t.目标 || '')}">特写</button>
               </div>
             </div>
 
@@ -256,6 +264,7 @@ export function renderBountyApp(ui) {
             ${isAct ? `<button class="dp-btn emerald sm" data-act="bounty-complete" data-title="${esc(title)}">${ico('check')}交付验货领奖</button>` : ''}
             <button class="dp-btn violet sm" data-act="bounty-gen-img" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('image')}${relProfiles.length ? `全员生图(${relProfiles.length + 1})` : '生图'}</button>
             <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(t.目标 || '')}">${ico('archive')}目标档案</button>
+            <button class="dp-btn sm" data-act="bounty-sync-to-st" data-title="${esc(title)}">${ico('send')}同步到酒馆框</button>
             <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(t.目标 || '')}">${ico('userPlus')}加好友</button>
             ${!isAct ? `<button class="dp-btn danger sm" data-act="bounty-delete" data-title="${esc(title)}">${ico('trash')}移除</button>` : `<button class="dp-btn danger sm" data-act="bounty-abandon" data-title="${esc(title)}">放弃</button>`}
           </div>
@@ -569,7 +578,15 @@ export function renderIntelApp(ui) {
           <div class="dp-row" style="margin-top:6px;gap:6px">
             <button class="dp-btn primary sm" data-act="intel-gen-img" data-idx="${iIdx}" data-name="${esc(nm)}">${ico('image')}${relProfiles.length ? `一键全员生图 (核心+相关${relProfiles.length}人)` : '生成图片'}</button>
             ${relProfiles.length ? `<button class="dp-btn sm" data-act="intel-gen-core-only" data-idx="${iIdx}" data-name="${esc(nm)}">仅生本人</button>` : ''}
+            <button class="dp-btn gold sm" data-act="wd-char-multiview" data-name="${esc(nm)}">多视角3图</button>
             <button class="dp-btn sm" data-act="intel-save-nai" data-idx="${iIdx}" data-name="${esc(nm)}">保存词条</button>
+          </div>
+          <div class="dp-chip-group" style="margin-top:6px">
+            <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-intel-nai-${iIdx}" data-angle-id="front" data-char="${esc(nm)}">正面</button>
+            <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-intel-nai-${iIdx}" data-angle-id="back" data-char="${esc(nm)}">背面</button>
+            <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-intel-nai-${iIdx}" data-angle-id="high" data-char="${esc(nm)}">俯视</button>
+            <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-intel-nai-${iIdx}" data-angle-id="low" data-char="${esc(nm)}">仰视</button>
+            <button class="dp-chip" data-act="lab-apply-angle" data-target-id="dp-intel-nai-${iIdx}" data-angle-id="closeup" data-char="${esc(nm)}">特写</button>
           </div>
         </div>
         ${relProfiles.length ? `
@@ -599,6 +616,7 @@ export function renderIntelApp(ui) {
           </div>` : ''}
         <div class="dp-row" style="margin-top:9px">
           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(nm)}">${ico('archive')}档案库</button>
+          <button class="dp-btn sm" data-act="intel-sync-to-st" data-name="${esc(nm)}">${ico('send')}同步到酒馆框</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(nm)}">${ico('userPlus')}加微信好友</button>
           <button class="dp-btn sm" data-act="intel-toggle-sync" data-name="${esc(nm)}">${d.同步正文 === false ? '开启正文同步' : '暂停同步'}</button>
           <button class="dp-btn sm" data-act="intel-write-wb" data-name="${esc(nm)}">${ico('lorebook')}写世界书</button>
