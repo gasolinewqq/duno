@@ -9,7 +9,7 @@ import {
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags } from './worldbook.js';
+import { refreshParsedWorldbook, pick, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
 import { avatarHtml, collectUnifiedCharacters } from './apps_archive.js';
 
@@ -68,16 +68,20 @@ export function renderLiveApp() {
         </div>
 
         <div class="dp-kv" style="margin-top:7px;font-family:monospace;font-size:10.5px;color:#bae6fd">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:sans-serif">
-            <b style="color:#fde68a">NovelAI Diffusion V4.5 (N5) 提示词</b>
-            <button class="dp-btn sm" data-act="copy-text" data-text="${esc(active.naiPrompt || '')}">复制N5词</button>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
+            <b style="color:#fde68a">NovelAI V4.5 (N5) 提示词（可编辑）</b>
+            <div class="dp-row" style="gap:5px">
+              <button class="dp-btn sm" data-act="live-weight-nai" data-id="${active.id}" data-race="${esc(`${active.raceLabel || ''} ${active.faceHair || ''}`)}">人种加权</button>
+              <button class="dp-btn emerald sm" data-act="live-save-nai" data-id="${active.id}">保存</button>
+              <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-live-nai-prompt">复制</button>
+            </div>
           </div>
-          ${esc(active.naiPrompt || '')}
+          <textarea class="dp-textarea" id="dp-live-nai-prompt" style="min-height:72px;font-family:monospace;font-size:11px;color:#bae6fd">${esc(active.naiPrompt || applyRaceWeightsToPrompt('1girl, solo, very aesthetic, masterpiece, no text, livestream camera angle, neon dim lighting', `${active.raceLabel || ''} ${active.faceHair || ''}`))}</textarea>
         </div>
 
         <div class="dp-row" style="margin-top:9px">
-          <button class="dp-btn primary sm" data-act="live-gen-img" data-id="${active.id}">${ico('image')}NAI v4.5 生成实时画面</button>
-          <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(active.streamer)}">${ico('archive')}档案库</button>
+          <button class="dp-btn primary sm" data-act="live-gen-img" data-id="${active.id}">${ico('image')}按此词生成实时画面</button>
+          <button class="dp-btn sm" data-act="archive-open-char" data-from="live" data-name="${esc(active.streamer)}">${ico('archive')}档案库</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(active.streamer)}">${ico('userPlus')}加微信好友</button>
         </div>
       </div>
@@ -228,16 +232,19 @@ export async function apiLiveAction(roomId, cost, actionText) {
   room.scene = res.画面描写 || room.scene;
   if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-10), ...res.弹幕];
   room.progress = Math.min(100, (room.progress || 0) + (Number(res.亲密进度增量) || 10));
-  if (res.生图英文提示词) room.naiPrompt = sanitizeNai45Tags(res.生图英文提示词);
+  if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`);
   savePhoneState(st);
   return room;
 }
 
-export async function generateLiveRoomImage(roomId) {
+export async function generateLiveRoomImage(roomId, customPrompt = '') {
   const st = loadPhoneState();
   const room = (st.liveRooms || []).find(r => r.id === roomId);
   if (!room) throw new Error('直播间不存在');
-  const prompt = sanitizeNai45Tags(room.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting');
+  if (customPrompt && String(customPrompt).trim()) {
+    room.naiPrompt = sanitizeNai45Tags(customPrompt);
+  }
+  const prompt = applyRaceWeightsToPrompt(room.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting', `${room.raceLabel || ''} ${room.faceHair || ''}`);
   const rec = await generateViaChatu8(prompt, { target: room.streamer, tag: '夜场直播(NAI v4.5)' });
   if (rec && rec.id) {
     room.lastImgId = rec.id;

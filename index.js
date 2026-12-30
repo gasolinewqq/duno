@@ -4,13 +4,14 @@ import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
+  DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
-import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment } from './modules/worldbook.js';
+import { getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './modules/worldbook.js';
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
@@ -310,7 +311,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.6</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.7</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -528,7 +529,8 @@ async function handleAction(el) {
   if (act === 'refresh-ui') { invalidateMvuCache(); harvestDarkmsgsFromChat(); showToast('已同步最新 MVU 与暗网状态'); await renderScreen(); return; }
   if (act === 'abort-api') { abortActiveRequest(); ui.busy = false; showToast('已中止当前请求'); await renderScreen(); return; }
   if (act === 'copy-text') {
-    const txt = el.dataset.text || '';
+    const fromId = el.dataset.fromId || '';
+    const txt = fromId ? (document.getElementById(fromId)?.value || '') : (el.dataset.text || '');
     try { await navigator.clipboard.writeText(txt); showToast('已复制 NovelAI V4.5 提示词'); } catch { showToast('复制失败，请长按文本复制'); }
     return;
   }
@@ -616,8 +618,10 @@ async function handleAction(el) {
   }
   if (act === 'intel-gen-img' || act === 'archive-gen-img') {
     const nm = el.dataset.name;
+    const edited = act === 'archive-gen-img' ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim() : '';
+    if (edited) upsertCharacterArchive({ name: nm, naiPrompt: sanitizeNai45Tags(edited) });
     await runBusy(`正在按 NAI v4.5 为【${nm}】生成立绘...`, async () => {
-      await generateIntelPortrait(nm);
+      await generateIntelPortrait(nm, edited);
       showToast(`【${nm}】立绘已生成并自动存入头像与相册！`);
     });
     return;
@@ -704,6 +708,22 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'archive-save-nai' || act === 'archive-weight-nai') {
+    const nm = el.dataset.name;
+    const ta = document.getElementById('dp-char-nai-prompt');
+    if (!nm || !ta) return;
+    const next = act === 'archive-weight-nai'
+      ? applyRaceWeightsToPrompt(ta.value, el.dataset.race || '')
+      : sanitizeNai45Tags(ta.value);
+    ta.value = next;
+    upsertCharacterArchive({ name: nm, naiPrompt: next });
+    const sd = readMvuVars(true).stat_data;
+    if (sd.暗网情报库 && sd.暗网情报库[nm]) {
+      await writeMvuVars((d) => { if (d.暗网情报库 && d.暗网情报库[nm]) d.暗网情报库[nm].生图英文提示词 = next; });
+    }
+    showToast(act === 'archive-weight-nai' ? `已为【${nm}】注入 NAI4.5 人种权重并保存` : `已保存【${nm}】的 NovelAI 提示词`);
+    return;
+  }
   if (act === 'archive-rescan-wb') {
     await refreshParsedWorldbook(true);
     const list = await preloadWorldbookCharacters(true);
@@ -788,9 +808,25 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'live-save-nai' || act === 'live-weight-nai') {
+    const st = loadPhoneState();
+    const room = (st.liveRooms || []).find(r => r.id === el.dataset.id);
+    const ta = document.getElementById('dp-live-nai-prompt');
+    if (!room || !ta) return;
+    const next = act === 'live-weight-nai'
+      ? applyRaceWeightsToPrompt(ta.value, el.dataset.race || `${room.raceLabel || ''} ${room.faceHair || ''}`)
+      : sanitizeNai45Tags(ta.value);
+    ta.value = next;
+    room.naiPrompt = next;
+    savePhoneState(st);
+    upsertCharacterArchive({ name: room.streamer, naiPrompt: next });
+    showToast(act === 'live-weight-nai' ? '已注入 NAI4.5 人种权重并保存直播词条' : '已保存本场直播 NAI4.5 提示词');
+    return;
+  }
   if (act === 'live-gen-img') {
+    const edited = (document.getElementById('dp-live-nai-prompt')?.value || '').trim();
     await runBusy('正在按 NovelAI V4.5 (N5) 词条生成直播画面...', async () => {
-      await generateLiveRoomImage(el.dataset.id);
+      await generateLiveRoomImage(el.dataset.id, edited);
       showToast('直播画面已生成并同步到封面与私密相册！');
     });
     return;
@@ -995,6 +1031,27 @@ async function handleAction(el) {
     showToast('NAI v4.5 / 智绘姬配置已保存');
     return;
   }
+  if (act === 'set-save-race-weights') {
+    const c = loadConfig();
+    const next = { ...(c.raceWeights || DEFAULT_RACE_NAI_WEIGHTS) };
+    document.querySelectorAll('.dp-race-weight-inp').forEach(inp => {
+      const k = inp.dataset.raceKey;
+      if (k) next[k] = sanitizeNai45Tags(inp.value || DEFAULT_RACE_NAI_WEIGHTS[k] || '');
+    });
+    c.raceWeights = next;
+    saveConfig(c);
+    showToast('各人种 NAI4.5 权重预设已保存');
+    await renderScreen();
+    return;
+  }
+  if (act === 'set-reset-race-weights') {
+    const c = loadConfig();
+    c.raceWeights = { ...DEFAULT_RACE_NAI_WEIGHTS };
+    saveConfig(c);
+    showToast('已恢复默认人种作画权重');
+    await renderScreen();
+    return;
+  }
   if (act === 'set-save-prompt') {
     const k = el.dataset.key;
     const c = loadConfig();
@@ -1107,7 +1164,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.6.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.7.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">

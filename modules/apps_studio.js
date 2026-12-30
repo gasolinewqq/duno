@@ -327,6 +327,28 @@ export function renderSettingsApp(ui) {
         <div class="dp-field"><span class="dp-label">默认负面词 (NAI v4.5)</span><textarea class="dp-textarea" id="dp-img-neg" style="min-height:66px">${esc(cfg.imgNegative || NAI45_DEFAULT_NEGATIVE)}</textarea></div>
         <button class="dp-btn primary sm" data-act="set-save-img">保存生图配置</button>
       </div>
+
+      <div class="dp-card accent">
+        <div class="dp-card-title" style="margin-bottom:5px">各人种作画权重词预设 (NovelAI V4.5)</div>
+        <div class="dp-sub" style="margin-bottom:9px">采用 NAI4.5 <code>权重::标签::</code> 语法；刷新悬赏/情报/主播或在档案库点「人种加权」时自动按对应人种注入！</div>
+        ${[
+          ['local', '本土和风系'],
+          ['nordic', '北欧/日耳曼高挑系'],
+          ['slavic', '东欧/斯拉夫冷艳系'],
+          ['med', '地中海/南欧热辣系'],
+          ['latina', '拉美/巴西蜜臀系'],
+          ['ebony', '异域黑皮/棕皮御姐系'],
+          ['hafu', '日欧/跨国混血系']
+        ].map(([k, lb]) => `
+          <div class="dp-field">
+            <span class="dp-label">${lb} (${k})</span>
+            <input class="dp-input dp-race-weight-inp" data-race-key="${k}" value="${esc((cfg.raceWeights && cfg.raceWeights[k]) || DEFAULT_RACE_NAI_WEIGHTS[k])}" style="font-family:monospace;font-size:11px">
+          </div>`).join('')}
+        <div class="dp-row">
+          <button class="dp-btn primary sm" data-act="set-save-race-weights">保存人种权重</button>
+          <button class="dp-btn sm" data-act="set-reset-race-weights">恢复默认权重</button>
+        </div>
+      </div>
     ` : ''}
 
     ${tab === 'prompt' ? `

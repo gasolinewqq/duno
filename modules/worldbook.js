@@ -1,6 +1,6 @@
 // Native SillyTavern Worldbook read/write, true crypto-random EJS draw-pool parser, Worldbook Character scanner, undo snapshots, and JSON import/export
 
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_RACE_NAI_WEIGHTS } from './storage.js';
 
 function safeClone(obj) {
   try { if (typeof structuredClone === 'function') return structuredClone(obj); } catch {}
@@ -156,12 +156,12 @@ export async function importJsonAsNewBook(bookName, jsonObj) {
 
 /* --- Dynamic Draw-Pool & Built-in Roster Parser (auto-synced with Worldbook v3.0!) --- */
 export const RACE_PROFILES = [
-  { id: 'nordic', label: '北欧/日耳曼高挑系', lang: '英语/德语', skins: ['冷雪白', '冷粉白', '陶瓷冷白', '象牙白'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'caucasian, tall curvy volumetric figure, huge breasts, wide hips', fn: ['芙蕾雅', '维多利亚', '艾琳娜', '索菲亚', '夏洛特', '克莱尔', '奥利维亚', '斯嘉丽', '娜塔莉', '莉莉安', '薇薇安', '塞琳娜'], ln: ['林德奎斯特', '温莎', '斯特林', '汉密尔顿', '施密特', '冯·克莱恩', '霍华德', '兰开斯特', '贝尔蒙特', '索伦森'] },
-  { id: 'slavic', label: '东欧/斯拉夫冷艳系', lang: '俄语', skins: ['冷雪白', '陶瓷冷白', '冷粉白'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'slavic beauty, pale porcelain skin, hourglass extreme curves, massive ass, huge breasts', fn: ['卡捷琳娜', '阿纳斯塔西娅', '娜塔莎', '叶莲娜', '瓦莲京娜', '奥尔加', '塔季扬娜', '米拉', '达莉娅', '波琳娜'], ln: ['沃尔科娃', '罗曼诺娃', '索科洛娃', '莫罗佐娃', '彼得罗娃', '伊万诺娃', '奥尔洛娃', '别洛娃'] },
-  { id: 'med', label: '地中海/南欧热辣系', lang: '法语/意语/西语', skins: ['象牙白', '暖杏蜜桃皮', '浅橄榄色', '浅小麦色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: 'mediterranean woman, warm fair olive skin, voluptuous hourglass body, full lips', fn: ['伊莎贝拉', '卡米拉', '瓦伦蒂娜', '索菲', '克洛伊', '玛尔戈', '比安卡', '弗朗西斯卡', '卡门', '塞西莉亚'], ln: ['莫雷蒂', '洛朗', '贝尔纳', '罗西', '孔蒂', '费拉里', '杜邦', '瓦伦西亚'] },
-  { id: 'latina', label: '拉美/巴西狂野蜜臀系', lang: '西语/葡语', skins: ['浅橄榄色', '浅小麦色', '蜂蜜小麦色', '焦糖蜜色', '健康古铜色'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'latina, tanned caramel skin, hyper thick thighs, massive round ass, huge breasts', fn: ['卡米拉', '瓦伦蒂娜', '伊莎贝拉', '费尔南达', '加布里埃拉', '阿德里亚娜', '索兰芝', '洛蕾娜', '卡门'], ln: ['桑托斯', '罗德里格斯', '德·拉·克鲁兹', '阿尔瓦雷斯', '门德斯', '马丁内斯', '席尔瓦'] },
-  { id: 'ebony', label: '异域黑皮/棕皮御姐系', lang: '英语/法语/阿语腔', skins: ['焦糖蜜色', '健康古铜色', '琥珀蜜棕', '暖可可棕', '深巧克力色', '黑曜丝绒色'], bodies: ['压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: 'dark-skinned beauty, glossy ebony caramel skin, extreme curvy body, huge breasts, thick thighs', fn: ['娜奥米', '茉莉', '扎拉', '萨米拉', '艾莎', '克利奥', '萨凡纳', '玛雅', '蕾拉', '塞拉菲娜'], ln: ['阿尔·曼苏尔', '哈桑', '卡普尔', '恩迪亚耶', '门萨', '奥卡福', '阿齐兹', '马利克'] },
-  { id: 'hafu', label: '日欧/跨国混血系', lang: '日语+母语破防短词', skins: ['冷粉白', '象牙白', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: 'eurasian hafu beauty, delicate anime face, extreme huge breasts, wide curvy hips', fn: ['维多利亚', '艾琳娜', '克莱尔', '索菲亚', '莉莉安', '克洛伊', '伊莎贝拉', '娜塔莎', '卡米拉'], ln: ['白川', '九条', '西园寺', '神崎', '桐岛', '藤原', '如月', '柊木', '绫小路'] }
+  { id: 'nordic', label: '北欧/日耳曼高挑系', lang: '英语/德语', skins: ['冷雪白', '冷粉白', '陶瓷冷白', '象牙白'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: '1.35::caucasian, tall curvy volumetric figure, huge breasts, wide hips::', fn: ['芙蕾雅', '维多利亚', '艾琳娜', '索菲亚', '夏洛特', '克莱尔', '奥利维亚', '斯嘉丽', '娜塔莉', '莉莉安', '薇薇安', '塞琳娜'], ln: ['林德奎斯特', '温莎', '斯特林', '汉密尔顿', '施密特', '冯·克莱恩', '霍华德', '兰开斯特', '贝尔蒙特', '索伦森'] },
+  { id: 'slavic', label: '东欧/斯拉夫冷艳系', lang: '俄语', skins: ['冷雪白', '陶瓷冷白', '冷粉白'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: '1.35::slavic beauty, pale porcelain skin, hourglass extreme curves, massive ass, huge breasts::', fn: ['卡捷琳娜', '阿纳斯塔西娅', '娜塔莎', '叶莲娜', '瓦莲京娜', '奥尔加', '塔季扬娜', '米拉', '达莉娅', '波琳娜'], ln: ['沃尔科娃', '罗曼诺娃', '索科洛娃', '莫罗佐娃', '彼得罗娃', '伊万诺娃', '奥尔洛娃', '别洛娃'] },
+  { id: 'med', label: '地中海/南欧热辣系', lang: '法语/意语/西语', skins: ['象牙白', '暖杏蜜桃皮', '浅橄榄色', '浅小麦色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: '1.35::mediterranean woman, warm fair olive skin, voluptuous hourglass body, full lips::', fn: ['伊莎贝拉', '卡米拉', '瓦伦蒂娜', '索菲', '克洛伊', '玛尔戈', '比安卡', '弗朗西斯卡', '卡门', '塞西莉亚'], ln: ['莫雷蒂', '洛朗', '贝尔纳', '罗西', '孔蒂', '费拉里', '杜邦', '瓦伦西亚'] },
+  { id: 'latina', label: '拉美/巴西狂野蜜臀系', lang: '西语/葡语', skins: ['浅橄榄色', '浅小麦色', '蜂蜜小麦色', '焦糖蜜色', '健康古铜色'], bodies: ['肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: '1.4::latina, tanned caramel skin, hyper thick thighs, massive round ass, huge breasts::', fn: ['卡米拉', '瓦伦蒂娜', '伊莎贝拉', '费尔南达', '加布里埃拉', '阿德里亚娜', '索兰芝', '洛蕾娜', '卡门'], ln: ['桑托斯', '罗德里格斯', '德·拉·克鲁兹', '阿尔瓦雷斯', '门德斯', '马丁内斯', '席尔瓦'] },
+  { id: 'ebony', label: '异域黑皮/棕皮御姐系', lang: '英语/法语/阿语腔', skins: ['焦糖蜜色', '健康古铜色', '琥珀蜜棕', '暖可可棕', '深巧克力色', '黑曜丝绒色'], bodies: ['压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)', '泰坦型(L/7)'], img: '1.45::dark-skinned beauty, glossy ebony caramel skin, extreme curvy body, huge breasts, thick thighs::', fn: ['娜奥米', '茉莉', '扎拉', '萨米拉', '艾莎', '克利奥', '萨凡纳', '玛雅', '蕾拉', '塞拉菲娜'], ln: ['阿尔·曼苏尔', '哈桑', '卡普尔', '恩迪亚耶', '门萨', '奥卡福', '阿齐兹', '马利克'] },
+  { id: 'hafu', label: '日欧/跨国混血系', lang: '日语+母语破防短词', skins: ['冷粉白', '象牙白', '暖杏蜜桃皮', '浅小麦色', '焦糖蜜色'], bodies: ['丰艳型(H/3)', '肥美型(H/4)', '压迫型(I/5)', '压迫堕臀型(J/5)', '巨乳极臀型(J/6)', '巨人型(K/6)', '巨人极臀型(K/7)'], img: '1.35::eurasian hafu beauty, delicate anime face, extreme huge breasts, wide curvy hips::', fn: ['维多利亚', '艾琳娜', '克莱尔', '索菲亚', '莉莉安', '克洛伊', '伊莎贝拉', '娜塔莎', '卡米拉'], ln: ['白川', '九条', '西园寺', '神崎', '桐岛', '藤原', '如月', '柊木', '绫小路'] }
 ];
 
 const FOREIGN_RESIDENCIES = [
@@ -668,17 +668,49 @@ export function sanitizeNai45Tags(raw) {
     .replace(/^,\s*|,\s*$/g, '');
 }
 
+export function resolveRaceWeightTag(raceOrText = '') {
+  const txt = String(raceOrText || '');
+  const rw = (loadConfig().raceWeights) || DEFAULT_RACE_NAI_WEIGHTS;
+  if (/黑皮|棕皮|黑曜|巧克力|可可|琥珀蜜棕|ebony|dark-skinned/i.test(txt)) return rw.ebony || DEFAULT_RACE_NAI_WEIGHTS.ebony;
+  if (/拉美|巴西|古铜|焦糖|蜂蜜小麦|latina/i.test(txt)) return rw.latina || DEFAULT_RACE_NAI_WEIGHTS.latina;
+  if (/斯拉夫|东欧|俄|slavic/i.test(txt)) return rw.slavic || DEFAULT_RACE_NAI_WEIGHTS.slavic;
+  if (/地中海|南欧|法语|意语|西语|mediterranean/i.test(txt)) return rw.med || DEFAULT_RACE_NAI_WEIGHTS.med;
+  if (/北欧|日耳曼|英美|欧陆|白人|caucasian|nordic/i.test(txt)) return rw.nordic || DEFAULT_RACE_NAI_WEIGHTS.nordic;
+  if (/混血|日欧|跨国|hafu|eurasian/i.test(txt)) return rw.hafu || DEFAULT_RACE_NAI_WEIGHTS.hafu;
+  return rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
+}
+
+export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '') {
+  const base = sanitizeNai45Tags(rawPrompt || '1girl, solo, very aesthetic, masterpiece, no text');
+  const raceWeight = sanitizeNai45Tags(resolveRaceWeightTag(raceOrText + ' ' + base));
+  // If user already has ::weight:: around race keywords, preserve/upgrade; otherwise insert weighted race block right after no text/solo
+  if (/\d\.\d+::[^:]*(japanese|caucasian|slavic|mediterranean|latina|dark-skinned|ebony|hafu|eurasian)/.test(base)) {
+    return base;
+  }
+  const cleaned = base
+    .replace(/\b(japanese anime woman|japanese woman|caucasian|slavic beauty|mediterranean woman|latina|dark-skinned beauty|eurasian hafu beauty)\b\s*,?\s*/gi, '')
+    .replace(/,\s*,+/g, ', ')
+    .replace(/^,\s*|,\s*$/g, '');
+  if (!cleaned) return sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${raceWeight}`);
+  const anchor = cleaned.match(/(1girl,\s*solo(?:,\s*very aesthetic)?(?:,\s*masterpiece)?(?:,\s*no text)?)/i);
+  if (anchor) {
+    return sanitizeNai45Tags(cleaned.replace(anchor[1], `${anchor[1]}, ${raceWeight}`));
+  }
+  return sanitizeNai45Tags(`${raceWeight}, ${cleaned}`);
+}
+
 export function buildNai45Prompt(sk, extraScene = '') {
   const hc = Object.entries(HAIR_COLOR_EN).find(([k]) => (sk.hairColor || sk.faceHair || '').includes(k))?.[1] || 'long glossy hair';
   const ec = Object.entries(EYE_COLOR_EN).find(([k]) => (sk.eyeColor || sk.faceHair || '').includes(k))?.[1] || 'detailed eyes';
   const sc = Object.entries(SKIN_EN).find(([k]) => (sk.skin || sk.faceHair || '').includes(k))?.[1] || 'fair glossy skin';
   const stc = Object.entries(STOCKING_COL_EN).find(([k]) => (sk.stockingColor || sk.outfit || '').includes(k))?.[1] || 'black';
+  const raceWeight = resolveRaceWeightTag(`${sk.raceLabel || ''} ${sk.skin || ''} ${sk.raceImg || ''}`);
   const bodyTag = /泰坦|巨人|极臀|压迫|K|L|J/.test(sk.body || '')
-    ? 'gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure'
-    : 'huge breasts, curvy body, wide hips, narrow waist, thick thighs';
+    ? '1.25::gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure::'
+    : '1.2::huge breasts, curvy body, wide hips, narrow waist, thick thighs::';
   const parts = [
     '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
-    sk.raceImg || 'japanese anime woman',
+    raceWeight,
     sc, hc, sk.hairImg || 'long wavy hair', ec,
     bodyTag,
     `${stc} sheer pantyhose`, `${stc} elbow gloves`, 'high heels',
@@ -690,7 +722,8 @@ export function buildNai45Prompt(sk, extraScene = '') {
 
 export function rollFullSkeleton(pools, opts = {}) {
   const isForeign = opts.forceForeign ? true : (opts.forceLocal ? false : (cryptoRandomFloat() < 0.25));
-  let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = 'japanese anime woman, voluptuous body';
+  const rw = (loadConfig().raceWeights) || DEFAULT_RACE_NAI_WEIGHTS;
+  let nm = '', raceLabel = '本土和风系', residency = '本土居民', lang = '日语', body = '', skin = '', raceImg = rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
 
   // Step 1: Resolve Age, Academy Stage (高一/高二/高三/大学部/成年), Department & Origin
   const trackId = opts.trackId || '';

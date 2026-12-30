@@ -5,7 +5,7 @@ import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive } fr
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyWorldbookOps } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps } from './worldbook.js';
 
 export const MARKET_CATALOG = [
   { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
@@ -293,7 +293,7 @@ export async function apiRefreshBountyBatch() {
       const b = batchSkels[i] || batchSkels[0];
       const targetName = item.目标 || b.name;
       const title = String(item.标题 || `暗网委托·${targetName}_${Date.now().toString().slice(-3)}`).trim();
-      const targetNai = sanitizeNai45Tags(item.生图提示词 || b.sk.imgPromptHint);
+      const targetNai = applyRaceWeightsToPrompt(item.生图提示词 || b.sk.imgPromptHint, `${b.sk.raceLabel || ''} ${b.sk.skin || ''}`);
       const relProfiles = Array.isArray(item.相关人员档案) ? item.相关人员档案.map(rp => ({
         姓名: rp.姓名 || '关联人物',
         关系: rp.关系 || '相关人员',
@@ -303,7 +303,7 @@ export async function apiRefreshBountyBatch() {
         外貌身材: rp.外貌身材 || '',
         性格特点: rp.性格特点 || '',
         隐秘弱点: rp.隐秘弱点 || '',
-        生图提示词: sanitizeNai45Tags(rp.生图提示词 || buildNai45Prompt(rollFullSkeleton(pools), 'indoor portrait'))
+        生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || buildNai45Prompt(rollFullSkeleton(pools), 'indoor portrait'), `${rp.外貌身材 || ''}`)
       })) : [];
 
       const relNames = [targetName + '（核心目标）', ...relProfiles.map(x => `${x.姓名}（${x.关系}）`)];
@@ -511,7 +511,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
 
-  const nai = sanitizeNai45Tags(data.生图英文提示词 || sk.imgPromptHint);
+  const nai = applyRaceWeightsToPrompt(data.生图英文提示词 || sk.imgPromptHint, `${sk.raceLabel || ''} ${sk.skin || ''}`);
   const entry = {
     年龄: age,
     魔导阶级: pickedRank.full,
@@ -845,14 +845,24 @@ export function renderAuctionApp() {
   return `
     <div class="dp-card gold">
       <div class="dp-card-head">
-        <div>
+        <div style="min-width:0;flex:1">
           <div class="dp-card-title" style="color:#fde68a">里·樱华深夜绝密拍卖场</div>
           <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 限量孤品/把柄/名门私密契约竞拍</div>
         </div>
+        <span class="dp-badge gold" style="flex:0 0 auto">${items.filter(i => !i.sold).length} 件在拍</span>
       </div>
       <button class="dp-btn gold full" data-act="auction-refresh">${ico('spark')}开启新一轮深夜拍品目录</button>
     </div>
-    ${items.length === 0 ? `<div class="dp-empty">拍卖场尚未开拍，点击上方按钮生成本场绝密拍品</div>` : items.map(it => `
+    ${items.length === 0 ? `
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:6px">深夜暗拍场尚未开槌</div>
+        <div class="dp-sub" style="line-height:1.6">
+          • 点击上方「开启新一轮深夜拍品目录」将从当前世界观与在籍角色中抽取 3 件绝密拍品（名门私密影像原盘、CAD后门奴役契约、异域高定丝袜套盒等）。<br>
+          • 支持逐轮加价（+3 点）抢拍或直接一口价拿下，拍品成交后立即写入 MVU <code>主角.物品栏</code>。
+        </div>
+      </div>` : items.map(it => {
+      const descTxt = String(it.desc || '').trim() || '暗网匿名席位寄售的高张力绝密孤品，成交即刻归入主角物品栏并可直接带入正文剧情兑现。';
+      return `
       <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}">
         <div class="dp-card-title" style="margin-bottom:6px">${esc(it.name)}</div>
         <div class="dp-row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:nowrap;margin-bottom:6px">
@@ -862,34 +872,34 @@ export function renderAuctionApp() {
           </div>
           <span class="dp-shop-price" style="flex:0 0 auto;white-space:nowrap">${it.price} 暗网点</span>
         </div>
-        <div class="dp-shop-desc" style="white-space:pre-line">${esc(it.desc)}</div>
+        <div class="dp-shop-desc" style="white-space:pre-line;border:1px solid rgba(255,255,255,0.06)">${esc(descTxt)}</div>
         ${it.sold ? `<div class="dp-sub" style="margin-top:8px;color:#6ee7b7;font-weight:700">✓ 已归入主角物品栏</div>` : `
           <div class="dp-grid-2" style="margin-top:10px">
             <button class="dp-btn sm full" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 点</button>
             <button class="dp-btn gold sm full" data-act="auction-buyout" data-id="${it.id}">一口价 ${it.price + 6} 点</button>
           </div>`}
-      </div>`).join('')}
+      </div>`;
+    }).join('')}
   `;
 }
 
 export async function apiRefreshAuction() {
   const { pools } = await refreshParsedWorldbook();
   const s1 = rollFullSkeleton(pools), s2 = rollFullSkeleton(pools, { forceForeign: true });
-  const cfg = loadConfig();
   const raw = await callDarknetLLM(
-    '你是里·樱华深夜地下拍卖官。请生成 3 件高张力拍卖孤品（如名门大小姐加密私照原盘、三阶魔导士暗频奴役契约、异域超模定制高定丝袜套盒），严格返回JSON：{"拍品":[{"名称":"...","起拍点数":14,"描述":"70~120字详情"}]}',
+    '你是里·樱华深夜地下拍卖官。请生成 3 件高张力拍卖孤品（如名门大小姐加密私照原盘、三阶魔导士暗频奴役契约、异域超模定制高定丝袜套盒），严格返回JSON，每件拍品必须包含完整70~120字的「描述」字段：{"拍品":[{"名称":"...","起拍点数":14,"描述":"70~120字下流肉欲细节与把柄/调教价值详情"}]}',
     `本场可关联参考目标：${s1.name}（${s1.body}）、${s2.name}（${s2.raceLabel}，${s2.body}）`,
     { jsonMode: true }
   );
   const parsed = extractJsonBlock(raw);
-  const arr = Array.isArray(parsed?.拍品) ? parsed.拍品 : [];
+  const arr = Array.isArray(parsed?.拍品) ? parsed.拍品 : (Array.isArray(parsed?.items) ? parsed.items : []);
   if (!arr.length) throw new Error('未能解析拍品列表');
   const st = loadPhoneState();
   st.auctionItems = arr.map((x, idx) => ({
     id: 'auc_' + Date.now() + '_' + idx,
-    name: x.名称 || `绝密孤品 #${idx + 1}`,
-    price: Math.max(8, Number(x.起拍点数) || 14),
-    desc: x.描述 || '',
+    name: x.名称 || x.name || `绝密孤品 #${idx + 1}`,
+    price: Math.max(8, Number(x.起拍点数 || x.price) || 14),
+    desc: String(x.描述 || x.详情 || x.简介 || x.拍品描述 || x.效果 || x.说明 || x.desc || '').trim() || '里·樱华深夜地下拍品，含高价值把柄或独家调教实用效果。',
     bidder: '暗网匿名买家',
     sold: false
   }));
@@ -910,12 +920,16 @@ export async function writeIntelToWorldbook(name) {
   return applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content }]);
 }
 
-export async function generateIntelPortrait(name) {
+export async function generateIntelPortrait(name, customPrompt = '') {
   const sd = readMvuVars().stat_data;
   const info = sd.暗网情报库 && sd.暗网情报库[name];
   const st = loadPhoneState();
   const arc = st.characterArchive[name];
-  const prompt = sanitizeNai45Tags((info && info.生图英文提示词) || (arc && arc.naiPrompt) || '1girl, solo, very aesthetic, masterpiece, no text, anime style, stockings, long gloves');
+  const rawPrompt = (customPrompt && String(customPrompt).trim())
+    || (arc && arc.naiPrompt)
+    || (info && info.生图英文提示词)
+    || '1girl, solo, very aesthetic, masterpiece, no text, anime style, stockings, long gloves';
+  const prompt = applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || ''}`);
   const res = await generateViaChatu8(prompt, { target: name, tag: '人物档案立绘' });
   if (res && res.id) {
     upsertCharacterArchive({ name, avatarId: res.id, photoIds: [res.id], naiPrompt: prompt });

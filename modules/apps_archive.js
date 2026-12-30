@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
 import { readMvuVars } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps } from './worldbook.js';
+import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 
 let _wbCharListCache = [];
@@ -255,14 +255,17 @@ export function renderArchiveApp(ui) {
 ${esc(ch.rawYaml)}
           </div>` : ''}
 
-        ${ch.naiPrompt ? `
-          <div class="dp-kv" style="margin-top:8px;font-family:monospace;font-size:10.5px;color:#bae6fd">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;font-family:sans-serif">
-              <b style="color:#fde68a">NovelAI V4.5 (N5) 生图词</b>
-              <button class="dp-btn sm" data-act="copy-text" data-text="${esc(ch.naiPrompt)}">复制词条</button>
+        <div class="dp-kv" style="margin-top:8px;font-family:monospace;font-size:10.5px;color:#bae6fd">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
+            <b style="color:#fde68a">NovelAI V4.5 (N5) 生图词（可直接修改）</b>
+            <div class="dp-row" style="gap:5px">
+              <button class="dp-btn sm" data-act="archive-weight-nai" data-name="${esc(ch.name)}" data-race="${esc(`${ch.raceLabel || ''} ${ch.faceHair || ''}`)}">人种加权</button>
+              <button class="dp-btn emerald sm" data-act="archive-save-nai" data-name="${esc(ch.name)}">保存词条</button>
+              <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-char-nai-prompt">复制</button>
             </div>
-            ${esc(ch.naiPrompt)}
-          </div>` : ''}
+          </div>
+          <textarea class="dp-textarea" id="dp-char-nai-prompt" style="min-height:84px;font-family:monospace;font-size:11px;color:#bae6fd" placeholder="可自由编辑 NovelAI V4.5 英文标签；点「人种加权」自动按角色人种注入 NAI4.5 权重">${esc(ch.naiPrompt || applyRaceWeightsToPrompt('1girl, solo, very aesthetic, masterpiece, no text, anime style, voluptuous body, stockings, elbow gloves', `${ch.raceLabel || ''} ${ch.faceHair || ''}`))}</textarea>
+        </div>
 
         <div class="dp-row" style="margin-top:10px">
           <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}导入头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>
