@@ -3,41 +3,78 @@
 import { getSTContext } from './mvu.js';
 import { loadPhoneState, savePhoneState } from './storage.js';
 
-function locateLwbSummaryObj(meta) {
-  if (!meta || typeof meta !== 'object') return null;
-  // Direct known container keys used across LittleWhiteBox versions
-  const candidates = [
-    meta.LittleWhiteBox,
-    meta.littlewhitebox,
-    meta.xiaobaix,
-    meta.storySummary,
-    meta.story_summary,
-    meta.xbStorySummary
-  ].filter(Boolean);
+function tryParseJson(v) {
+  if (typeof v !== 'string') return v;
+  const s = v.trim();
+  if (!s.startsWith('{') && !s.startsWith('[')) return null;
+  try { return JSON.parse(s); } catch { return null; }
+}
 
-  const isSummaryLike = (o) => o && typeof o === 'object' && (
+function isSummaryLike(o) {
+  return o && typeof o === 'object' && !Array.isArray(o) && (
     Array.isArray(o.events) ||
+    Array.isArray(o.事件) ||
     (o.characters && (Array.isArray(o.characters) || Array.isArray(o.characters.main))) ||
     Array.isArray(o.facts) ||
-    Array.isArray(o.arcs)
+    Array.isArray(o.arcs) ||
+    Array.isArray(o.人物) ||
+    Array.isArray(o.记忆)
   );
+}
 
-  for (const c of candidates) {
-    if (isSummaryLike(c)) return c;
-    if (c && typeof c === 'object') {
-      for (const sub of Object.values(c)) {
-        if (isSummaryLike(sub)) return sub;
-        if (sub && typeof sub === 'object' && isSummaryLike(sub.data)) return sub.data;
-        if (sub && typeof sub === 'object' && isSummaryLike(sub.summary)) return sub.summary;
-      }
+function locateSummaryDeep(root, depth = 0, seen = new Set()) {
+  if (!root || typeof root !== 'object' || depth > 4 || seen.has(root)) return null;
+  seen.add(root);
+  if (isSummaryLike(root)) return root;
+  for (const val of Object.values(root)) {
+    const parsed = typeof val === 'string' ? tryParseJson(val) : val;
+    if (!parsed || typeof parsed !== 'object') continue;
+    if (isSummaryLike(parsed)) return parsed;
+    const hit = locateSummaryDeep(parsed, depth + 1, seen);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function locateLwbSummaryObj(meta, ctx) {
+  if (meta && typeof meta === 'object') {
+    const candidates = [
+      meta.LittleWhiteBox,
+      meta.littlewhitebox,
+      meta.xiaobaix,
+      meta.xb,
+      meta.storySummary,
+      meta.story_summary,
+      meta.xbStorySummary,
+      meta.extensions && meta.extensions.LittleWhiteBox,
+      meta.extensions && meta.extensions.xiaobaix,
+      meta.variables && meta.variables.LittleWhiteBox,
+      meta.variables && meta.variables.storySummary
+    ].filter(Boolean);
+
+    for (const c of candidates) {
+      const parsed = typeof c === 'string' ? tryParseJson(c) : c;
+      const found = locateSummaryDeep(parsed, 0);
+      if (found) return found;
+    }
+
+    for (const [k, v] of Object.entries(meta)) {
+      if (!/box|summary|memory|xb|white|story/i.test(k)) continue;
+      const parsed = typeof v === 'string' ? tryParseJson(v) : v;
+      const found = locateSummaryDeep(parsed, 0);
+      if (found) return found;
     }
   }
-  // Shallow fallback scan over chatMetadata keys
-  for (const [k, v] of Object.entries(meta)) {
-    if (!/box|summary|memory|xb|white/i.test(k) || !v || typeof v !== 'object') continue;
-    if (isSummaryLike(v)) return v;
-    if (isSummaryLike(v.summary)) return v.summary;
-    if (isSummaryLike(v.storySummary)) return v.storySummary;
+
+  // Fallback: check extensionSettings or global LWB caches if present
+  const ext = ctx && ctx.extensionSettings;
+  if (ext && typeof ext === 'object') {
+    for (const k of ['LittleWhiteBox', 'littlewhitebox', 'xiaobaix', 'storySummary']) {
+      if (ext[k]) {
+        const found = locateSummaryDeep(ext[k], 0);
+        if (found) return found;
+      }
+    }
   }
   return null;
 }
@@ -45,36 +82,74 @@ function locateLwbSummaryObj(meta) {
 export function readLittleWhiteBoxMemory() {
   const ctx = getSTContext();
   const meta = (ctx && (ctx.chatMetadata || ctx.chat_metadata)) || (typeof window !== 'undefined' && window.chat_metadata) || null;
-  const raw = locateLwbSummaryObj(meta);
+  const raw = locateLwbSummaryObj(meta, ctx);
   if (!raw) {
     return { connected: false, characters: [], events: [], facts: [], arcs: [] };
   }
 
   const chars = [];
-  const cNode = raw.characters;
+  const cNode = raw.characters || raw.人物;
   const rawList = Array.isArray(cNode) ? cNode : (cNode && Array.isArray(cNode.main) ? cNode.main : []);
   for (const c of rawList) {
     if (!c) continue;
-    const name = typeof c === 'string' ? c.trim() : String(c.name || c.id || '').trim();
+    const name = typeof c === 'string' ? c.trim() : String(c.name || c.id || c.姓名 || '').trim();
     if (!name || name === '主角' || name === '{{user}}' || name === '用户') continue;
     chars.push({
       name,
       aliases: Array.isArray(c.aliases) ? c.aliases : [],
-      role: String(c.role || c.identity || c.summary || '').trim()
+      role: String(c.role || c.identity || c.summary || c.身份 || c.简介 || '').trim()
     });
   }
 
-  const events = Array.isArray(raw.events)
-    ? raw.events.map(e => typeof e === 'string' ? e : String(e.summary || e.title || e.content || e.text || '')).filter(Boolean)
+  const evRaw = raw.events || raw.事件 || raw.记忆;
+  const events = Array.isArray(evRaw)
+    ? evRaw.map(e => typeof e === 'string' ? e : String(e.summary || e.title || e.content || e.text || e.内容 || '')).filter(Boolean)
     : [];
-  const facts = Array.isArray(raw.facts)
-    ? raw.facts.map(f => typeof f === 'string' ? f : `${f.subject || ''} ${f.predicate || f.relation || ''} ${f.object || f.value || f.text || ''}`.trim()).filter(Boolean)
+  const fRaw = raw.facts || raw.事实;
+  const facts = Array.isArray(fRaw)
+    ? fRaw.map(f => typeof f === 'string' ? f : `${f.subject || ''} ${f.predicate || f.relation || ''} ${f.object || f.value || f.text || ''}`.trim()).filter(Boolean)
     : [];
-  const arcs = Array.isArray(raw.arcs)
-    ? raw.arcs.map(a => typeof a === 'string' ? a : `${a.character || a.subject || ''}: ${a.summary || a.content || a.text || ''}`.trim()).filter(Boolean)
+  const aRaw = raw.arcs || raw.弧光;
+  const arcs = Array.isArray(aRaw)
+    ? aRaw.map(a => typeof a === 'string' ? a : `${a.character || a.subject || ''}: ${a.summary || a.content || a.text || ''}`.trim()).filter(Boolean)
     : [];
 
   return { connected: true, characters: chars, events, facts, arcs };
+}
+
+export function getCharacterLwbMemory(targetName, aliases = []) {
+  const lwb = readLittleWhiteBoxMemory();
+  const keys = [targetName, ...(aliases || [])].map(s => String(s || '').trim()).filter(Boolean);
+  const hit = (txt) => keys.some(k => txt.includes(k));
+  const charEntry = lwb.characters.find(c => keys.includes(c.name) || (c.aliases || []).some(a => keys.includes(a)));
+  const facts = lwb.connected ? lwb.facts.filter(hit).slice(-10) : [];
+  const arcs = lwb.connected ? lwb.arcs.filter(hit).slice(-6) : [];
+  const events = lwb.connected ? lwb.events.filter(hit).slice(-8) : [];
+
+  // Also check recent chat messages mentioning this character (helps when LWB summary hasn't synced the latest turn yet)
+  const chatMentions = [];
+  const ctx = getSTContext();
+  if (ctx && Array.isArray(ctx.chat) && keys.length) {
+    const start = Math.max(0, ctx.chat.length - 10);
+    for (let i = start; i < ctx.chat.length; i++) {
+      const m = ctx.chat[i];
+      if (!m || !m.mes) continue;
+      const clean = String(m.mes).replace(/<status>[\s\S]*?<\/status>/gi, '').replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '').trim();
+      if (hit(clean)) {
+        const who = m.is_user ? '主角' : (m.name || '正文');
+        chatMentions.push(`#${i + 1} ${who}: ${clean.slice(0, 140)}...`);
+      }
+    }
+  }
+
+  return {
+    connected: lwb.connected,
+    role: charEntry ? charEntry.role : '',
+    facts,
+    arcs,
+    events,
+    chatMentions: chatMentions.slice(-3)
+  };
 }
 
 export function buildCharacterMemoryContext(targetName, maxChars = 1800) {

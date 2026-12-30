@@ -101,7 +101,7 @@ export async function getBookEntriesList(bookName) {
 export function isRecommendedCoreComment(comment, disable = false) {
   if (disable) return false;
   const cm = String(comment || '');
-  return /世界观\/里·樱华暗网|世界观\/校园阶层生态|世界观\/魔导五阶战力体系|世界观\/校园自然邂逅|世界观\/校园日常与对抗战锚点|世界观\/社会阶层|规则\/着装与外貌铁律/.test(cm);
+  return /世界观\/总纲|世界观\/身体法则与着装|世界观\/学院结构与社团势力|世界观\/里·樱华暗网|世界观\/校园阶层生态|世界观\/魔导五阶战力体系|世界观\/校园自然邂逅|世界观\/校园日常与对抗战锚点|世界观\/现代都市副职|世界观\/社会阶层|规则\/着装与外貌铁律|规则\/女魔导士底层行为逻辑/.test(cm);
 }
 
 export function getCachedPoolMeta() {

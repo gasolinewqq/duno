@@ -30,8 +30,10 @@ export function renderLiveApp() {
   const active = rooms.find(r => r.id === st.activeRoomId) || null;
 
   if (active) {
-    const coverUrl = getCachedImageUrl(active.coverImgId || active.lastImgId);
-    const liveUrl = getCachedImageUrl(active.lastImgId);
+    const imgIds = [...new Set([...(Array.isArray(active.imgIds) ? active.imgIds : []), active.coverImgId, active.lastImgId].filter(Boolean))];
+    const liveImgs = imgIds.map(id => ({ id, url: getCachedImageUrl(id) })).filter(x => x.url);
+    const activeUrl = getCachedImageUrl(active.lastImgId || active.coverImgId) || (liveImgs[liveImgs.length - 1]?.url || '');
+    const activeImgId = active.lastImgId || active.coverImgId || (liveImgs[liveImgs.length - 1]?.id || '');
     return `
       <div class="dp-card accent">
         <div class="dp-card-head">
@@ -47,10 +49,15 @@ export function renderLiveApp() {
           <button class="dp-btn sm" data-act="live-exit">${ico('back')}大厅</button>
         </div>
 
-        ${liveUrl || coverUrl ? `
-          <div style="margin:8px 0;border-radius:12px;overflow:hidden;border:1px solid var(--dp-line)">
-            <img src="${liveUrl || coverUrl}" style="width:100%;max-height:260px;object-fit:cover;display:block">
-          </div>` : ''}
+        ${activeUrl ? `
+          <div style="margin:8px 0;border-radius:12px;overflow:hidden;border:1px solid var(--dp-line);position:relative;cursor:pointer" data-act="open-lightbox" data-gallery="live" data-room-id="${esc(active.id)}" data-img-id="${esc(activeImgId)}">
+            <img src="${activeUrl}" style="width:100%;max-height:260px;object-fit:cover;display:block">
+            <span style="position:absolute;right:8px;bottom:8px;padding:3px 8px;border-radius:999px;background:rgba(10,11,16,0.78);border:1px solid rgba(255,255,255,0.22);color:#fff;font-size:10.5px;font-weight:700">点击全屏 / 侧转看图${liveImgs.length > 1 ? ` (${liveImgs.length}张可滑)` : ''}</span>
+          </div>
+          ${liveImgs.length > 1 ? `
+            <div class="dp-row" style="gap:6px;margin-bottom:8px;overflow-x:auto;flex-wrap:nowrap">
+              ${liveImgs.map((im, idx) => `<img src="${im.url}" data-act="open-lightbox" data-gallery="live" data-room-id="${esc(active.id)}" data-idx="${idx}" style="width:52px;height:52px;border-radius:8px;object-fit:cover;border:1px solid var(--dp-line-hi);cursor:pointer;flex:0 0 auto">`).join('')}
+            </div>` : ''}` : ''}
 
         <div class="dp-kv">
           <div><b>完整 EJS 人设：</b>${esc(active.streamer)}（${esc(active.age)} · ${esc(active.raceLabel)} · ${esc(active.body)} · 意志:${esc(active.will)}）</div>
@@ -120,7 +127,7 @@ export function renderLiveApp() {
           const coverUrl = getCachedImageUrl(r.coverImgId || r.lastImgId);
           return `
             <div class="dp-live-card">
-              <div class="dp-live-cover" data-act="live-enter" data-id="${r.id}" style="cursor:pointer">
+              <div class="dp-live-cover" ${coverUrl ? `data-act="open-lightbox" data-gallery="live" data-room-id="${esc(r.id)}" data-img-id="${esc(r.lastImgId || r.coverImgId)}"` : `data-act="live-enter" data-id="${r.id}"`} style="cursor:pointer">
                 ${coverUrl ? `<img src="${coverUrl}" alt="${esc(r.streamer)}">` : `
                   <div style="text-align:center;padding:10px">
                     <div style="font-size:24px;font-weight:800;color:#fbcfe8">${esc(r.streamer.slice(0, 1))}</div>
@@ -235,6 +242,8 @@ export async function generateLiveRoomImage(roomId) {
   if (rec && rec.id) {
     room.lastImgId = rec.id;
     if (!room.coverImgId) room.coverImgId = rec.id;
+    if (!Array.isArray(room.imgIds)) room.imgIds = [];
+    if (!room.imgIds.includes(rec.id)) room.imgIds.push(rec.id);
     savePhoneState(st);
     upsertCharacterArchive({ name: room.streamer, avatarId: rec.id, photoIds: [rec.id], naiPrompt: prompt });
   }
@@ -284,7 +293,7 @@ export function renderChatApp(ui) {
                 <div class="dp-wc-bubble">
                   ${m.text ? `<div>${esc(m.text)}</div>` : ''}
                   ${m.action ? `<div style="font-size:11px;color:#f9a8d4;margin-top:3px">（${esc(m.action)}）</div>` : ''}
-                  ${imgUrl ? `<img src="${imgUrl}" alt="聊天照片">` : ''}
+                  ${imgUrl ? `<img src="${imgUrl}" alt="聊天照片" style="cursor:pointer" data-act="open-lightbox" data-gallery="chat" data-char="${esc(target)}" data-img-id="${esc(m.imgId)}">` : ''}
                   <div style="font-size:9.5px;opacity:0.55;margin-top:3px;text-align:${isMe ? 'right' : 'left'}">${esc(m.time || '')}${m.via === 'main-chat' ? ' · 来自正文' : ''}</div>
                 </div>
               </div>`;
@@ -310,10 +319,11 @@ export function renderChatApp(ui) {
 
   const friendSet = new Set(friends.map(f => f.name));
   const candidates = collectUnifiedCharacters();
+  const candidateMap = new Map(candidates.map(c => [c.name, c]));
   const addFilter = ui.addFriendSource || 'all';
   const filteredCandidates = candidates.filter(c => {
     if (addFilter === 'mvu') return c.sources.some(s => /MVU|情报|悬赏/.test(s));
-    if (addFilter === 'lwb') return c.sources.some(s => /小白X/.test(s));
+    if (addFilter === 'lwb') return !c.isMvuLive && c.sources.some(s => /小白X/.test(s));
     if (addFilter === 'live') return c.sources.some(s => /直播|主播/.test(s));
     return true;
   });
@@ -368,17 +378,23 @@ export function renderChatApp(ui) {
         </div>
         ${friends.length === 0 ? `<div class="dp-empty">通讯录为空，切到「+ 添加好友」挑选你想加的角色</div>` : friends.map(f => {
           const arc = (st.characterArchive && st.characterArchive[f.name]) || {};
+          const ch = candidateMap.get(f.name);
+          const realSources = (ch && ch.sources && ch.sources.length)
+            ? ch.sources.join(' · ')
+            : (f.source && f.source !== '手动添加' ? f.source : '自建联系人（点击可建档）');
+          const realRank = (ch && ch.rank) || f.rank || arc.rank || '';
+          const avId = f.avatarId || (ch && ch.avatarId) || arc.avatarId || '';
           return `
             <div class="dp-card">
-              <div class="dp-row" style="justify-content:space-between;gap:8px">
-                <div class="dp-row" style="gap:10px;min-width:0;flex:1">
-                  ${avatarHtml(f.name, f.avatarId || arc.avatarId)}
-                  <div style="min-width:0">
-                    <div class="dp-card-title">${esc(f.name)}</div>
-                    <div class="dp-sub">${esc(f.source || '好友')} · ${esc(f.rank || arc.rank || '')}</div>
+              <div class="dp-row" style="justify-content:space-between;gap:8px;flex-wrap:nowrap">
+                <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap;cursor:pointer" data-act="archive-open-char" data-from="chat" data-name="${esc(f.name)}">
+                  ${avatarHtml(f.name, avId)}
+                  <div style="min-width:0;flex:1">
+                    <div class="dp-card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
+                    <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(realSources)}${realRank ? ` · ${esc(realRank)}` : ''}</div>
                   </div>
                 </div>
-                <div class="dp-row" style="gap:5px">
+                <div class="dp-row" style="gap:5px;flex:0 0 auto;flex-wrap:nowrap">
                   <button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(f.name)}">聊天</button>
                   <label class="dp-btn sm" style="cursor:pointer" title="导入头像">${ico('camera')}<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(f.name)}"></label>
                   <button class="dp-btn danger sm" data-act="chat-remove-friend" data-name="${esc(f.name)}" title="删除好友">${ico('trash')}</button>
@@ -391,7 +407,7 @@ export function renderChatApp(ui) {
       ${tab === 'add' ? `
         <div class="dp-card accent">
           <div class="dp-card-title" style="margin-bottom:5px">选择性添加微信好友（不自动乱塞）</div>
-          <div class="dp-sub" style="margin-bottom:8px">可从 MVU 状态栏目标档案、小白X（LittleWhiteBox）记忆、悬赏/情报/主播档案库中自由挑选加好友，也可手动输入姓名添加。</div>
+          <div class="dp-sub" style="margin-bottom:8px">点击任意角色姓名或头像即可先看完整人设与身份详情；可从 MVU、小白X、世界书、悬赏/情报/主播档案库挑选加好友，也可手动输入姓名添加。</div>
           <div class="dp-wc-input-row" style="margin-bottom:9px">
             <input class="dp-input" id="dp-manual-friend-name" placeholder="手动输入角色姓名添加好友...">
             <button class="dp-btn primary sm" data-act="chat-manual-add">${ico('userPlus')}添加</button>
@@ -406,17 +422,21 @@ export function renderChatApp(ui) {
           const added = friendSet.has(c.name);
           return `
             <div class="dp-card">
-              <div class="dp-row" style="justify-content:space-between;gap:8px">
-                <div class="dp-row" style="gap:10px;min-width:0;flex:1">
+              <div class="dp-row" style="justify-content:space-between;gap:8px;flex-wrap:nowrap">
+                <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap;cursor:pointer" data-act="archive-open-char" data-from="chat" data-name="${esc(c.name)}">
                   ${avatarHtml(c.name, c.avatarId)}
-                  <div style="min-width:0">
-                    <div class="dp-card-title">${esc(c.name)}</div>
-                    <div class="dp-sub">${esc(c.sources.join(' · '))} ${c.rank ? `· ${esc(c.rank)}` : ''}</div>
+                  <div style="min-width:0;flex:1">
+                    <div class="dp-card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</div>
+                    <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.sources.slice(0, 2).join(' · '))}${c.rank ? ` · ${esc(c.rank)}` : ''}</div>
+                    ${c.role ? `<div class="dp-sub" style="font-size:10px;color:var(--dp-gold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.role)}</div>` : ''}
                   </div>
                 </div>
-                ${added
-                  ? `<button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(c.name)}">已添加 · 聊天</button>`
-                  : `<button class="dp-btn primary sm" data-act="chat-quick-add" data-name="${esc(c.name)}">${ico('userPlus')}加好友</button>`}
+                <div class="dp-row" style="gap:5px;flex:0 0 auto;flex-wrap:nowrap">
+                  <button class="dp-btn sm" data-act="archive-open-char" data-from="chat" data-name="${esc(c.name)}">详情</button>
+                  ${added
+                    ? `<button class="dp-btn emerald sm" data-act="chat-open-dm" data-name="${esc(c.name)}">聊天</button>`
+                    : `<button class="dp-btn primary sm" data-act="chat-quick-add" data-name="${esc(c.name)}">${ico('userPlus')}加好友</button>`}
+                </div>
               </div>
             </div>`;
         }).join('')}
@@ -532,11 +552,11 @@ export async function renderVaultApp() {
     </div>
     ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在档案库 / 直播间 / 情报库一键生图保存</div>` : `
       <div class="dp-gallery-grid">
-        ${imgs.map(im => `
+        ${imgs.map((im, idx) => `
           <div class="dp-gallery-card">
-            <img src="${im.dataUrl}" alt="${esc(im.target)}">
+            <img src="${im.dataUrl}" alt="${esc(im.target)}" style="cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">
             <div class="dp-gallery-meta">
-              <div style="font-weight:700;color:var(--dp-text-0)">${esc(im.target)}</div>
+              <div style="font-weight:700;color:var(--dp-text-0);cursor:pointer" data-act="open-lightbox" data-gallery="vault" data-idx="${idx}">${esc(im.target)}</div>
               <div class="dp-row" style="justify-content:space-between;margin-top:4px">
                 <span>${esc(im.tag)}</span>
                 <button class="dp-btn danger sm" data-act="vault-del" data-id="${im.id}">${ico('trash')}</button>

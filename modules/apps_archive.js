@@ -3,7 +3,7 @@
 import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
 import { readMvuVars } from './mvu.js';
-import { readLittleWhiteBoxMemory } from './lwb.js';
+import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
 import { scanWorldbookCharacters, applyWorldbookOps } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 
@@ -63,11 +63,12 @@ export function collectUnifiedCharacters() {
     map.set(n, next);
   };
 
-  // Priority 1: MVU 魔导士 (live StatusBar characters — ALWAYS top priority!)
+  // Priority 1: MVU 魔导士 (live StatusBar characters — ALWAYS top priority, supersedes 小白X!)
   for (const [nm, m] of Object.entries(sd.魔导士 || {})) {
     if (!m || typeof m !== 'object') continue;
     merge(nm, {
       source: 'MVU状态栏',
+      isMvuLive: true,
       rank: m.魔导阶级 || m.阶级 || '',
       role: m.身份 || m.职业 || '',
       body: m.身材 || (m.外观 && m.外观.身材) || '',
@@ -80,11 +81,12 @@ export function collectUnifiedCharacters() {
     }, 1);
   }
 
-  // Priority 1.5: MVU 暗网情报库
+  // Priority 1.5: MVU 暗网情报库 (Plugin API generated)
   for (const [nm, d] of Object.entries(sd.暗网情报库 || {})) {
     if (!d || typeof d !== 'object') continue;
     merge(nm, {
-      source: '暗网情报库',
+      source: '暗网情报库(API)',
+      isApiGenerated: true,
       rank: d.魔导阶级 || '',
       age: d.年龄 || '',
       role: d.具体职业 || d.职业类别 || '',
@@ -110,16 +112,19 @@ export function collectUnifiedCharacters() {
   // Priority 2.5: Saved local characterArchive (avatars, photos, YAML rewrites, EJS rolls)
   for (const [nm, rec] of Object.entries(st.characterArchive || {})) {
     if (!rec) continue;
-    merge(nm, rec, 2);
+    const isApi = /悬赏|情报|错位|论坛/.test(String(rec.source || ''));
+    merge(nm, { ...rec, ...(isApi ? { isApiGenerated: true } : {}) }, 2);
   }
 
-  // Priority 3: MVU 暗网委托 targets & related people
+  // Priority 3: MVU 暗网委托 targets & related people (Plugin API generated)
   for (const [, t] of Object.entries(sd.暗网委托 || {})) {
     if (!t || !t.目标) continue;
     const p = t.目标档案 || {};
     merge(t.目标, {
       source: `悬赏目标(${t.等级 || 'C'}级)`,
+      isApiGenerated: true,
       rank: t.魔导阶级 || p.魔导阶级 || '',
+      role: p.身份职业 || '',
       body: p.身材体型 || '',
       will: p.意志等级 || '',
       personality: p.性格 || '',
@@ -134,6 +139,7 @@ export function collectUnifiedCharacters() {
         if (!rp || !rp.姓名) continue;
         merge(rp.姓名, {
           source: `悬赏关联(${t.目标})`,
+          isApiGenerated: true,
           relation: `${t.目标}的${rp.关系 || '关联人物'}`,
           age: rp.年龄 || '',
           rank: rp.魔导阶级 || '',
@@ -154,6 +160,7 @@ export function collectUnifiedCharacters() {
       source: '夜场直播主播',
       rank: r.rank || '',
       age: r.age || '',
+      role: r.role || `暗网夜场主播 · ${r.themeTag || ''}`,
       raceLabel: r.raceLabel || '',
       body: r.body || '',
       will: r.will || '',
@@ -166,10 +173,16 @@ export function collectUnifiedCharacters() {
     }, 4);
   }
 
-  // Priority 5: LittleWhiteBox (小白X) characters
+  // Priority 5: LittleWhiteBox (小白X) characters — ONLY used when character is NOT yet in MVU 状态栏!
   for (const c of lwb.characters || []) {
     if (!c || !c.name) continue;
-    merge(c.name, { source: '小白X记忆', role: c.role || c.summary || '' }, 5);
+    const existing = map.get(c.name);
+    if (existing && existing.isMvuLive) {
+      // Already formally recorded into MVU 状态栏 -> MVU supersedes 小白X!
+      existing.mvuReplacedLwb = true;
+      continue;
+    }
+    merge(c.name, { source: '小白X记忆', isLwbOnly: true, role: c.role || c.summary || '' }, 5);
   }
 
   return [...map.values()].sort((a, b) => {
@@ -181,18 +194,23 @@ export function collectUnifiedCharacters() {
 export function renderArchiveApp(ui) {
   const list = collectUnifiedCharacters();
   const st = loadPhoneState();
+  const lwbGlobal = readLittleWhiteBoxMemory();
   const selectedName = ui.archiveChar || '';
 
   if (selectedName) {
     const ch = list.find(x => x.name === selectedName) || { name: selectedName, sources: [], photoIds: [] };
     const isFriend = (st.friends || []).some(f => f.name === ch.name);
     const photos = (ch.photoIds || []).map(id => ({ id, url: getCachedImageUrl(id) })).filter(p => p.url);
+    const lwbMem = ch.isMvuLive ? null : getCharacterLwbMemory(ch.name);
+    const hasLwbData = lwbMem && (lwbMem.role || lwbMem.facts.length || lwbMem.arcs.length || lwbMem.events.length || lwbMem.chatMentions.length);
 
     return `
       <div class="dp-card accent">
         <div class="dp-card-head">
-          <div class="dp-row" style="gap:10px;min-width:0;flex:1">
-            ${avatarHtml(ch.name, ch.avatarId, 'lg')}
+          <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap">
+            <div style="cursor:pointer" ${ch.avatarId && getCachedImageUrl(ch.avatarId) ? `data-act="open-lightbox" data-gallery="archive" data-char="${esc(ch.name)}" data-img-id="${esc(ch.avatarId)}"` : ''}>
+              ${avatarHtml(ch.name, ch.avatarId, 'lg')}
+            </div>
             <div style="min-width:0;flex:1">
               <div class="dp-card-title">${esc(ch.name)} ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}</div>
               <div class="dp-sub">${esc(ch.sources.join(' · ') || '档案记录')} ${ch.favor ? `· <b style="color:#f9a8d4">${esc(ch.favor)}</b>` : ''}</div>
@@ -214,8 +232,22 @@ export function renderArchiveApp(ui) {
           ${ch.meiki5d ? `<div><b>五维名器：</b>${esc(ch.meiki5d)}</div>` : ''}
           ${ch.routine ? `<div><b>偶遇/作息：</b>${esc(ch.routine)}</div>` : ''}
           ${ch.weakness ? `<div><b>隐秘弱点：</b>${esc(ch.weakness)}</div>` : ''}
-          ${ch.mvuExtra ? `<div><b>MVU实时状态：</b>${esc(ch.mvuExtra)}</div>` : ''}
+          ${ch.isMvuLive ? `<div><b>MVU状态栏实时数据（优先生效 · 已替代小白X过渡记忆）：</b>${esc(ch.mvuExtra || ch.favor || '已在 MVU 状态栏建档')}</div>` : ''}
         </div>
+
+        ${!ch.isMvuLive ? `
+          <div class="dp-kv" style="margin-top:8px;border-color:rgba(86,204,242,0.34)">
+            <div style="color:#bae6fd;font-weight:700;margin-bottom:4px">
+              当下记忆读取（${lwbMem.connected ? '小白X 已连接 · 尚未入 MVU 状态栏' : '暂未检测到小白X总结数据'}）
+            </div>
+            ${hasLwbData ? `
+              ${lwbMem.role ? `<div><b>小白X角色定位：</b>${esc(lwbMem.role)}</div>` : ''}
+              ${lwbMem.facts.length ? `<div><b>关系与状态事实：</b>${lwbMem.facts.map(x => `<br>• ${esc(x)}`).join('')}</div>` : ''}
+              ${lwbMem.arcs.length ? `<div><b>经历弧光：</b>${lwbMem.arcs.map(x => `<br>• ${esc(x)}`).join('')}</div>` : ''}
+              ${lwbMem.events.length ? `<div><b>过往事件记录：</b>${lwbMem.events.map(x => `<br>• ${esc(x)}`).join('')}</div>` : ''}
+              ${lwbMem.chatMentions.length ? `<div><b>主聊天近期提及：</b>${lwbMem.chatMentions.map(x => `<br>• ${esc(x)}`).join('')}</div>` : ''}
+            ` : `<div class="dp-sub">当前小白X与最近正文楼层里暂无关于【${esc(ch.name)}】的记忆记录；待正文互动触发小白X总结或正式建档入 MVU 状态栏后将自动同步替代显示。</div>`}
+          </div>` : ''}
 
         ${ch.rawYaml ? `
           <div class="dp-kv" style="margin-top:8px;max-height:240px;overflow-y:auto;white-space:pre-wrap;font-family:monospace;font-size:10.5px;color:#e2e8f0">
@@ -245,9 +277,9 @@ ${esc(ch.rawYaml)}
 
       ${photos.length ? `
         <div class="dp-card">
-          <div class="dp-card-title" style="margin-bottom:8px">专属私密照片集（${photos.length} 张）</div>
+          <div class="dp-card-title" style="margin-bottom:8px">专属私密照片集（${photos.length} 张 · 点击全屏滑动查看）</div>
           <div class="dp-gallery-grid">
-            ${photos.map(p => `<div class="dp-gallery-card"><img src="${p.url}" alt="${esc(ch.name)}"></div>`).join('')}
+            ${photos.map((p, idx) => `<div class="dp-gallery-card" style="cursor:pointer" data-act="open-lightbox" data-gallery="archive" data-char="${esc(ch.name)}" data-idx="${idx}"><img src="${p.url}" alt="${esc(ch.name)}"></div>`).join('')}
           </div>
         </div>` : ''}
     `;
@@ -255,25 +287,28 @@ ${esc(ch.rawYaml)}
 
   const q = String(ui.archiveSearch || '').trim().toLowerCase();
   const filter = ui.archiveFilter || 'all';
+  const matchFilter = (ch, f) => {
+    if (f === 'mvu') return !!ch.isMvuLive || ch.sources.some(s => /MVU状态栏/.test(s));
+    if (f === 'api') return !!ch.isApiGenerated || ch.sources.some(s => /悬赏|情报|暗网情报库|错位|论坛/.test(s));
+    if (f === 'intel') return ch.sources.some(s => /情报/.test(s));
+    if (f === 'live') return ch.sources.some(s => /直播|主播/.test(s));
+    if (f === 'wb') return ch.sources.some(s => /世界书/.test(s));
+    if (f === 'lwb') return !ch.isMvuLive && ch.sources.some(s => /小白X/.test(s));
+    return true;
+  };
   const filtered = list.filter(ch => {
     if (q && !`${ch.name} ${ch.role || ''} ${ch.rank || ''} ${ch.raceLabel || ''} ${ch.sources.join(' ')}`.toLowerCase().includes(q)) return false;
-    if (filter === 'mvu') return ch.sources.some(s => /MVU/.test(s));
-    if (filter === 'wb') return ch.sources.some(s => /世界书/.test(s));
-    if (filter === 'bounty') return ch.sources.some(s => /悬赏/.test(s));
-    if (filter === 'intel') return ch.sources.some(s => /情报/.test(s));
-    if (filter === 'live') return ch.sources.some(s => /直播|主播/.test(s));
-    if (filter === 'lwb') return ch.sources.some(s => /小白X/.test(s));
-    return true;
+    return matchFilter(ch, filter);
   });
 
   const tabs = [
     ['all', `全部 (${list.length})`],
-    ['mvu', 'MVU优先'],
-    ['wb', '世界书角色'],
-    ['bounty', '悬赏'],
-    ['intel', '情报'],
-    ['live', '主播'],
-    ['lwb', '小白X']
+    ['mvu', `MVU在线 (${list.filter(c => matchFilter(c, 'mvu')).length})`],
+    ['api', `插件API生成 (${list.filter(c => matchFilter(c, 'api')).length})`],
+    ['intel', `情报错位 (${list.filter(c => matchFilter(c, 'intel')).length})`],
+    ['live', `夜场主播 (${list.filter(c => matchFilter(c, 'live')).length})`],
+    ['wb', `世界书 (${list.filter(c => matchFilter(c, 'wb')).length})`],
+    ['lwb', `小白X记忆 (${list.filter(c => matchFilter(c, 'lwb')).length})`]
   ];
 
   return `
@@ -281,18 +316,20 @@ ${esc(ch.rawYaml)}
       <div class="dp-card-head">
         <div>
           <div class="dp-card-title">统一人物档案库（共 ${list.length} 人）</div>
-          <div class="dp-sub" style="margin-top:3px">优先读取 <b>MVU 状态栏</b> 实时角色，其次自动抓取 <b>世界书角色条目/名录</b>、悬赏全员、机密情报、夜场主播与小白X。</div>
+          <div class="dp-sub" style="margin-top:3px">
+            优先读取 <b>MVU 状态栏</b>（建档后自动替代小白X记忆），其次为 <b>插件API生成</b>（悬赏/情报）、<b>夜场主播</b>、<b>世界书角色</b> 与 <b>小白X</b>（当前：${lwbGlobal.connected ? `已连接 · ${lwbGlobal.characters.length}人/${lwbGlobal.events.length}事件` : '未检测到小白X总结'}）。
+          </div>
         </div>
         <button class="dp-btn sm" data-act="archive-rescan-wb">${ico('refresh')}重扫世界书</button>
       </div>
-      <input class="dp-input" id="dp-archive-search" placeholder="搜索姓名、身份、血统或来源..." value="${esc(ui.archiveSearch || '')}" style="margin-top:8px">
+      <input class="dp-input" id="dp-archive-search" placeholder="搜索姓名、高几/职业、血统或来源..." value="${esc(ui.archiveSearch || '')}" style="margin-top:8px">
     </div>
 
-    <div class="dp-tabs">
+    <div class="dp-tabs dp-tabs-wrap">
       ${tabs.map(([id, lb]) => `<button class="dp-tab ${filter === id ? 'active' : ''}" data-act="archive-filter" data-val="${id}">${lb}</button>`).join('')}
     </div>
 
-    ${filtered.length === 0 ? `<div class="dp-empty">暂无匹配人物<br>点右上角「重扫世界书」或刷一次悬赏/情报/主播，档案自动入库</div>` : filtered.slice(0, 120).map(ch => `
+    ${filtered.length === 0 ? `<div class="dp-empty">「${esc(tabs.find(t => t[0] === filter)?.[1] || filter)}」分类下暂无匹配人物<br>点右上角「重扫世界书」或生成悬赏/情报/主播，或待正文触发小白X总结</div>` : filtered.slice(0, 120).map(ch => `
       <div class="dp-card" style="cursor:pointer" data-act="archive-open-char" data-name="${esc(ch.name)}">
         <div class="dp-row" style="justify-content:space-between;gap:10px;flex-wrap:nowrap">
           <div class="dp-row" style="gap:10px;min-width:0;flex:1;flex-wrap:nowrap">
@@ -300,7 +337,8 @@ ${esc(ch.rawYaml)}
             <div style="min-width:0;flex:1">
               <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
                 <span>${esc(ch.name)}</span>
-                ${ch.priority === 1 ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
+                ${ch.isMvuLive ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
+                ${ch.isApiGenerated ? `<span class="dp-badge violet">API生成</span>` : ''}
                 ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
               </div>
               <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(ch.role || ch.relation || ch.body || ch.sources.join(' · '))}</div>

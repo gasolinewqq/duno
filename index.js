@@ -4,7 +4,8 @@ import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
-  addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile
+  addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
+  listGalleryImages, getCachedImageUrl
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
@@ -35,6 +36,7 @@ const APP_META = [
   { id: 'bounty', name: '悬赏委托', icon: 'bounty', tone: 'dp-tone-rose' },
   { id: 'intel', name: '情报档案', icon: 'intel', tone: 'dp-tone-violet' },
   { id: 'market', name: '黑市商城', icon: 'market', tone: 'dp-tone-gold' },
+  { id: 'bag', name: '我的背包', icon: 'bag', tone: 'dp-tone-emerald' },
   { id: 'archive', name: '人物档案库', icon: 'archive', tone: 'dp-tone-cyan' },
   { id: 'live', name: '夜场直播', icon: 'live', tone: 'dp-tone-pink' },
   { id: 'chat', name: '加密微信', icon: 'chat', tone: 'dp-tone-emerald' },
@@ -58,6 +60,7 @@ const ui = {
   archiveFilter: 'all',
   archiveSearch: '',
   archiveChar: '',
+  archiveReturnApp: '',
   chatTab: 'chats',
   addFriendSource: 'all',
   activeChatTarget: '',
@@ -76,6 +79,173 @@ function showToast(msg) {
   el.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+let _lbState = { items: [], idx: 0, rot: 0, scale: 1 };
+
+function renderLightbox() {
+  let lb = document.getElementById('dp-lightbox');
+  if (!lb) {
+    lb = document.createElement('div');
+    lb.id = 'dp-lightbox';
+    lb.innerHTML = `
+      <div class="dp-lb-top">
+        <span id="dp-lb-count" style="font-weight:700;color:#fbcfe8">1 / 1</span>
+        <div class="dp-lb-tools">
+          <button type="button" class="dp-lb-btn" id="dp-lb-rot">侧转全屏</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-zoom">缩放 1×</button>
+          <button type="button" class="dp-lb-btn" id="dp-lb-fs">真全屏</button>
+          <a class="dp-lb-btn" id="dp-lb-dl" download="darkphone.png" style="text-decoration:none">下载</a>
+          <button type="button" class="dp-lb-btn" id="dp-lb-close">关闭 ×</button>
+        </div>
+      </div>
+      <div class="dp-lb-stage" id="dp-lb-stage">
+        <button type="button" class="dp-lb-nav prev" id="dp-lb-prev">‹</button>
+        <div class="dp-lb-img-wrap" id="dp-lb-wrap"><img id="dp-lb-img" src="" alt="preview"></div>
+        <button type="button" class="dp-lb-nav next" id="dp-lb-next">›</button>
+      </div>
+      <div class="dp-lb-foot" id="dp-lb-cap"></div>
+    `;
+    document.body.appendChild(lb);
+
+    let sx = 0, sy = 0;
+    const stage = lb.querySelector('#dp-lb-stage');
+    stage.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches[0]) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+    }, { passive: true });
+    stage.addEventListener('touchend', (e) => {
+      if (!e.changedTouches || !e.changedTouches[0]) return;
+      const dx = e.changedTouches[0].clientX - sx;
+      const dy = e.changedTouches[0].clientY - sy;
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+        stepLightbox(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+
+    stage.addEventListener('click', (e) => {
+      if (e.target === stage) closeLightbox();
+    });
+    lb.querySelector('#dp-lb-img').addEventListener('dblclick', () => {
+      _lbState.scale = _lbState.scale > 1.1 ? 1 : 1.75;
+      updateLightboxView();
+    });
+    lb.querySelector('#dp-lb-prev').addEventListener('click', () => stepLightbox(-1));
+    lb.querySelector('#dp-lb-next').addEventListener('click', () => stepLightbox(1));
+    lb.querySelector('#dp-lb-close').addEventListener('click', closeLightbox);
+    lb.querySelector('#dp-lb-rot').addEventListener('click', async () => {
+      _lbState.rot = (_lbState.rot + 90) % 360;
+      updateLightboxView();
+      try {
+        if ((_lbState.rot === 90 || _lbState.rot === 270) && document.fullscreenElement && screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape').catch(() => {});
+        }
+      } catch {}
+    });
+    lb.querySelector('#dp-lb-zoom').addEventListener('click', () => {
+      _lbState.scale = _lbState.scale === 1 ? 1.5 : (_lbState.scale === 1.5 ? 2 : 1);
+      updateLightboxView();
+    });
+    lb.querySelector('#dp-lb-fs').addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) await lb.requestFullscreen();
+        else await document.exitFullscreen();
+      } catch {
+        showToast('当前浏览器不支持原生全屏，已使用满屏灯箱');
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!lb.classList.contains('open')) return;
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowLeft') stepLightbox(-1);
+      else if (e.key === 'ArrowRight') stepLightbox(1);
+    });
+  }
+  lb.classList.add('open');
+  updateLightboxView();
+}
+
+function updateLightboxView() {
+  const lb = document.getElementById('dp-lightbox');
+  if (!lb || !_lbState.items.length) return;
+  const cur = _lbState.items[_lbState.idx] || _lbState.items[0];
+  const img = lb.querySelector('#dp-lb-img');
+  const wrap = lb.querySelector('#dp-lb-wrap');
+  const rotBtn = lb.querySelector('#dp-lb-rot');
+  const zoomBtn = lb.querySelector('#dp-lb-zoom');
+  const prevBtn = lb.querySelector('#dp-lb-prev');
+  const nextBtn = lb.querySelector('#dp-lb-next');
+  const isSide = (_lbState.rot === 90 || _lbState.rot === 270);
+  lb.classList.toggle('rotated', isSide);
+  img.src = cur.url;
+  wrap.style.transform = `rotate(${_lbState.rot}deg) scale(${_lbState.scale})`;
+  lb.querySelector('#dp-lb-count').textContent = `${_lbState.idx + 1} / ${_lbState.items.length}`;
+  lb.querySelector('#dp-lb-cap').textContent = cur.caption || '暗网机密影像 · 左右滑动切图 · 双击缩放';
+  lb.querySelector('#dp-lb-dl').href = cur.url;
+  lb.querySelector('#dp-lb-dl').download = `${(cur.target || 'darkphone').replace(/[^\w\u4e00-\u9fff-]+/g, '_')}_${_lbState.idx + 1}.png`;
+  rotBtn.classList.toggle('active', _lbState.rot !== 0);
+  rotBtn.textContent = _lbState.rot === 0 ? '侧转全屏' : `已旋转 ${_lbState.rot}°`;
+  zoomBtn.textContent = `缩放 ${_lbState.scale}×`;
+  prevBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
+  nextBtn.style.display = _lbState.items.length > 1 ? 'flex' : 'none';
+}
+
+function stepLightbox(delta) {
+  if (_lbState.items.length <= 1) return;
+  _lbState.idx = (_lbState.idx + delta + _lbState.items.length) % _lbState.items.length;
+  _lbState.scale = 1;
+  updateLightboxView();
+}
+
+function closeLightbox() {
+  const lb = document.getElementById('dp-lightbox');
+  if (lb) lb.classList.remove('open', 'rotated');
+  _lbState.rot = 0;
+  _lbState.scale = 1;
+  if (document.fullscreenElement) {
+    try { document.exitFullscreen(); } catch {}
+  }
+}
+
+async function openDarkPhoneLightbox(el) {
+  const gallery = el.dataset.gallery || '';
+  const st = loadPhoneState();
+  let items = [];
+  let startIdx = Number(el.dataset.idx || 0) || 0;
+  const targetId = el.dataset.imgId || '';
+
+  if (gallery === 'vault') {
+    const imgs = await listGalleryImages();
+    items = imgs.map(im => ({ id: im.id, url: im.dataUrl, target: im.target, caption: `${im.target} · ${im.tag}` }));
+  } else if (gallery === 'live') {
+    const room = (st.liveRooms || []).find(r => r.id === el.dataset.roomId);
+    const ids = room ? [...new Set([...(room.imgIds || []), room.coverImgId, room.lastImgId].filter(Boolean))] : [];
+    await preloadImageUrls(ids);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: room?.streamer || '主播', caption: `${room?.streamer || ''} · 夜场直播` })).filter(x => x.url);
+  } else if (gallery === 'archive') {
+    const ch = (st.characterArchive && st.characterArchive[el.dataset.char]) || {};
+    const ids = [...new Set([...(ch.photoIds || []), ch.avatarId].filter(Boolean))];
+    await preloadImageUrls(ids);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: el.dataset.char, caption: `${el.dataset.char} · 私密写真集` })).filter(x => x.url);
+  } else if (gallery === 'chat') {
+    const msgs = (st.chats && st.chats[el.dataset.char]) || [];
+    const ids = msgs.map(m => m.imgId).filter(Boolean);
+    await preloadImageUrls(ids);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: el.dataset.char, caption: `${el.dataset.char} · 微信私密照` })).filter(x => x.url);
+  }
+
+  if (!items.length && targetId) {
+    await preloadImageUrls([targetId]);
+    const u = getCachedImageUrl(targetId);
+    if (u) items = [{ id: targetId, url: u, target: '暗网影像', caption: '暗网影像预览' }];
+  }
+  if (!items.length) { showToast('暂无可预览图片'); return; }
+
+  if (targetId) {
+    const hit = items.findIndex(x => x.id === targetId);
+    if (hit >= 0) startIdx = hit;
+  }
+  _lbState = { items, idx: Math.max(0, Math.min(items.length - 1, startIdx)), rot: 0, scale: 1 };
+  renderLightbox();
 }
 
 async function runBusy(text, fn) {
@@ -99,61 +269,69 @@ function renderHomeDesktop() {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const cfg = loadConfig();
-  const activeCount = Object.values(sd.暗网委托 || {}).filter(t => t && t.状态 === '进行中').length;
+  const activeBounties = Object.entries(sd.暗网委托 || {}).filter(([, t]) => t && t.状态 === '进行中');
   const openCount = Object.values(sd.暗网委托 || {}).filter(t => t && t.状态 === '可接取').length;
   const archiveCount = collectUnifiedCharacters().length;
   const unreadCount = Number(st.unreadChatCount) || 0;
   const rates = getRates(sd.主角.暗网声望);
+  const bagCount = Object.values(sd.主角.物品栏 || {}).filter(v => (typeof v === 'number' ? v : Number(v?.数量 || v?.count || 0)) > 0).length;
 
   return `
-    <div class="dp-hero-card">
-      <div class="dp-hero-top">
-        <div>
-          <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-          <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.0</div>
+    <div class="dp-home-wrap">
+      <div class="dp-hero-card">
+        <div class="dp-hero-top">
+          <div>
+            <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.6</div>
+          </div>
+          <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
-        <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
+        <div class="dp-hero-stats">
+          <div class="dp-mini-stat">
+            <div class="dp-mini-stat-k">持有暗网点</div>
+            <div class="dp-mini-stat-v" style="color:#fde68a">${sd.主角.暗网点数} 暗网点</div>
+          </div>
+          <div class="dp-mini-stat">
+            <div class="dp-mini-stat-k">暗网声望</div>
+            <div class="dp-mini-stat-v" style="color:#fbcfe8">${sd.主角.暗网声望}</div>
+          </div>
+          <div class="dp-mini-stat">
+            <div class="dp-mini-stat-k">人物档案库</div>
+            <div class="dp-mini-stat-v" style="color:#bae6fd">${archiveCount} 人</div>
+          </div>
+        </div>
       </div>
-      <div class="dp-hero-stats">
-        <div class="dp-mini-stat">
-          <div class="dp-mini-stat-k">持有暗网点</div>
-          <div class="dp-mini-stat-v" style="color:#fde68a">${sd.主角.暗网点数} 暗网点</div>
-        </div>
-        <div class="dp-mini-stat">
-          <div class="dp-mini-stat-k">暗网声望</div>
-          <div class="dp-mini-stat-v" style="color:#fbcfe8">${sd.主角.暗网声望}</div>
-        </div>
-        <div class="dp-mini-stat">
-          <div class="dp-mini-stat-k">人物档案库</div>
-          <div class="dp-mini-stat-v" style="color:#bae6fd">${archiveCount} 人</div>
-        </div>
-      </div>
-    </div>
 
-    <div class="dp-app-grid">
-      ${APP_META.map(a => {
-        let badge = '';
-        if (a.id === 'bounty' && (activeCount + openCount) > 0) badge = `<span class="dp-app-count">${activeCount + openCount}</span>`;
-        if (a.id === 'chat' && unreadCount > 0) badge = `<span class="dp-app-count">${unreadCount}</span>`;
-        if (a.id === 'archive' && archiveCount > 0) badge = `<span class="dp-app-count" style="background:#0284c7">${archiveCount}</span>`;
-        return `
-          <button class="dp-app-tile" data-act="open-app" data-app="${a.id}">
-            <div class="dp-app-icon ${a.tone}">${ico(a.icon)}${badge}</div>
-            <span class="dp-app-lbl">${a.name}</span>
-          </button>`;
-      }).join('')}
-    </div>
-
-    <div class="dp-card" style="margin-top:8px">
-      <div class="dp-row" style="justify-content:space-between">
-        <div>
-          <div class="dp-card-title" style="font-size:13px">快捷操作</div>
-          <div class="dp-sub">一刷 4 单完整悬赏 · 6 位 EJS 夜场主播 · AI 对话改世界书</div>
-        </div>
+      <div class="dp-app-grid">
+        ${APP_META.map(a => {
+          let badge = '';
+          if (a.id === 'bounty' && (activeBounties.length + openCount) > 0) badge = `<span class="dp-app-count">${activeBounties.length + openCount}</span>`;
+          if (a.id === 'chat' && unreadCount > 0) badge = `<span class="dp-app-count">${unreadCount}</span>`;
+          if (a.id === 'bag' && bagCount > 0) badge = `<span class="dp-app-count" style="background:#059669">${bagCount}</span>`;
+          if (a.id === 'archive' && archiveCount > 0) badge = `<span class="dp-app-count" style="background:#0284c7">${archiveCount}</span>`;
+          return `
+            <button class="dp-app-tile" data-act="open-app" data-app="${a.id}">
+              <div class="dp-app-icon ${a.tone}">${ico(a.icon)}${badge}</div>
+              <span class="dp-app-lbl">${a.name}</span>
+            </button>`;
+        }).join('')}
       </div>
-      <div class="dp-grid-2" style="margin-top:8px">
-        <button class="dp-btn primary sm" data-act="open-app" data-app="bounty">${ico('bounty')}进入悬赏板</button>
-        <button class="dp-btn gold sm" data-act="open-app" data-app="lorebook">${ico('lorebook')}AI 改世界书</button>
+
+      <div class="dp-card" style="margin-bottom:8px">
+        <div class="dp-row" style="justify-content:space-between;margin-bottom:6px">
+          <div class="dp-card-title" style="font-size:13px">实时暗网概览</div>
+          <span class="dp-badge ${activeBounties.length ? 'rose' : ''}">进行中 ${activeBounties.length} 单 · 待接 ${openCount} 单</span>
+        </div>
+        ${activeBounties.length ? activeBounties.slice(0, 2).map(([title, t]) => `
+          <div class="dp-kv" style="margin-top:5px;padding:7px 9px;cursor:pointer" data-act="open-app" data-app="bounty">
+            <div style="font-weight:700;color:#fbcfe8">${esc(title)}</div>
+            <div class="dp-sub">目标：${esc(t.目标 || '')} · 报酬：${esc(t.报酬 || '')}</div>
+          </div>`).join('') : `
+          <div class="dp-sub">当前暂无进行中的悬赏委托，可点击下方快捷入口刷新 4 单完整目标与关联档案。</div>`}
+        <div class="dp-grid-2" style="margin-top:9px">
+          <button class="dp-btn primary sm" data-act="open-app" data-app="bounty">${ico('bounty')}进入悬赏板</button>
+          <button class="dp-btn gold sm" data-act="open-app" data-app="lorebook">${ico('lorebook')}AI 改世界书</button>
+        </div>
       </div>
     </div>
   `;
@@ -168,6 +346,7 @@ async function preloadVisibleMedia() {
   for (const r of st.liveRooms || []) {
     if (r.coverImgId) ids.push(r.coverImgId);
     if (r.lastImgId) ids.push(r.lastImgId);
+    if (Array.isArray(r.imgIds)) ids.push(...r.imgIds);
   }
   for (const rec of Object.values(st.characterArchive || {})) {
     if (rec.avatarId) ids.push(rec.avatarId);
@@ -253,6 +432,10 @@ async function renderScreen() {
 
   const screen = document.getElementById('dp-screen');
   if (!screen) return;
+  const prevApp = screen.dataset.curApp || '';
+  const prevScrollTop = prevApp === ui.app ? screen.scrollTop : 0;
+  const prevTabScroll = prevApp === ui.app ? (screen.querySelector('.dp-tabs')?.scrollLeft || 0) : 0;
+  screen.dataset.curApp = ui.app;
   screen.classList.toggle('dp-screen-flush', isFlush);
 
   try {
@@ -270,6 +453,9 @@ async function renderScreen() {
     else if (ui.app === 'lorebook') html = await renderLorebookApp(ui);
     else if (ui.app === 'settings') html = renderSettingsApp(ui);
     screen.innerHTML = html;
+    if (prevScrollTop > 0) screen.scrollTop = prevScrollTop;
+    const newTabs = screen.querySelector('.dp-tabs');
+    if (newTabs && prevTabScroll > 0) newTabs.scrollLeft = prevTabScroll;
     if (ui.app === 'chat' && ui.activeChatTarget) {
       const stream = document.getElementById('dp-wc-stream');
       if (stream) stream.scrollTop = stream.scrollHeight;
@@ -293,12 +479,22 @@ async function handleAction(el) {
 
   if (act === 'close-phone') { ui.open = false; await renderScreen(); return; }
   if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen(); return; }
-  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; await renderScreen(); return; }
+  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen(); return; }
   if (act === 'open-app') {
-    ui.app = el.dataset.app || 'home';
+    const reqApp = el.dataset.app || 'home';
+    if (reqApp === 'bag') {
+      ui.app = 'market';
+      ui.marketTab = 'bag';
+    } else {
+      ui.app = reqApp;
+    }
     if (ui.app !== 'chat') ui.activeChatTarget = '';
-    if (ui.app !== 'archive') ui.archiveChar = '';
+    if (ui.app !== 'archive') { ui.archiveChar = ''; ui.archiveReturnApp = ''; }
     await renderScreen();
+    return;
+  }
+  if (act === 'open-lightbox') {
+    await openDarkPhoneLightbox(el);
     return;
   }
   if (act === 'refresh-ui') { invalidateMvuCache(); harvestDarkmsgsFromChat(); showToast('已同步最新 MVU 与暗网状态'); await renderScreen(); return; }
@@ -465,12 +661,21 @@ async function handleAction(el) {
   /* --- Archive Actions --- */
   if (act === 'archive-filter') { ui.archiveFilter = el.dataset.val; await renderScreen(); return; }
   if (act === 'archive-open-char') {
+    ui.archiveReturnApp = el.dataset.from || (ui.app !== 'archive' ? ui.app : '');
     ui.app = 'archive';
     ui.archiveChar = el.dataset.name || '';
     await renderScreen();
     return;
   }
-  if (act === 'archive-back') { ui.archiveChar = ''; await renderScreen(); return; }
+  if (act === 'archive-back') {
+    ui.archiveChar = '';
+    if (ui.archiveReturnApp) {
+      ui.app = ui.archiveReturnApp;
+      ui.archiveReturnApp = '';
+    }
+    await renderScreen();
+    return;
+  }
   if (act === 'archive-rescan-wb') {
     await refreshParsedWorldbook(true);
     const list = await preloadWorldbookCharacters(true);
@@ -874,7 +1079,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v2.5.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v2.6.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -1122,7 +1327,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); });
       }
-      console.log('[Sakurain DarkPhone OS v2.5.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v2.6.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) renderScreen(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

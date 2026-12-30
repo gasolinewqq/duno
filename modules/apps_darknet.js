@@ -854,22 +854,23 @@ export function renderAuctionApp() {
     </div>
     ${items.length === 0 ? `<div class="dp-empty">拍卖场尚未开拍，点击上方按钮生成本场绝密拍品</div>` : items.map(it => `
       <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}">
-        <div class="dp-shop-top">
-          <div style="min-width:0;flex:1 1 170px">
+        <div class="dp-auction-head">
+          <div style="min-width:0;flex:1">
             <div class="dp-card-title">${esc(it.name)}</div>
             <div class="dp-sub">当前叫价人：${esc(it.bidder || '暗网匿名席位')}</div>
           </div>
-          <div class="dp-shop-price">${it.price} 暗网点</div>
+          <div class="dp-shop-price" style="flex:0 0 auto;white-space:nowrap">${it.price} 暗网点</div>
         </div>
         <div class="dp-shop-desc">${esc(it.desc)}</div>
-        <div class="dp-shop-foot">
+        <div class="dp-row" style="justify-content:space-between;align-items:center;margin-top:9px">
           <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}">${it.sold ? '已成交落槌' : '竞价中'}</span>
-          ${it.sold ? '' : `
-            <div class="dp-row">
-              <button class="dp-btn sm" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 暗网点</button>
-              <button class="dp-btn gold sm" data-act="auction-buyout" data-id="${it.id}">一口价 ${it.price + 6} 暗网点拿下</button>
-            </div>`}
+          <span class="dp-sub">${it.sold ? '已入主角物品栏' : `一口价仅需 ${it.price + 6} 点`}</span>
         </div>
+        ${it.sold ? '' : `
+          <div class="dp-grid-2" style="margin-top:8px">
+            <button class="dp-btn sm" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 点</button>
+            <button class="dp-btn gold sm" data-act="auction-buyout" data-id="${it.id}">一口价 ${it.price + 6} 点</button>
+          </div>`}
       </div>`).join('')}
   `;
 }

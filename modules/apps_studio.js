@@ -164,7 +164,7 @@ export async function renderLorebookApp(ui) {
               <button class="dp-btn sm" data-act="wb-select-none">清空</button>
             </div>
           </div>
-          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：大世界书全选可达数十万 Token！建议只点「推荐核心」，抽签库与角色库已由本地引擎自动读取，不占额外 Token。</div>
+          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」已默认勾选《世界观/总纲》《身体法则与着装》《学院结构》《里·樱华暗网》《五阶战力与六大职业》等核心世界观（约 2~2.5 万 Token）；而 <b>EJS_世界动态控制器（~11.8万 Token 纯JS模板代码）</b> 与 <b>在籍角色名录</b> 已由本地引擎直读解析，不默认勾选以防 API 爆 Token 或干扰输出（如有需要也可手动勾选）。</div>
           <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
           <div class="dp-entry-list" style="max-height:360px">
             ${filteredEntries.slice(0, 140).map(e => `
