@@ -1440,6 +1440,24 @@ function buildConstantMissionDetailBlock(route, expanded, sd, st) {
   };
 }
 
+export const GUIDE_INTENSITIES = {
+  seed: {
+    label: '只铺垫',
+    caption: '只埋伏笔与暗示，暂不让事件正面发生',
+    directive: '目前只埋伏笔与暗示（异样的细节、巧合、欲言又止），不让事件正面发生，也不揭示任何真相。'
+  },
+  normal: {
+    label: '自然推进',
+    caption: '每个场景向目标靠近一小步，时机成熟时自然引发',
+    directive: '每个场景让事态向目标靠近一小步，铺垫成熟时自然引发，不必拖延也不必急于求成。'
+  },
+  push: {
+    label: '尽快引爆',
+    caption: '在接下来一两个场景内让事件正面发生',
+    directive: '在接下来一至两个场景内让事件正面发生；仍须立足于已有铺垫，使其显得必然而非突兀。'
+  }
+};
+
 export function buildGuideStagePromptText(guide) {
   if (!guide || !guide.active || guide.paused) return '';
   const stages = Array.isArray(guide.stages) ? guide.stages : [];
@@ -1447,12 +1465,15 @@ export function buildGuideStagePromptText(guide) {
   const cur = stages[idx];
   if (!cur) return '';
   const next = stages[idx + 1] || null;
+  const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
+  const intObj = GUIDE_INTENSITIES[intKey];
   const lines = [
     '<darkphone_director_beat>',
     `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
     cur.goal ? `• 本幕推进目标与前置物品：${cur.goal}` : '',
     cur.anchorPrompt ? `• 本幕导演锚定指令（最高优先执行）：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 本幕行动指令：\n${cur.actionPrompt}` : ''),
     cur.outline ? `• 本幕 120 帧 4K 微链分拍参考：\n${cur.outline}` : '',
+    `节奏（${intObj.label}）：${intObj.directive}`,
     next
       ? `• 防抢跑硬边界：本回复只允许扎实演完【第 ${idx + 1} 幕】，严禁提前跳入或演完下一幕【${next.stageName || `第${idx + 2}幕`}】！写完本幕收尾钩子即停，等待玩家在悬浮小窗确认进入下一幕。`
       : `• 终幕收网要求：本幕为最终幕（第 ${stages.length}/${stages.length} 幕），请完整呈现高潮收网、委托验收与长线余波！`,
@@ -1533,6 +1554,7 @@ export function startDeduceGuideFromExpanded(startIdx = 0) {
     paused: false,
     minimized: false,
     expandedPreview: false,
+    intensity: 'normal',
     title: expanded.细纲标题 || route?.路线名 || '系统推演引导',
     missionTitle,
     missionDetailText,
@@ -1592,6 +1614,17 @@ export function toggleDeduceGuidePreview() {
   return g;
 }
 
+export function setDeduceGuideIntensity(intensity) {
+  if (!GUIDE_INTENSITIES[intensity]) return null;
+  const st = loadPhoneState();
+  const g = st.deduceGuide;
+  if (!g || !g.active) return null;
+  g.intensity = intensity;
+  savePhoneState(st);
+  syncDeduceGuideInjection(g);
+  return g;
+}
+
 export function stopDeduceGuide() {
   const st = loadPhoneState();
   st.deduceGuide = null;
@@ -1605,72 +1638,73 @@ export function renderGuideHudHtml(guide) {
   const idx = Math.max(0, Math.min(total - 1, Number(guide.currentIdx) || 0));
   const cur = guide.stages[idx] || {};
   const isLast = idx >= total - 1;
-  const statusDot = guide.paused ? '⏸ 已暂停' : '● 注入中';
-  const statusCls = guide.paused ? 'gold' : 'emerald';
+  const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
+  const intObj = GUIDE_INTENSITIES[intKey];
+  const injectedPreview = buildGuideStagePromptText(guide) || String(cur.anchorPrompt || cur.actionPrompt || '');
 
   if (guide.minimized) {
     return `
-      <div class="dp-guide-pill" data-act="deduce-guide-toggle-min" title="点击展开暗网导演悬浮引导小窗">
+      <div class="dp-guide-pill" data-act="deduce-guide-toggle-min" title="点击展开剧情引导小窗">
         <span class="dp-guide-pill-dot ${guide.paused ? 'paused' : ''}"></span>
-        <span>🎬 引导 ${idx + 1}/${total}</span>
-        <span style="opacity:.78;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.stageName || '')}</span>
+        <span>🧭 引导 ${idx + 1}/${total}</span>
+        <span style="opacity:.82;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.stageName || '')}</span>
       </div>
     `;
   }
 
   return `
     <div class="dp-guide-card">
-      <div class="dp-guide-head" id="dp-guide-drag-handle" title="可按住拖动位置">
+      <div class="dp-guide-head" id="dp-guide-drag-handle" title="按住此处拖动悬浮引导窗">
         <div style="min-width:0;flex:1">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
-            <span style="font-weight:800;font-size:12px;color:#fbcfe8">🎬 导演悬浮引导</span>
-            <span class="dp-badge ${statusCls}" style="font-size:10px">${statusDot}</span>
+            <span style="font-size:13px">🧭</span>
+            <span class="dp-guide-pill-badge">${guide.paused ? '已暂停' : '引导中'}</span>
             <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
+            <span style="font-weight:700;font-size:11.5px;color:#f8fafc;min-width:0;overflow-wrap:anywhere">${esc(cur.stageName || `第 ${idx + 1} 幕`)}</span>
           </div>
-          <div class="dp-sub" style="margin-top:2px;font-size:10.5px;color:#fde68a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-            📌 恒定任务：${esc(guide.missionTitle || guide.title || '长线任务')}
+          <div class="dp-sub" style="margin-top:2px;font-size:10.5px;color:#fde68a;line-height:1.35">
+            📌 ${esc(guide.missionTitle || guide.title || '长线任务')}${cur.goal ? ` · 🎯 ${esc(cur.goal)}` : ''}
           </div>
         </div>
         <div style="display:flex;gap:4px;flex-shrink:0">
           <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="guide-open-phone" title="打开暗网手机系统推演">📱</button>
           <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-toggle-min" title="收起成小胶囊">━</button>
-          <button class="dp-btn danger sm" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-stop" title="结束引导并清空注入">✕</button>
         </div>
       </div>
 
       <div class="dp-guide-body">
-        <div style="font-weight:700;color:#e0f2fe;font-size:12px;margin-bottom:3px">${esc(cur.stageName || `第 ${idx + 1} 幕`)}${cur.rounds ? ` <span style="color:#c4b5fd;font-weight:500;font-size:10.5px">(${esc(cur.rounds)})</span>` : ''}</div>
-        ${cur.goal ? `<div class="dp-sub" style="color:#9ee8c7;font-size:10.5px;margin-bottom:5px;line-height:1.45">🎯 ${esc(cur.goal)}</div>` : ''}
-
-        <div class="dp-guide-slots">
-          <div class="dp-guide-slot-tag"><span>📌 任务详情槽</span><b>恒定锁死</b></div>
-          <div class="dp-guide-slot-tag active"><span>🎬 导演锚点槽</span><b>第 ${idx + 1} 幕</b></div>
+        <div class="dp-guide-int-row">
+          ${Object.entries(GUIDE_INTENSITIES).map(([k, item]) => `
+            <button type="button" class="dp-guide-int-btn ${intKey === k ? 'active' : ''}" data-act="deduce-guide-intensity" data-val="${k}">${esc(item.label)}</button>
+          `).join('')}
         </div>
+        <div class="dp-guide-caption">${esc(intObj.caption)}${guide.paused ? '（当前已暂停注入）' : ''}</div>
 
         <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(cur.anchorPrompt || cur.actionPrompt || '')}</textarea>
         <textarea id="dp-guide-cur-mission-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(guide.missionDetailText || '')}</textarea>
 
+        <div class="dp-guide-actions">
+          <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>
+          <button type="button" class="dp-guide-mini" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
+          <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
+          <span style="flex:1 1 auto"></span>
+          <button type="button" class="dp-guide-mini done" data-act="deduce-guide-complete-act" title="${isLast ? '完成全部引导' : '当前幕完成并进入下一幕'}">${isLast ? '完成' : `完成(${idx + 1}/${total})`}</button>
+          <button type="button" class="dp-guide-mini drop" data-act="deduce-guide-stop" title="放弃并停止引导">放弃</button>
+        </div>
+
         ${guide.expandedPreview ? `
           <div class="dp-guide-preview">
-            <div style="color:#fde68a;font-weight:700;font-size:10.5px;margin-bottom:3px">【当前注入 · 第 ${idx + 1} 幕导演锚定提示词】</div>
-            <div style="white-space:pre-wrap;font-size:10.5px;line-height:1.5;color:#e0f2fe">${esc(cur.anchorPrompt || cur.actionPrompt || '无')}</div>
-            <div style="color:#fbcfe8;font-weight:700;font-size:10.5px;margin:7px 0 3px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)">【恒定注入 · 任务全详情与相关人物（切幕不变）】</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap">
+              <span style="color:#5eead4;font-weight:700;font-size:10.5px">【当前注入 · 第 ${idx + 1} 幕（${esc(intObj.label)}）】</span>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="dp-guide-mini" data-act="copy-text" data-from-id="dp-guide-cur-anchor-copy">复制</button>
+                <button type="button" class="dp-guide-mini" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">⚡ 填框</button>
+              </div>
+            </div>
+            <div style="white-space:pre-wrap;font-size:10.8px;line-height:1.5;color:#e0f2fe">${esc(injectedPreview)}</div>
+            <div style="color:#fbcfe8;font-weight:700;font-size:10.5px;margin:7px 0 3px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.1)">【恒定注入 · 任务全详情与相关人物】</div>
             <div style="white-space:pre-wrap;font-size:10.5px;line-height:1.48;color:#fde68a">${esc(guide.missionDetailText || '')}</div>
           </div>` : ''}
-
-        <div style="display:flex;gap:5px;margin-top:7px">
-          <button class="dp-btn ${isLast ? 'gold' : 'emerald'} sm" style="flex:1;font-weight:800" data-act="deduce-guide-complete-act">
-            ${isLast ? '🏆 全部幕次完成 · 结束引导' : `✅ 第${idx + 1}幕完成 → 跳第${idx + 2}幕`}
-          </button>
-        </div>
-
-        <div class="dp-row" style="margin-top:5px;gap:4px">
-          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
-          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
-          <button class="dp-btn sm" style="padding:3px 7px;font-size:10.5px" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '收起预览' : '👁 预览注入'}</button>
-          <button class="dp-btn primary sm" style="padding:3px 7px;font-size:10.5px" data-act="copy-text" data-from-id="dp-guide-cur-anchor-copy">${ico('copy')}复制</button>
-          <button class="dp-btn gold sm" style="padding:3px 7px;font-size:10.5px" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">⚡ 填框</button>
-        </div>
       </div>
     </div>
   `;

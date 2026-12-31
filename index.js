@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.2 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.3 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -47,7 +47,7 @@ import {
   saveDeduceToMvu,
   syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
-  stopDeduceGuide, renderGuideHudHtml,
+  stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -1250,7 +1250,7 @@ async function handleAction(el) {
     return;
   }
 
-  if (act === 'close-phone') { ui.open = false; await renderScreen({ force: true }); return; }
+  if (act === 'close-phone') { ui.open = false; await renderScreen({ force: true }); renderGuideHud(); return; }
   if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen({ force: true }); return; }
   if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen({ force: true }); return; }
   if (act === 'open-app') {
@@ -2491,15 +2491,27 @@ async function handleAction(el) {
   }
   if (act === 'guide-open-phone') {
     ui.open = true;
-    ui.activeApp = 'deduce';
+    ui.app = 'deduce';
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-guide-intensity') {
+    const val = el.dataset.val || 'normal';
+    const g = setDeduceGuideIntensity(val);
+    renderGuideHud();
+    if (g) showToast(`已切换节奏：${val === 'seed' ? '只铺垫' : (val === 'push' ? '尽快引爆' : '自然推进')}`);
     return;
   }
   if (act === 'deduce-guide-start') {
     try {
       const startIdx = Number(el.dataset.idx) || 0;
       const g = startDeduceGuideFromExpanded(startIdx);
+      const c = loadConfig();
+      if (c.guideHudPos) { c.guideHudPos = null; saveConfig(c); }
+      const existingHud = document.getElementById('dp-guide-hud');
+      if (existingHud) { existingHud.style.left = 'auto'; existingHud.style.top = '64px'; existingHud.style.right = '12px'; existingHud.style.bottom = 'auto'; }
       ui.fsChatMode = '';
+      await renderFullscreenOverlay();
       ui.open = false;
       await renderScreen({ force: true });
       renderGuideHud();
@@ -2509,7 +2521,12 @@ async function handleAction(el) {
   }
   if (act === 'deduce-guide-show') {
     toggleDeduceGuideMin(true);
+    const c = loadConfig();
+    if (c.guideHudPos) { c.guideHudPos = null; saveConfig(c); }
+    const existingHud = document.getElementById('dp-guide-hud');
+    if (existingHud) { existingHud.style.left = 'auto'; existingHud.style.top = '64px'; existingHud.style.right = '12px'; existingHud.style.bottom = 'auto'; }
     ui.fsChatMode = '';
+    await renderFullscreenOverlay();
     ui.open = false;
     await renderScreen({ force: true });
     renderGuideHud();
@@ -3443,10 +3460,15 @@ function renderGuideHud() {
     });
     document.body.appendChild(hud);
   }
+  ensureDarkPhoneStyles();
+  hud.style.position = 'fixed';
   hud.style.display = 'block';
+  hud.style.visibility = 'visible';
+  hud.style.opacity = '1';
+  hud.style.pointerEvents = 'auto';
   hud.style.zIndex = '2147483500';
   hud.innerHTML = renderGuideHudHtml(guide);
-  // Ensure HUD is always clamped inside visible viewport (even after screen resize / keyboard / orientation change)
+  // Ensure HUD is always clamped inside visible viewport (default top-right like Story-Oracle #so-plan-float)
   if (hud.style.left && hud.style.left !== 'auto') {
     const curL = parseInt(hud.style.left, 10);
     const curT = parseInt(hud.style.top, 10);
@@ -3454,16 +3476,20 @@ function renderGuideHud() {
     const maxT = Math.max(8, window.innerHeight - Math.max(48, hud.offsetHeight || 120) - 8);
     if (!Number.isFinite(curL) || !Number.isFinite(curT) || curL < 0 || curT < 0 || curL > maxL + 40 || curT > maxT + 40) {
       hud.style.left = 'auto';
-      hud.style.top = 'auto';
+      hud.style.top = '64px';
       hud.style.right = '12px';
-      hud.style.bottom = '84px';
+      hud.style.bottom = 'auto';
     } else {
       hud.style.left = Math.max(8, Math.min(maxL, curL)) + 'px';
       hud.style.top = Math.max(8, Math.min(maxT, curT)) + 'px';
+      hud.style.right = 'auto';
+      hud.style.bottom = 'auto';
     }
   } else {
+    hud.style.left = 'auto';
+    hud.style.top = '64px';
     hud.style.right = '12px';
-    hud.style.bottom = '84px';
+    hud.style.bottom = 'auto';
   }
 
   // Attach drag to header or pill
@@ -3522,7 +3548,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.2)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.3)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4023,7 +4049,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.2] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.3] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
