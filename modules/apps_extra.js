@@ -629,10 +629,64 @@ function collectActiveBountiesDetail(sd, st) {
   return out;
 }
 
+export const DEDUCE_MODE_META = {
+  bounty: { id: 'bounty', label: '🎯 任务攻坚', desc: '围绕进行中暗网委托、相关人物与跨天多次性爱叠破25堕落' },
+  character: { id: 'character', label: '👥 自由人物线', desc: '脱离暗网委托限制，自选任意任务外角色推演专属多场×每场2~3幕剧情' },
+  story: { id: 'story', label: '🎬 自由剧情', desc: '自由输入任意脑洞事件（停电夜/温泉/社团暴走/修罗场等）导演多场戏码' }
+};
+
+export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——追问“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”';
+
+export function getDeduceConfig(stArg = null) {
+  const st = stArg || loadPhoneState();
+  const c = st.deduceConfig && typeof st.deduceConfig === 'object' ? st.deduceConfig : {};
+  return {
+    mode: ['bounty', 'character', 'story'].includes(c.mode) ? c.mode : 'bounty',
+    selectedChars: Array.isArray(c.selectedChars) ? c.selectedChars.filter(Boolean) : [],
+    supportChars: Array.isArray(c.supportChars) ? c.supportChars.filter(Boolean) : [],
+    storySeed: String(c.storySeed || '')
+  };
+}
+
+export function saveDeduceConfig(patch = {}) {
+  const st = loadPhoneState();
+  const cur = getDeduceConfig(st);
+  st.deduceConfig = {
+    mode: ['bounty', 'character', 'story'].includes(patch.mode) ? patch.mode : cur.mode,
+    selectedChars: Array.isArray(patch.selectedChars) ? [...new Set(patch.selectedChars.filter(Boolean))] : cur.selectedChars,
+    supportChars: Array.isArray(patch.supportChars) ? [...new Set(patch.supportChars.filter(Boolean))] : cur.supportChars,
+    storySeed: patch.storySeed !== undefined ? String(patch.storySeed) : cur.storySeed
+  };
+  savePhoneState(st);
+  return st.deduceConfig;
+}
+
+function summarizeSelectedCharacters(names = [], sd = {}) {
+  if (!Array.isArray(names) || !names.length) return [];
+  const all = collectUnifiedCharacters();
+  const byName = new Map(all.map(c => [c.name, c]));
+  const mvuChars = sd.魔导士 || {};
+  return names.map(nm => {
+    const u = byName.get(nm) || null;
+    const m = mvuChars[nm] || null;
+    return {
+      姓名: nm,
+      身份: u?.role || m?.身份 || m?.社团职务 || '',
+      境界: u?.rank || m?.境界 || m?.魔导阶级 || '',
+      身高三围: u?.body || [m?.体型?.身高cm ? `${m.体型.身高cm}cm` : '', m?.体型?.三围 || '', m?.体型?.罩杯 ? `${m.体型.罩杯}杯` : ''].filter(Boolean).join('/') || '',
+      性格特点: u?.personality || (m?.性格 ? `${m.性格.底色 || ''}/${m.性格.主色调 || ''}/${m.性格.反差主打方向 || ''}` : ''),
+      当前衣着: m?.衣着 || u?.outfit || '',
+      当前状态: m ? { 好感: m.好感值 ?? m.好感度 ?? 0, 堕落值: m.堕落值 ?? 0, 性欲值: m.性欲值 ?? 0, 关系: m.关系 || '' } : '世界书/档案人物（尚未正式入账MVU，可直接按人设切入）',
+      弱点与特色: u?.weakness || m?.把柄 || ''
+    };
+  });
+}
+
 export function buildDeduceContextPayload(extraFocus = '') {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const cfg = loadConfig();
+  const dCfg = getDeduceConfig(st);
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const recentChat = getRecentChatExcerpt(count);
   const lwb = readLittleWhiteBoxMemory();
@@ -666,21 +720,34 @@ export function buildDeduceContextPayload(extraFocus = '') {
   };
 
   const activeBounties = collectActiveBountiesDetail(sd, st);
+  const selectedTargetsDetail = summarizeSelectedCharacters(dCfg.selectedChars, sd);
+  const supportCharsDetail = summarizeSelectedCharacters(dCfg.supportChars, sd);
   const bagItems = Array.isArray(sd.主角?.物品栏) ? sd.主角.物品栏 : (sd.主角?.物品栏 && typeof sd.主角.物品栏 === 'object' ? Object.keys(sd.主角.物品栏) : []);
   const marketKeyItems = MARKET_CATALOG
     .filter(x => x.cat !== '高定全套礼盒')
     .slice(0, 22)
     .map(x => `${x.name}(${x.cost}点/声望${x.rep}:${x.desc.slice(0, 42)})`);
 
+  const modeGuideline = dCfg.mode === 'character'
+    ? `【当前为：自由人物线模式（非暗网委托！）】严禁硬绑暗网委托或堕落25验收线！请围绕玩家选定的核心角色（${dCfg.selectedChars.join('、') || '按正文在场角色自选'}）与可选配角（${dCfg.supportChars.join('、') || '可灵活引入相关人物'}）设计多场次×每场2~3幕的专属剧情；${VULGAR_RECONSTRUCT_RULE}`
+    : dCfg.mode === 'story'
+      ? `【当前为：自由剧情 / 事件导演模式（非暗网委托！）】严禁硬绑暗网委托或堕落25验收线！请纯粹围绕玩家输入的自由剧情种子「${dCfg.storySeed || extraFocus || '未填写，按当前正文自由发挥高能事件'}」设计4条风格截然不同的多场次×每场2~3幕路线；${VULGAR_RECONSTRUCT_RULE}`
+      : `【当前为：任务攻坚模式】围绕进行中暗网委托、相关人物与跨天多次性爱把目标堕落值稳步叠破 25+ 去羞耻线后完成委托（严禁一天一次速通25堕落！）；${VULGAR_RECONSTRUCT_RULE}`;
+
   return {
+    mode: dCfg.mode,
     contextCount: count,
     forbiddenCount: forbiddenRoutes.length,
     activeBountiesCount: activeBounties.length,
     payload: {
-      推演最高总纲与任务铁律: '【唯一最高目的 · 绝对禁止温和 · 严禁一天强行速通25堕落】所有推演与完成任务的步骤，落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——核心只追问：怎么才能够不择手段地提升好感、尽快和她们发生性爱，并通过跨越好几天、好几次不同场景与花样的反复性爱开发把目标堕落值稳步推到 25 以上！堕落值绝不是一天或一次就能干满的，严禁急于求成强行一天通关；只有经过多日多次开操把堕落值推到 >= 25，才能压碎她们的羞耻心、满足任务条件顺利完成委托。绝对禁止温和、绝对禁止纯爱清水与礼貌慢热！',
+      推演模式: dCfg.mode === 'character' ? '自由人物线（任务外人物）' : dCfg.mode === 'story' ? '自由剧情/事件导演' : '任务攻坚（暗网委托）',
+      推演最高总纲与任务铁律: `${modeGuideline} 必须将「场次（时间/地点）」与「幕数」拆开——每次性交必须拆成2~3幕，每幕必须包含6~7条互不重复的恶俗微链/链中链，并在每幕结尾给玩家留出「A就此结束离去 / B意犹未尽原地继续 / C突发变数」选择！`,
+      自由模式自选核心人物: dCfg.mode !== 'bounty' ? (selectedTargetsDetail.length ? selectedTargetsDetail : '未指定（可从正文/在场魔导士自选）') : '（当前为任务攻坚模式）',
+      自由模式自选相关配角: dCfg.mode !== 'bounty' && supportCharsDetail.length ? supportCharsDetail : '无额外指定',
+      自由剧情种子或事件要求: dCfg.mode === 'story' ? (dCfg.storySeed || extraFocus || '无') : '（当前非自由剧情模式）',
       读取条数设定: count,
-      玩家本次重点指示: String(extraFocus || '').trim() || '无额外限定（以不择手段提升好感、跨天多次换花样开操把目标堕落值稳步叠破25解除羞耻心完成任务为唯一目的；绝对禁止温和，也严禁一天速通）',
-      严禁重复的已有路线黑名单: forbiddenRoutes.length ? forbiddenRoutes : '无（可自由原创 4 条多阶段路线）',
+      玩家本次重点指示: String(extraFocus || '').trim() || (dCfg.mode === 'story' ? (dCfg.storySeed || '围绕剧情种子自由导演多场次高张力剧本') : '反千篇一律、按原生性格与环境原创差异化玩法；每次性交拆2~3幕、每幕6~7条恶俗微链并留结尾A/B/C选择'),
+      严禁重复的已有路线黑名单: forbiddenRoutes.length ? forbiddenRoutes : '无（可自由原创 4 条多场次路线）',
       最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
       小白X正文记忆摘要: {
         已连接: !!lwb?.connected,
@@ -699,7 +766,9 @@ export function buildDeduceContextPayload(extraFocus = '') {
         日期: sd.学园?.当前日期, 时段: sd.学园?.当前时段, 地点: sd.学园?.当前地点, 危机程度: sd.学园?.危机程度,
         距大考日: sd.学园?.距下次大考日, 在场魔导士: sd.学园?.在场魔导士, 社团: sd.社团?.主社团
       },
-      进行中暗网委托详情: activeBounties.length ? activeBounties : '暂无进行中暗网委托（可围绕正文在场角色与核心伏笔设计多阶段路线）',
+      进行中暗网委托详情: dCfg.mode === 'bounty'
+        ? (activeBounties.length ? activeBounties : '暂无进行中暗网委托（可围绕正文在场角色与核心伏笔设计多场次路线）')
+        : '（当前处于自由模式，不强绑暗网委托）',
       魔导士详细状态: Object.fromEntries(Object.entries(sd.魔导士 || {}).slice(0, 16)),
       系统推演与魔核: { 系统推演态势: dedSlim, 异界纯阳魔核: sd.魔核?.异界纯阳魔核 },
       暗网情报目标: Object.keys(sd.暗网情报库 || {}).slice(0, 10)
@@ -886,12 +955,14 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}) {
               </div>
               <div class="dp-row" style="gap:4px">
                 <button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-stage" data-idx="${si}">${stageCollapsed ? '▶ 展开' : '▼ 折叠'}</button>
-                <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制整幕</button>
+                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（每幕6~7条全新恶俗微链）并同步悬浮窗">➕ 本幕再续两幕</button>
+                <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制</button>
                 <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入并进入正文">▶ 从此幕引导</button>
               </div>
             </div>
             <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
             ${stageCollapsed ? (seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">🎯 ${esc(seg.推进目标与所需物品)}</div>` : '') : `
+              ${seg.场景锚点 ? `<div class="dp-sub" style="color:#93c5fd;margin-bottom:4px"><b>📍 场景时间锚点：</b>${esc(seg.场景锚点)}</div>` : ''}
               ${seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:6px"><b>🎯 本幕目标与前置物品：</b>${esc(seg.推进目标与所需物品)}</div>` : ''}
               ${seg['120帧4K分拍细纲'] ? `
                 <div class="dp-deduce-block" style="margin-bottom:7px">
@@ -959,6 +1030,7 @@ export function renderDeduceApp(ui) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const cfg = loadConfig();
+  const dCfg = getDeduceConfig(st);
   const ded = sd.系统推演 || {};
   const core = (sd.魔核 && sd.魔核.异界纯阳魔核) || {};
   const mvuRoutes = Array.isArray(ded.平行路线) ? ded.平行路线 : [];
@@ -974,28 +1046,80 @@ export function renderDeduceApp(ui) {
   const collapsedRoutes = ui.deduceCollapsedRoutes || {};
   const routeList = (routesData && Array.isArray(routesData.推演路线)) ? routesData.推演路线 : [];
   const allRoutesCollapsed = routeList.length > 0 && routeList.every((_, i) => !!collapsedRoutes[i]);
+  const modeMeta = DEDUCE_MODE_META[dCfg.mode] || DEDUCE_MODE_META.bounty;
+
+  // Searchable character picker list for free modes
+  const charQuery = String(ui.deduceCharSearch || '').trim().toLowerCase();
+  const allChars = (dCfg.mode !== 'bounty')
+    ? collectUnifiedCharacters().filter(c => {
+      if (!c || !c.name) return false;
+      if (!charQuery) return true;
+      return `${c.name} ${c.role || ''} ${c.rank || ''} ${c.personality || ''}`.toLowerCase().includes(charQuery);
+    }).slice(0, 36)
+    : [];
 
   return `
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div style="min-width:0;flex:1">
-          <div class="dp-card-title">系统推演 · 剧情参谋 × 120帧4K导演室</div>
-          <div class="dp-sub">已读正文最近 <b style="color:#bae6fd">${ctxCount} 条</b> + 小白X记忆 + 进行中委托 <b style="color:#fde68a">${activeBounties.length} 单</b> + 物品栏/黑市道具 + 120帧微链规则。</div>
+          <div class="dp-card-title">系统推演 · 三模式参谋 × 120帧4K导演室</div>
+          <div class="dp-sub">已读正文最近 <b style="color:#bae6fd">${ctxCount} 条</b> + 小白X记忆 + 每次性交拆 <b>2~3幕</b> + 每幕 <b>6~7条恶俗微链</b> + 结尾留 <b>离去/继续</b> 选择。</div>
         </div>
         <span class="dp-badge ${sd.学园?.危机程度 === '致命' || sd.学园?.危机程度 === '危险' ? 'danger' : 'emerald'}" style="flex:0 0 auto">${esc(sd.学园?.危机程度 || '安全')}</span>
       </div>
-      <div class="dp-kv" style="margin-top:8px">
-        <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}% · 已内射 ${core.已内射人数 ?? 0} 人</div>
-        <div style="color:#a7f3d0"><b>当前底牌：</b>${esc(ded.当前底牌 || '异界纯阳魔核潜伏期')}</div>
-        <div style="color:#fda4af"><b>红线警报：</b>${esc(ded.红线警报 || '暂无高危暴露威胁')}</div>
-        <div style="color:#fde68a"><b>进行中委托（堕落≥25去羞耻验收线）：</b>${activeBounties.length ? activeBounties.map(b => `${esc(b.目标人物)}(堕落${b.当前堕落值}/25${b.距堕落25缺口 > 0 ? '·差' + b.距堕落25缺口 : '·已破25'})`).join('、') : '暂无（按当前正文局势推演开操轰穿25堕落）'}</div>
+
+      <div class="dp-mode-tabs" role="tablist" aria-label="系统推演模式">
+        ${Object.values(DEDUCE_MODE_META).map(m => `
+          <button type="button" class="dp-mode-tab ${dCfg.mode === m.id ? 'active' : ''}" data-act="deduce-set-mode" data-val="${m.id}">${esc(m.label)}</button>
+        `).join('')}
       </div>
+      <div class="dp-sub" style="margin-bottom:6px;color:#cbd5e1">${esc(modeMeta.desc)}</div>
+
+      ${dCfg.mode === 'bounty' ? `
+        <div class="dp-kv" style="margin-top:6px">
+          <div><b>异界纯阳魔核：</b>${esc(core.层级 || '无阶(Lv.0)')} · 熟练度 ${core.熟练度 ?? 0}% · 已内射 ${core.已内射人数 ?? 0} 人</div>
+          <div style="color:#a7f3d0"><b>当前底牌：</b>${esc(ded.当前底牌 || '异界纯阳魔核潜伏期')}</div>
+          <div style="color:#fda4af"><b>红线警报：</b>${esc(ded.红线警报 || '暂无高危暴露威胁')}</div>
+          <div style="color:#fde68a"><b>进行中委托（堕落≥25去羞耻验收线）：</b>${activeBounties.length ? activeBounties.map(b => `${esc(b.目标人物)}(堕落${b.当前堕落值}/25${b.距堕落25缺口 > 0 ? '·差' + b.距堕落25缺口 : '·已破25'})`).join('、') : '暂无（可切换上方「自由人物线」或「自由剧情」）'}</div>
+        </div>
+      ` : ''}
+
+      ${dCfg.mode !== 'bounty' ? `
+        <div class="dp-kv" style="margin-top:6px;border-color:rgba(79,176,165,0.45)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+            <b style="color:#99f6e4">${dCfg.mode === 'character' ? '选择任务外目标人物（可多选，不绑暗网委托）' : '可选关联人物（留空则按正文在场人物自由发挥）'}</b>
+            ${(dCfg.selectedChars.length || dCfg.supportChars.length) ? `<button type="button" class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="deduce-clear-chars">清空已选</button>` : ''}
+          </div>
+          ${dCfg.selectedChars.length ? `<div class="dp-sub" style="margin-bottom:4px;color:#fde68a">核心人物：${dCfg.selectedChars.map(n => esc(n)).join('、')}</div>` : ''}
+          ${dCfg.supportChars.length ? `<div class="dp-sub" style="margin-bottom:4px;color:#c4b5fd">相关配角：${dCfg.supportChars.map(n => esc(n)).join('、')}</div>` : ''}
+          <input class="dp-input" id="dp-deduce-char-search" value="${esc(ui.deduceCharSearch || '')}" placeholder="搜索世界书 / 档案库 / MVU 角色姓名或身份..." style="margin-bottom:6px">
+          <div class="dp-char-picker">
+            ${allChars.length ? allChars.map(c => {
+              const isMain = dCfg.selectedChars.includes(c.name);
+              const isSup = dCfg.supportChars.includes(c.name);
+              return `
+                <button type="button" class="dp-char-chip ${isMain ? 'main' : (isSup ? 'sup' : '')}" data-act="deduce-toggle-char" data-name="${esc(c.name)}" title="点击切换：未选 → 核心人物 → 相关配角 → 取消">
+                  ${isMain ? '★' : (isSup ? '◇' : '＋')}${esc(c.name)}
+                </button>`;
+            }).join('') : `<div class="dp-sub">未搜到匹配角色（请检查世界书/档案库或清空关键词）</div>`}
+          </div>
+          <div class="dp-sub" style="margin-top:4px;font-size:10px;opacity:.8">点一下设为 <b>★核心人物</b>，再点设为 <b>◇相关配角</b>，第三次取消。</div>
+        </div>
+      ` : ''}
+
+      ${dCfg.mode === 'story' ? `
+        <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
+          <span class="dp-label">自由剧情种子 / 你想布置的事件</span>
+          <textarea class="dp-textarea" id="dp-deduce-story-seed" rows="3" style="min-height:66px" placeholder="例如：旧校舍晚自习突然停电，只有主角、风纪委员和她闺蜜困在器材室；或者温泉合宿夜的修罗场撞破；或者全社团 CAD 暗频同时暴走…">${esc(dCfg.storySeed || '')}</textarea>
+        </div>
+      ` : ''}
+
       <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">可选推演重点（默认全线按「恶俗大脑重构 × 不择手段拉好感开操轰穿25堕落 × 绝不温和」推演）</span>
-        <input class="dp-input" id="dp-deduce-focus" value="${esc(ui.deduceFocus || '')}" placeholder="如：优先不择手段把XX好感拉爆并下药/用把柄推倒轰穿25堕落、顺手串联另外几单任务">
+        <span class="dp-label">可选补充方向（已内置：恶俗大脑重构 × 每次性交2~3幕 × 每幕6~7条微链 × 反千篇一律）</span>
+        <input class="dp-input" id="dp-deduce-focus" value="${esc(ui.deduceFocus || '')}" placeholder="如：重点写丝袜/校服破绽与嘴硬反差、不要套上一场姿势、加入突击查岗刺激">
       </div>
       <div class="dp-row" style="gap:6px">
-        <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演 4 条多阶段深度战略路线</button>
+        <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演 4 条多场次路线</button>
         <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce" title="直接进入占满屏幕的导演室全屏讨论工作台">🖥️ 全屏讨论</button>
       </div>
     </div>
@@ -1354,6 +1478,56 @@ export const GUIDE_STAGE_PROMPT_KEY = 'sakurain_dp_guide_stage';
 let _guideRegisteredViaExtPrompt = false;
 
 function buildConstantMissionDetailBlock(route, expanded, sd, st) {
+  const dCfg = getDeduceConfig(st);
+  const lines = [];
+  lines.push('<darkphone_mission_anchor>');
+
+  if (dCfg.mode === 'character') {
+    const targets = summarizeSelectedCharacters(dCfg.selectedChars, sd);
+    const supports = summarizeSelectedCharacters(dCfg.supportChars, sd);
+    lines.push('【自由人物线恒定锚定（任务外专属线 · 全程生效，不绑暗网委托与堕落25门禁）】');
+    lines.push(`• 路线标题：${expanded?.细纲标题 || route?.路线名 || '自由人物专属长线'}`);
+    if (targets.length) {
+      lines.push('• 核心目标人物档案：');
+      targets.forEach((t, i) => {
+        lines.push(`  ${i + 1}. ${t.姓名}（${t.境界 || ''} · ${t.身份 || ''}）${t.身高三围 ? `｜身材:${t.身高三围}` : ''}${t.性格特点 ? `｜性格:${t.性格特点}` : ''}${t.弱点与特色 ? `｜弱点:${t.弱点与特色}` : ''}`);
+      });
+    }
+    if (supports.length) {
+      lines.push('• 相关配角档案（制造波折/利用/查岗刺激/双收）：');
+      supports.forEach((t, i) => {
+        lines.push(`  ${i + 1}. ${t.姓名}（${t.身份 || ''}）${t.性格特点 ? `｜性格:${t.性格特点}` : ''}`);
+      });
+    }
+    lines.push(`• 恶俗重构铁律：${VULGAR_RECONSTRUCT_RULE}`);
+    lines.push('• 硬性纪律：严禁千篇一律套模板，紧扣原生性格反差与当前场景道具原创推进；每次性交拆成多幕演透，每幕末尾留出离去/继续选择！');
+    lines.push('</darkphone_mission_anchor>');
+    return {
+      missionTitle: dCfg.selectedChars.length ? `自由线·${dCfg.selectedChars.join('/')}` : (expanded?.细纲标题 || '自由人物线'),
+      missionDetailText: lines.join('\n')
+    };
+  }
+
+  if (dCfg.mode === 'story') {
+    const targets = summarizeSelectedCharacters([...dCfg.selectedChars, ...dCfg.supportChars], sd);
+    lines.push('【自由剧情 / 事件导演恒定锚定（全程生效，不绑暗网委托）】');
+    lines.push(`• 剧情标题：${expanded?.细纲标题 || route?.路线名 || '自由导演事件'}`);
+    if (dCfg.storySeed) lines.push(`• 玩家核心事件设定：${dCfg.storySeed}`);
+    if (targets.length) {
+      lines.push('• 关联人物档案：');
+      targets.forEach((t, i) => {
+        lines.push(`  ${i + 1}. ${t.姓名}（${t.身份 || ''}）${t.身高三围 ? `｜身材:${t.身高三围}` : ''}${t.性格特点 ? `｜性格:${t.性格特点}` : ''}`);
+      });
+    }
+    lines.push(`• 恶俗重构铁律：${VULGAR_RECONSTRUCT_RULE}`);
+    lines.push('• 硬性纪律：忠实围绕玩家自定事件设定展开多场次×每场2~3幕推进，反千篇一律、绝不擅自跳时间线！');
+    lines.push('</darkphone_mission_anchor>');
+    return {
+      missionTitle: (dCfg.storySeed || expanded?.细纲标题 || '自由剧情导演').slice(0, 22),
+      missionDetailText: lines.join('\n')
+    };
+  }
+
   const bounties = collectActiveBountiesDetail(sd, st);
   const allMvuBounties = sd.暗网委托 || {};
   const routeRef = `${route?.对应委托或目标 || ''} ${route?.目标人物 || ''} ${expanded?.细纲标题 || ''}`;
@@ -1399,8 +1573,6 @@ function buildConstantMissionDetailBlock(route, expanded, sd, st) {
     }
   }
 
-  const lines = [];
-  lines.push('<darkphone_mission_anchor>');
   lines.push('【系统长线任务恒定锚定（任务完成前全程生效 · 正文必须严格遵守）】');
   if (matched) {
     lines.push(`• 委托标题：${matched.委托名}${matched.等级 ? `（${matched.等级}级）` : ''}`);
@@ -1467,16 +1639,20 @@ export function buildGuideStagePromptText(guide) {
   const next = stages[idx + 1] || null;
   const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
   const intObj = GUIDE_INTENSITIES[intKey];
+  const prevSameScene = idx > 0 ? stages[idx - 1] : null;
   const lines = [
     '<darkphone_director_beat>',
     `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
+    cur.sceneAnchor ? `• 当前时间/场景锚点（严禁擅自跳转！）：${cur.sceneAnchor}` : '',
     cur.goal ? `• 本幕推进目标与前置物品：${cur.goal}` : '',
+    `• 恶俗重构最高要求：${VULGAR_RECONSTRUCT_RULE}`,
+    `• 密度与防重复硬约束：本回复必须扎实展开 **6~7 条** 互不重复的恶俗化微链/链中链（紧扣角色原生性格、衣着破绽、场地物件与实时情绪${prevSameScene ? `；严禁重复上一幕「${prevSameScene.stageName || ''}」已用过的姿势与桥段` : ''}）！`,
     cur.anchorPrompt ? `• 本幕导演锚定指令（最高优先执行）：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 本幕行动指令：\n${cur.actionPrompt}` : ''),
     cur.outline ? `• 本幕 120 帧 4K 微链分拍参考：\n${cur.outline}` : '',
     `节奏（${intObj.label}）：${intObj.directive}`,
     next
-      ? `• 防抢跑硬边界：本回复只允许扎实演完【第 ${idx + 1} 幕】，严禁提前跳入或演完下一幕【${next.stageName || `第${idx + 2}幕`}】！写完本幕收尾钩子即停，等待玩家在悬浮小窗确认进入下一幕。`
-      : `• 终幕收网要求：本幕为最终幕（第 ${stages.length}/${stages.length} 幕），请完整呈现高潮收网、委托验收与长线余波！`,
+      ? `• 防抢跑与强制选择边界：本回复只允许扎实演完【第 ${idx + 1} 幕】，绝不擅自射完跳天或抢跑进入下一幕【${next.stageName || `第${idx + 2}幕`}】！必须在结尾停在高张力呼吸点，并给玩家留出明确选择：A【就此结束/离去】｜B【意犹未尽/原地继续（可在悬浮窗点「➕ 本幕再续两幕」）】｜C【突发变数（可选）】。`
+      : `• 终幕停顿与玩家选择：本幕为当前最后一幕（第 ${stages.length}/${stages.length} 幕），请写满 6~7 条微链爽感并在结尾留给玩家选择：A【就此收尾/验收】｜B【意犹未尽/原地再续两幕】！`,
     '</darkphone_director_beat>'
   ].filter(Boolean);
   return lines.join('\n');
@@ -1539,6 +1715,7 @@ export function startDeduceGuideFromExpanded(startIdx = 0) {
   const stages = rawStages.map((seg, i) => ({
     stageName: seg.阶段名 || `第 ${i + 1} 幕`,
     rounds: seg.预计回合 || '',
+    sceneAnchor: seg.场景锚点 || '',
     goal: seg.推进目标与所需物品 || '',
     outline: seg['120帧4K分拍细纲'] || '',
     actionPrompt: seg.行动指令版 || '',
@@ -1614,6 +1791,99 @@ export function toggleDeduceGuidePreview() {
   return g;
 }
 
+export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
+  const st = loadPhoneState();
+  const dState = st.deduceState || {};
+  const g = st.deduceGuide;
+  const expanded = dState.expanded;
+  const hasGuideStages = !!(g && g.active && Array.isArray(g.stages) && g.stages.length);
+  const segList = (expanded && Array.isArray(expanded.分段列表) && expanded.分段列表.length) ? expanded.分段列表 : null;
+  if (!segList && !hasGuideStages) throw new Error('当前没有可续写的幕次');
+
+  const refIdxRaw = afterIdxInput !== null && Number.isFinite(Number(afterIdxInput))
+    ? Number(afterIdxInput)
+    : (hasGuideStages ? Number(g.currentIdx) || 0 : 0);
+  const refLen = hasGuideStages ? g.stages.length : segList.length;
+  const refIdx = Math.max(0, Math.min(refLen - 1, refIdxRaw));
+
+  const curGuideStage = hasGuideStages ? g.stages[refIdx] : null;
+  const curSeg = segList ? (segList[Math.min(segList.length - 1, refIdx)] || {}) : null;
+  const sceneAnchor = (curGuideStage?.sceneAnchor || curSeg?.场景锚点 || '').trim()
+    || (curGuideStage?.stageName || curSeg?.阶段名 || '当前时间与场景');
+  const prevUsedDigest = (hasGuideStages ? g.stages : segList)
+    .slice(Math.max(0, refIdx - 2), refIdx + 1)
+    .map((s, i) => `【已演过·禁重复${i + 1}】${s.stageName || s.阶段名 || ''}：${String(s.outline || s['120帧4K分拍细纲'] || '').slice(0, 320)}`)
+    .join('\n');
+
+  const cfg = loadConfig();
+  const { payload } = buildDeduceContextPayload('原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）');
+  const sys = [
+    `你是《现代魔导学院》专职【原地加戏续写导演】！玩家对当前这一幕意犹未尽，要求你**保持原时间、原地点、原人物、原衣着与当前生理状态绝不跳转**，直接紧接当前幕末尾，就地扩写出 **2 个全新的续幕**！`,
+    `【绝对硬性铁律】`,
+    `1. **零时间跳跃**：两幕都必须留在同一个时间点与同一个场景内（如原为第1天·旧校舍，则两幕分别为「续幕A（第1天·旧校舍续）」和「续幕B（第1天·旧校舍再续）」），严禁切到下一天或别的场所！`,
+    `2. **恶俗大脑重构（每一条微链必过）**：${VULGAR_RECONSTRUCT_RULE}`,
+    `3. **每幕必须塞满 6~7 条全新恶俗化微链与链中链**：使用 \`[微链1]\` 至 \`[微链6/7]\` 的连贯动态流结构，穿插白话 \`(导演指令：...)\`，写满肉浪、黏液、湿热声响、身份反差与双向极致爽感！`,
+    `4. **严禁千篇一律重复上一幕**：你必须避开下方「已演过·禁重复」里已经用过的姿势、道具玩法、挑逗部位与口头禅，每一幕都必须拿出全新的变招与新的微意外转折！`,
+    `5. **每幕结尾必须留给玩家三选一**：\`A【就此结束/离去】｜B【意犹未尽/原地继续】｜C【突发变数（门外声响/查岗/闯入）】\`！`,
+    `严格返回单个合法 JSON 对象：`,
+    `{"新增幕次":[{"阶段名":"...（标明原场景续1/续2）","预计回合":"原地续演第1轮","场景锚点":"与原幕完全一致的时间与地点","推进目标与所需物品":"写明本续幕的加码目标及与上一幕的玩法差异点","120帧4K分拍细纲":"500~820字，必须完整含 [微链1]~[微链6/7] + (导演指令：...) + 末尾【本幕结尾玩家选择】A/B/C","行动指令版":"95~160字第一人称行动与台词（原地续演不跳天）","导演细纲锚定版":"200~320字本幕行动+[导演指令：...]（写死6~7条微链、反重复、不跳天、留A/B/C选择）"},{"阶段名":"...（原地续2）","预计回合":"原地续演第2轮","场景锚点":"...","推进目标与所需物品":"...","120帧4K分拍细纲":"500~820字，含全新 [微链1]~[微链6/7] + (导演指令：...) + 末尾A/B/C选择","行动指令版":"...","导演细纲锚定版":"..."}]}`
+  ].join('\n');
+
+  const userMsg = JSON.stringify({
+    当前时间场景锚点: sceneAnchor,
+    当前这一幕详情: {
+      幕名: curGuideStage?.stageName || curSeg?.阶段名 || '',
+      目标: curGuideStage?.goal || curSeg?.推进目标与所需物品 || '',
+      细纲: String(curGuideStage?.outline || curSeg?.['120帧4K分拍细纲'] || '').slice(0, 1200)
+    },
+    已演过严禁重复的桥段摘要: prevUsedDigest,
+    最近正文上下文: String(payload.最近正文对话上下文 || '').slice(-1600),
+    人物与恒定锚点: String(g?.missionDetailText || '').slice(0, 1000) || payload.自由模式自选核心人物
+  });
+
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(4200, Number(cfg.maxTokens) || 4600) });
+  const parsed = extractJsonBlock(raw);
+  const newRaw = Array.isArray(parsed?.新增幕次) ? parsed.新增幕次.slice(0, 2) : [];
+  if (newRaw.length < 1) throw new Error('未能解析续写的两幕 JSON，请重试');
+
+  const normalizedSegs = newRaw.map((seg, k) => ({
+    阶段名: seg.阶段名 || `${(curGuideStage?.stageName || curSeg?.阶段名 || `第${refIdx + 1}幕`).replace(/[（(].*$/, '')}·原地续${k + 1}`,
+    预计回合: seg.预计回合 || `续演${k + 1}`,
+    场景锚点: seg.场景锚点 || sceneAnchor,
+    推进目标与所需物品: seg.推进目标与所需物品 || '保持原时间场景加码续演（不跳天）',
+    '120帧4K分拍细纲': seg['120帧4K分拍细纲'] || seg.导演细纲 || '',
+    行动指令版: seg.行动指令版 || '',
+    导演细纲锚定版: seg.导演细纲锚定版 || seg.行动指令版 || ''
+  }));
+
+  const normalizedGuideStages = normalizedSegs.map(seg => ({
+    stageName: seg.阶段名,
+    rounds: seg.预计回合,
+    sceneAnchor: seg.场景锚点,
+    goal: seg.推进目标与所需物品,
+    outline: seg['120帧4K分拍细纲'],
+    actionPrompt: seg.行动指令版,
+    anchorPrompt: seg.导演细纲锚定版
+  }));
+
+  const stNow = loadPhoneState();
+  if (stNow.deduceState?.expanded && Array.isArray(stNow.deduceState.expanded.分段列表)) {
+    const ins = Math.max(0, Math.min(stNow.deduceState.expanded.分段列表.length, refIdx + 1));
+    stNow.deduceState.expanded.分段列表.splice(ins, 0, ...normalizedSegs);
+  }
+  if (stNow.deduceGuide && stNow.deduceGuide.active && Array.isArray(stNow.deduceGuide.stages)) {
+    const insG = Math.max(0, Math.min(stNow.deduceGuide.stages.length, refIdx + 1));
+    stNow.deduceGuide.stages.splice(insG, 0, ...normalizedGuideStages);
+    stNow.deduceGuide.currentIdx = insG; // Immediately switch active floating HUD to the 1st new continuation act!
+    stNow.deduceGuide.paused = false;
+  }
+  savePhoneState(stNow);
+  if (stNow.deduceGuide && stNow.deduceGuide.active) {
+    syncDeduceGuideInjection(stNow.deduceGuide);
+  }
+  return { added: normalizedSegs.length, stages: normalizedSegs, guide: stNow.deduceGuide };
+}
+
 export function setDeduceGuideIntensity(intensity) {
   if (!GUIDE_INTENSITIES[intensity]) return null;
   const st = loadPhoneState();
@@ -1685,6 +1955,7 @@ export function renderGuideHudHtml(guide) {
 
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>
+          <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景原地加写两幕（每幕6~7条全新恶俗微链）">➕ 再续两幕</button>
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
           <span style="flex:1 1 auto"></span>

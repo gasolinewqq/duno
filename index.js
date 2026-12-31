@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.3 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.4 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -48,6 +48,7 @@ import {
   syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
+  getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -788,7 +789,7 @@ async function renderScreen(opts = {}) {
   const selStart = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionStart : null;
   const selEnd = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionEnd : null;
 
-  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe') {
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'deduce') {
     await preloadWorldbookCharacters();
   }
   if (ui.app !== 'vault') {
@@ -2376,8 +2377,10 @@ async function handleAction(el) {
   if (act === 'deduce-analyze') {
     const focusEl = document.getElementById('dp-deduce-focus');
     const focusTxt = (focusEl?.value || ui.deduceFocus || '').trim();
+    const seedEl = document.getElementById('dp-deduce-story-seed');
+    if (seedEl) saveDeduceConfig({ storySeed: seedEl.value || '' });
     ui.deduceFocus = focusTxt;
-    await runBusy('第1步：导演 AI 正在读取多任务详情/物品栏与上下文，推演 4 条多阶段深度战略路线...', async () => {
+    await runBusy('第1步：导演 AI 正在读取多场次/自由模式上下文，推演 4 条互不重复的战略路线...', async () => {
       const res = await apiAnalyzeDeduce(focusTxt);
       ui.deduceData = res.structured;
       ui.deduceAdvice = res.markdown;
@@ -2461,6 +2464,58 @@ async function handleAction(el) {
     await saveDeduceToMvu();
     showToast('已把多阶段战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-set-mode') {
+    const mode = el.dataset.val || 'bounty';
+    saveDeduceConfig({ mode });
+    await renderScreen({ force: true });
+    showToast(mode === 'character' ? '已切换：👥 自由人物线（不绑暗网委托）' : (mode === 'story' ? '已切换：🎬 自由剧情导演模式' : '已切换：🎯 任务攻坚模式'));
+    return;
+  }
+  if (act === 'deduce-toggle-char') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    const dc = getDeduceConfig();
+    let sel = [...dc.selectedChars];
+    let sup = [...dc.supportChars];
+    if (sel.includes(nm)) {
+      sel = sel.filter(x => x !== nm);
+      if (!sup.includes(nm)) sup.push(nm);
+    } else if (sup.includes(nm)) {
+      sup = sup.filter(x => x !== nm);
+    } else {
+      sel.push(nm);
+    }
+    saveDeduceConfig({ selectedChars: sel, supportChars: sup });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-clear-chars') {
+    saveDeduceConfig({ selectedChars: [], supportChars: [] });
+    await renderScreen({ force: true });
+    showToast('已清空自由模式自选人物');
+    return;
+  }
+  if (act === 'deduce-extend-two' || act === 'deduce-guide-extend-two') {
+    if (ui.busy) { showToast('当前有请求正在运算，请稍候…'); return; }
+    const idxArg = act === 'deduce-extend-two' ? Number(el.dataset.idx) : null;
+    ui.busy = true;
+    ui.busyText = '正在原地加写两幕（每幕6~7条恶俗微链）…';
+    showToast('⏳ 正在保持原时间、原场景原地续写两幕并同步悬浮窗…');
+    try {
+      const res = await apiExtendDeduceStageTwoActs(Number.isFinite(idxArg) ? idxArg : null);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`✅ 已原地加写 ${res.added} 幕（每幕6~7条全新恶俗微链）并已同步悬浮窗！`);
+    } catch (e) {
+      showToast(`❌ 续写失败：${e.message || e}`);
+    } finally {
+      ui.busy = false;
+      ui.busyText = '';
+      if (ui.open) await renderScreen({ force: true });
+    }
     return;
   }
   if (act === 'deduce-toggle-route') {
@@ -3548,7 +3603,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.3)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.4)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3897,6 +3952,14 @@ function mountDarkPhone() {
           ui.loreSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
           window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wb-search' }), 220);
+        } else if (e.target.id === 'dp-deduce-char-search') {
+          ui.deduceCharSearch = e.target.value;
+          clearTimeout(window.__dpSearchT);
+          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-deduce-char-search' }), 180);
+        } else if (e.target.id === 'dp-deduce-story-seed') {
+          saveDeduceConfig({ storySeed: e.target.value || '' });
+        } else if (e.target.id === 'dp-deduce-focus') {
+          ui.deduceFocus = e.target.value || '';
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
@@ -4049,7 +4112,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.3] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.4] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
