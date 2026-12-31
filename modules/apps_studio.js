@@ -720,7 +720,7 @@ export async function fetchModelsSafe(url, key, rawUrlMode = null) {
 }
 
 export async function runApiQuickTest() {
-  return callDarknetLLM('你是连通测试助手，只回答：暗网终端连接正常。', '测试连通性', { jsonMode: false, maxTokens: 40 });
+  return callDarknetLLM('你是连通测试助手，只回答：暗网终端连接正常。', '测试连通性', { jsonMode: false, maxTokens: 40, skipWorldbookContext: true });
 }
 
 export { exportBookAsJson, importJsonAsNewBook };

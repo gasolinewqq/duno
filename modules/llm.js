@@ -3,6 +3,7 @@
 
 import { loadConfig, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL } from './storage.js';
 import { getTH, getSTContext } from './mvu.js';
+import { getSelectedContextForAPI } from './worldbook.js';
 
 const ACU_FETCH_MARK = Symbol.for('acu.internal-generation-fetch');
 const API_TIMEOUT_MS = 180000;
@@ -188,7 +189,18 @@ export async function fetchModelList(apiUrl, apiKey, rawUrlMode = null) {
   return list.map(x => x.id || x.name || String(x)).filter(Boolean).sort();
 }
 
-function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
+function messagesAlreadyContainWorldbook(messages, wbCtx) {
+  const joined = messages.map(m => String(m?.content || '')).join('\n');
+  if (
+    joined.includes('插件已选世界书条目内容') ||
+    joined.includes('已挂载的多世界书勾选参考正文') ||
+    joined.includes('已选世界书设定与规则')
+  ) return true;
+  const probe = String(wbCtx?.text || '').split('\n').find(l => l.trim().length >= 24)?.trim();
+  return !!(probe && joined.includes(probe));
+}
+
+async function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
   const cfg = loadConfig();
   let rawMessages;
   let opts;
@@ -199,13 +211,27 @@ function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
     rawMessages = normalizeMessages(systemOrMessages, typeof userOrOpts === 'string' ? userOrOpts : '');
     opts = (typeof userOrOpts === 'object' && userOrOpts !== null) ? userOrOpts : (maybeOpts || {});
   }
-  const wrapped = applyJailbreakWrapper(rawMessages, cfg);
+  if (!opts.skipWorldbookContext) {
+    try {
+      const wbCtx = await getSelectedContextForAPI();
+      if (wbCtx && wbCtx.text && wbCtx.text.trim() && !messagesAlreadyContainWorldbook(rawMessages, wbCtx)) {
+        const wbMsg = {
+          role: 'system',
+          content: `【插件已选世界书条目内容（共 ${wbCtx.booksCount} 本 / ${wbCtx.count} 条 · 约 ${wbCtx.tokens} Tokens，所有功能生成与推演均必须严格读取并遵循以下设定）】\n${wbCtx.text}`
+        };
+        const firstNonSysIdx = rawMessages.findIndex(m => m.role !== 'system');
+        if (firstNonSysIdx === -1) rawMessages.push(wbMsg);
+        else rawMessages.splice(firstNonSysIdx, 0, wbMsg);
+      }
+    } catch {}
+  }
+  const wrapped = opts.skipJailbreak ? rawMessages : applyJailbreakWrapper(rawMessages, cfg);
   const messages = normalizeOutgoingMessages(wrapped, cfg.msgPostProc || 'auto');
   return { cfg, messages, opts };
 }
 
 export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpts = {}) {
-  const { cfg, messages, opts } = prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts);
+  const { cfg, messages, opts } = await prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts);
   const isStMode = cfg.apiMode === 'st';
 
   if (isStMode) {
@@ -274,11 +300,11 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
 
 // Streaming Direct Browser Fetch (SSE with seamless non-SSE JSON fallback, inspired by story-oracle)
 export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelta = null) {
-  const { cfg, messages, opts } = prepareDirectRequest(systemOrMessages, userOrOpts, {});
+  const { cfg, messages, opts } = await prepareDirectRequest(systemOrMessages, userOrOpts, {});
   const cb = typeof onDelta === 'function' ? onDelta : (typeof userOrOpts === 'function' ? userOrOpts : null);
 
   if (cfg.apiMode === 'st' || cfg.useStream === false) {
-    const full = await callDarknetLLM(messages, opts);
+    const full = await callDarknetLLM(messages, { ...opts, skipWorldbookContext: true, skipJailbreak: true });
     if (cb) cb(full, full);
     return full;
   }

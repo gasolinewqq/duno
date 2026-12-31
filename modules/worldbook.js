@@ -1819,6 +1819,7 @@ export function rollFullSkeleton(rawPools, opts = {}) {
 }
 
 export async function findWorldbookRuleExcerpts(keywords = []) {
+  const cfg = loadConfig();
   const books = await resolveActiveBookNames();
   if (!books.length) return [];
   const kws = (Array.isArray(keywords) ? keywords : [keywords]).map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
@@ -1827,11 +1828,18 @@ export async function findWorldbookRuleExcerpts(keywords = []) {
   const seen = new Set();
   for (const bookName of books) {
     const list = await getBookEntriesList(bookName);
-    for (const e of list) {
-      if (e.disable) continue;
+    const mapArr = cfg.selectedEntryMap && Array.isArray(cfg.selectedEntryMap[bookName]) ? cfg.selectedEntryMap[bookName] : null;
+    const legacyArr = (bookName === cfg.selectedBook && Array.isArray(cfg.selectedEntryUids)) ? cfg.selectedEntryUids : null;
+    const uidSet = mapArr ? new Set(mapArr.map(Number)) : (legacyArr ? new Set(legacyArr.map(Number)) : null);
+    // Prioritize entries checked in the plugin (even if disabled in ST), then other enabled entries
+    const ordered = uidSet
+      ? [...list.filter(e => uidSet.has(e.uid)), ...list.filter(e => !uidSet.has(e.uid) && !e.disable)]
+      : list.filter(e => !e.disable);
+    for (const e of ordered) {
       const cm = String(e.comment || '').toLowerCase();
-      if (kws.some(kw => cm.includes(kw)) && !seen.has(e.comment)) {
-        seen.add(e.comment);
+      const keysStr = Array.isArray(e.key) ? e.key.join(' ').toLowerCase() : '';
+      if (kws.some(kw => cm.includes(kw) || keysStr.includes(kw)) && !seen.has(`${bookName}:${e.uid}`)) {
+        seen.add(`${bookName}:${e.uid}`);
         hits.push({ bookName, uid: e.uid, comment: e.comment, content: e.content });
       }
     }
