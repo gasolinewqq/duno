@@ -456,9 +456,9 @@ export async function apiRefreshBountyBatch() {
   const cfg = loadConfig();
   const skelText = batchSkels.map(b => {
     const relLine = b.relSkels.map((rs, k) =>
-      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜身份:${rs.identitySummary}｜血统:${rs.raceLabel}｜身高三围:${rs.body}｜意志:${rs.will}｜性格:${rs.personality}｜五官肌发:${rs.faceHair}｜穿搭:${rs.outfit}｜完整五维名器:${rs.meiki5d}｜NAI4.5底词:${rs.imgPromptHint}`
+      `  - 关联人物${k + 1}实抽骨架：姓名:${rs.name}｜年龄:${rs.age}｜身份:${rs.identitySummary}｜血统:${rs.raceLabel}｜肤色:${rs.skin}｜身高三围:${rs.body}｜意志:${rs.will}｜性格:${rs.personality}｜五官肌发:${rs.faceHair}｜穿搭:${rs.outfit}｜完整五维名器:${rs.meiki5d}`
     ).join('\n');
-    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age}｜学段身份:${b.sk.identitySummary}｜血统:${b.sk.raceLabel}｜身高三围体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜完整五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}｜NAI4.5底词:${b.sk.imgPromptHint}\n${relLine}`;
+    return `【第${b.idx}单核心骨架】等级:${b.tier}｜阶级:${b.rank}｜来源:${b.src}｜目标:${b.name}${b.ident ? `(${b.ident})` : ''}｜年龄:${b.sk.age}｜学段身份:${b.sk.identitySummary}｜血统:${b.sk.raceLabel}｜肤色:${b.sk.skin}｜身高三围体型:${b.sk.body}｜意志:${b.sk.will}｜性格:${b.sk.personality}｜五官肌发:${b.sk.faceHair}｜穿搭:${b.sk.outfit}｜完整五维名器:${b.sk.meiki5d}${b.sk.background ? `｜背景:${b.sk.background}` : ''}\n${relLine}`;
   }).join('\n\n');
 
   const userPrompt = `主角暗网声望:${rep}，暗网点数:${sd.主角.暗网点数}。\n请严格保留以下【4份核心骨架 + 8份关联人物实抽骨架】（不可篡改任何姓名、年龄、高几/大学/成年身份与兼职/副职/全职职业、身高/三围/罩杯臀级、五官、四维性格、完整五维名器；若来源为「内置角色」则务必忠实沿用她在世界书中的原设背景与关系），一次性生成【4单】完整悬赏委托：\n${skelText}\n\n【已挂载世界书参考（${wbCtx.booksCount || 0}本 / ${wbCtx.count}条）】\n${wbCtx.text.slice(0, 7000)}`;
@@ -866,10 +866,10 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
 
   // Also roll 2 independent related-person skeletons so related people come from true crypto-random pools too!
   const relSkels = [0, 1].map(() => rollFullSkeleton(pools, { forceForeign: track.id === 'foreign' && cryptoRandomFloat() < 0.6 }));
-  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜身份:${r.identitySummary}｜血统:${r.raceLabel}｜身高三围体型:${r.body}｜意志:${r.will}｜性格:${r.personality}｜五官肌发:${r.faceHair}｜穿搭:${r.outfit}｜完整五维名器:${r.meiki5d}｜NAI4.5底词:${r.imgPromptHint}`).join('\n');
+  const relText = relSkels.map((r, i) => `关联人物${i + 1}实抽骨架：姓名:${r.name}｜年龄:${r.age}｜身份:${r.identitySummary}｜血统:${r.raceLabel}｜肤色:${r.skin}｜身高三围体型:${r.body}｜意志:${r.will}｜性格:${r.personality}｜五官肌发:${r.faceHair}｜穿搭:${r.outfit}｜完整五维名器:${r.meiki5d}`).join('\n');
 
   const cfg = loadConfig();
-  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜学段身份:${sk.identitySummary}｜血统:${sk.raceLabel}｜居住:${sk.residency}｜身高三围体型:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜完整五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}｜NAI4.5基础标签:${sk.imgPromptHint}\n\n请同时严格保留以下 2 份【关联人物实抽骨架】（不可遗漏身高/三围/罩杯臀级/完整五维名器/穿搭/四维性格）补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
+  const userPrompt = `定制赛道：${track.label}（${track.desc}）\n来源：${sourceLabel}\n魔导阶级范围：${rangeInfo.label} -> 本次实抽：${pickedRank.full}\n核心目标实抽骨架：姓名:${sk.name}｜年龄:${age}｜学段身份:${sk.identitySummary}｜血统:${sk.raceLabel}｜肤色:${sk.skin}｜居住:${sk.residency}｜身高三围体型:${sk.body}｜意志:${sk.will}｜性格:${sk.personality}｜五官肌发:${sk.faceHair}｜日常穿搭:${sk.outfit}｜完整五维名器:${sk.meiki5d}${sk.background ? `｜已有背景:${sk.background}` : ''}\n\n请根据上述完整资料自行构思原创生图英文提示词（禁止套用固定模板），并同时严格保留以下 2 份【关联人物实抽骨架】（不可遗漏身高/三围/罩杯臀级/完整五维名器/穿搭/四维性格）补全 \`相关人员档案\`：\n${relText}\n\n【已挂载世界书参考】\n${wbCtx.text.slice(0, 6000)}`;
   const raw = await callDarknetLLM(cfg.prompts.intel, userPrompt, { jsonMode: true });
   const data = extractJsonBlock(raw);
   if (!data) throw new Error('情报 API 未返回有效 JSON');
@@ -1302,29 +1302,52 @@ export function renderAuctionApp() {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const items = st.auctionItems || [];
+  const activeCount = items.filter(i => !i.sold).length;
   return `
     <div class="dp-auction-wrap">
-      <div class="dp-card gold" style="margin-bottom:10px">
-        <div class="dp-card-head" style="margin-bottom:8px">
-          <div style="min-width:0;flex:1 1 180px">
+      <div class="dp-card gold" style="margin-bottom:0">
+        <div class="dp-card-head" style="margin-bottom:8px;flex-wrap:nowrap;align-items:flex-start">
+          <div style="min-width:0;flex:1 1 0%">
             <div class="dp-card-title" style="color:#fde68a">里·樱华深夜绝密拍卖场</div>
-            <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 限量孤品/把柄/名门私密契约竞拍</div>
+            <div class="dp-sub" style="margin-top:2px">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 声望 ${sd.主角.暗网声望} · 限量孤品/把柄/契约竞拍</div>
           </div>
-          <span class="dp-badge gold" style="flex:0 0 auto">${items.filter(i => !i.sold).length} 件在拍</span>
+          <span class="dp-badge gold" style="flex:0 0 auto;white-space:nowrap">${activeCount} 件在拍</span>
         </div>
         <button class="dp-btn gold full" data-act="auction-refresh">${ico('spark')}开启新一轮深夜拍品目录</button>
       </div>
       ${items.length === 0 ? `
-        <div class="dp-card" style="margin-bottom:10px">
-          <div class="dp-card-title" style="margin-bottom:6px">深夜暗拍场尚未开槌</div>
-          <div class="dp-sub" style="line-height:1.6">
-            • 点击上方「开启新一轮深夜拍品目录」将从当前世界观与在籍角色中抽取 3 件绝密拍品（名门私密影像原盘、CAD后门奴役契约、异域高定丝袜套盒等）。<br>
-            • 支持逐轮加价（+3 点）抢拍或直接一口价拿下，拍品成交后立即写入 MVU <code>主角.物品栏</code>。
+        <div class="dp-card" style="margin-bottom:0">
+          <div class="dp-card-head" style="margin-bottom:6px">
+            <div class="dp-card-title">深夜暗拍场 · 待开槌席位总览</div>
+            <span class="dp-badge">VIP 席位已就绪</span>
+          </div>
+          <div class="dp-sub" style="line-height:1.65;margin-bottom:10px">
+            每轮暗拍将从《现代魔导学院》世界观与随机目标中抽出 <b>3 件绝密拍品</b>，支持逐轮加价（<b>+3 暗网点</b>）或直接一口价（<b>+6 暗网点</b>）秒拍入库至 MVU <code>主角.物品栏</code>。
+          </div>
+          <div class="dp-auction-preview-grid">
+            <div class="dp-auction-slot">
+              <div class="dp-auction-slot-head">${ico('film')}<span>席位 I · 绝密影像与把柄原盘</span></div>
+              <div class="dp-sub" style="font-size:11px;line-height:1.5">名门千金/风纪骨干私密录像、更衣室窃照原盘或脆弱把柄卷宗，可用于正面要挟破防。</div>
+            </div>
+            <div class="dp-auction-slot">
+              <div class="dp-auction-slot-head">${ico('lock')}<span>席位 II · CAD后门与私密奴役契约</span></div>
+              <div class="dp-sub" style="font-size:11px;line-height:1.5">高阶魔导器暗频接入码、强制服从抵债契约或校园权力签批授权凭证。</div>
+            </div>
+            <div class="dp-auction-slot">
+              <div class="dp-auction-slot-head">${ico('gift')}<span>席位 III · 异域高定丝袜与稀缺触媒</span></div>
+              <div class="dp-sub" style="font-size:11px;line-height:1.5">特制高光油亮丝袜礼盒、感官放大催化药剂等高定孤品，成交即刻带入正文剧情兑现。</div>
+            </div>
+          </div>
+        </div>
+        <div class="dp-card" style="margin-bottom:0">
+          <div class="dp-row" style="justify-content:space-between;align-items:center;gap:8px">
+            <div class="dp-sub" style="flex:1;min-width:0">当前可用资金：<b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b>（常规拍品起拍约 10~24 点）</div>
+            <button class="dp-btn primary sm" data-act="auction-refresh">${ico('zap')}立即开拍</button>
           </div>
         </div>` : items.map(it => {
         const descTxt = String(it.desc || '').trim() || '暗网匿名席位寄售的高张力绝密孤品，成交即刻归入主角物品栏并可直接带入正文剧情兑现。';
         return `
-        <div class="dp-card ${it.sold ? '' : 'gold'} dp-auction-card" style="margin-bottom:10px;${it.sold ? 'opacity:.66;' : ''}">
+        <div class="dp-card ${it.sold ? '' : 'gold'} dp-auction-card" style="margin-bottom:0;${it.sold ? 'opacity:.66;' : ''}">
           <div class="dp-row" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
             <div class="dp-row" style="gap:5px;min-width:0;flex:1">
               <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}">${it.sold ? '已落槌' : '竞价中'}</span>

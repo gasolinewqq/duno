@@ -1502,14 +1502,16 @@ export function sanitizeNai45Tags(raw) {
 }
 
 export function resolveRaceWeightTag(raceOrText = '') {
-  const txt = String(raceOrText || '');
+  const raw = String(raceOrText || '')
+    .replace(/(?:发型|发|眸|眼)[:：][^·｜|\n]+/g, ' ')
+    .replace(/记忆点\[[^\]]*\]/g, ' ');
   const rw = (loadConfig().raceWeights) || DEFAULT_RACE_NAI_WEIGHTS;
-  if (/黑皮|棕皮|黑曜|巧克力|可可|琥珀蜜棕|ebony|dark-skinned/i.test(txt)) return rw.ebony || DEFAULT_RACE_NAI_WEIGHTS.ebony;
-  if (/拉美|巴西|古铜|焦糖|蜂蜜小麦|latina/i.test(txt)) return rw.latina || DEFAULT_RACE_NAI_WEIGHTS.latina;
-  if (/斯拉夫|东欧|俄|slavic/i.test(txt)) return rw.slavic || DEFAULT_RACE_NAI_WEIGHTS.slavic;
-  if (/地中海|南欧|法语|意语|西语|mediterranean/i.test(txt)) return rw.med || DEFAULT_RACE_NAI_WEIGHTS.med;
-  if (/北欧|日耳曼|英美|欧陆|白人|caucasian|nordic/i.test(txt)) return rw.nordic || DEFAULT_RACE_NAI_WEIGHTS.nordic;
-  if (/混血|日欧|跨国|hafu|eurasian/i.test(txt)) return rw.hafu || DEFAULT_RACE_NAI_WEIGHTS.hafu;
+  if (/黑皮|棕皮|黑曜丝绒|深巧克力|暖可可|琥珀蜜棕|ebony|dark-skinned/i.test(raw)) return rw.ebony || DEFAULT_RACE_NAI_WEIGHTS.ebony;
+  if (/拉美|巴西|健康古铜|焦糖蜜色|蜂蜜小麦|latina/i.test(raw)) return rw.latina || DEFAULT_RACE_NAI_WEIGHTS.latina;
+  if (/斯拉夫|东欧|俄罗斯|俄裔|slavic/i.test(raw)) return rw.slavic || DEFAULT_RACE_NAI_WEIGHTS.slavic;
+  if (/地中海|南欧|法语|意语|西语|mediterranean/i.test(raw)) return rw.med || DEFAULT_RACE_NAI_WEIGHTS.med;
+  if (/北欧|日耳曼|英美|欧陆|白人|caucasian|nordic/i.test(raw)) return rw.nordic || DEFAULT_RACE_NAI_WEIGHTS.nordic;
+  if (/混血|日欧|跨国|hafu|eurasian/i.test(raw)) return rw.hafu || DEFAULT_RACE_NAI_WEIGHTS.hafu;
   return rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
 }
 

@@ -218,6 +218,19 @@
   color: var(--dp-text-0);
   min-width: 0;
 }
+.dp-appbar-title .dp-ico-app {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+}
+.dp-appbar-title .dp-ico-app svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
 
 /* Main Scrollable Viewport — min-height: 0 prevents clipping & middle blank gaps! */
 .dp-screen {
@@ -344,6 +357,10 @@
   width: 100%;
   max-width: 100%;
   min-width: 0;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  flex: 0 0 auto;
   border-radius: 15px;
   padding: 13px;
   margin-bottom: 11px;
@@ -533,9 +550,54 @@
   display: block;
 }
 .dp-auction-wrap {
-  display: block;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   width: 100%;
   padding-bottom: 24px;
+}
+.dp-auction-preview-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dp-auction-slot {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(10, 11, 16, 0.72);
+  border: 1px solid rgba(234, 182, 118, 0.22);
+}
+.dp-auction-slot-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+.dp-select-box {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 17, 26, 0.85);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.dp-select-box.checked {
+  background: linear-gradient(135deg, #f472b6, #db2777);
+  border-color: #fbcfe8;
+}
+.dp-select-box svg {
+  width: 13px;
+  height: 13px;
 }
 .dp-auction-card {
   display: block !important;

@@ -305,12 +305,33 @@ export const ICONS = {
   palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7h1.8A3.5 3.5 0 0 0 21 10.1C21 6.2 17 3 12 3Z" fill="currentColor" fill-opacity="0.16"/><circle cx="7.8" cy="10.2" r="1" fill="currentColor" stroke="none"/><circle cx="11.2" cy="7.4" r="1" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.4" r="1" fill="currentColor" stroke="none"/></svg>'
 };
 
+let _icoInstanceSeq = 0;
+
+function scopeSvgIds(svg) {
+  if (!svg || !svg.includes('id=')) return svg;
+  const suffix = `_i${++_icoInstanceSeq}`;
+  const ids = new Set();
+  const idRe = /\bid="([^"]+)"/g;
+  let m;
+  while ((m = idRe.exec(svg)) !== null) ids.add(m[1]);
+  if (!ids.size) return svg;
+  let out = svg;
+  for (const id of ids) {
+    const escId = id.replace(/[.*+?^${}()|[\]\\]/g, ch => '\\' + ch);
+    out = out
+      .replace(new RegExp(`\\bid="${escId}"`, 'g'), `id="${id}${suffix}"`)
+      .replace(new RegExp(`url\\(#${escId}\\)`, 'g'), `url(#${id}${suffix})`)
+      .replace(new RegExp(`href="#${escId}"`, 'g'), `href="#${id}${suffix}"`);
+  }
+  return out;
+}
+
 export function ico(name, cls = 'dp-ico') {
-  return `<span class="${cls}" aria-hidden="true">${ICONS[name] || ICONS.spark}</span>`;
+  return `<span class="${cls}" aria-hidden="true">${scopeSvgIds(ICONS[name] || ICONS.spark)}</span>`;
 }
 
 export function appIco(name, cls = 'dp-ico dp-ico-app') {
-  return `<span class="${cls}" aria-hidden="true">${APP_ICONS[name] || ICONS[name] || ICONS.spark}</span>`;
+  return `<span class="${cls}" aria-hidden="true">${scopeSvgIds(APP_ICONS[name] || ICONS[name] || ICONS.spark)}</span>`;
 }
 
 export function esc(s) {

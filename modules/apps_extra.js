@@ -93,9 +93,19 @@ export function computeCharacterValuation({ rank = '', raceLabel = '', body = ''
   else if (/二阶/.test(rankStr)) { rankBase = 95; rankMult = 1.45; rankLabel = '二阶魔导士'; }
   else if (/一阶/.test(rankStr)) { rankBase = 55; rankMult = 1.2; rankLabel = '一阶魔导士'; }
 
-  const raceHay = `${raceLabel || ''} ${role || ''} ${faceHair || ''}`;
-  const isForeign = /欧|美|北欧|斯拉夫|俄|法|英|德|拉美|拉丁|南美|非|黑皮|小麦|巧克力|中东|阿拉伯|波斯|印度|东南亚|洋马|混血|外国|白人|金发碧眼|蓝眼|异域/.test(raceHay)
-    && !/纯血大和|纯日本|纯和风/.test(raceHay);
+  const rl = String(raceLabel || '').trim();
+  const explicitBloodM = String(faceHair || '').match(/血统[:：]\s*([^·｜|\n]+)/);
+  const bloodSeg = explicitBloodM ? explicitBloodM[1].trim() : '';
+  const primaryRace = (rl && !/^(?:世界书在籍角色|世界书内置角色|未知|无)$/.test(rl)) ? rl : bloodSeg;
+  const LOCAL_RACE_RE = /本土和风|本土居民|纯血大和|纯日本|纯和风|大和民族|东亚人|日本人|^和风$|^本土$|^东亚$/;
+  const FOREIGN_RACE_RE = /北欧|日耳曼|东欧|斯拉夫|俄罗斯|俄裔|地中海|南欧|拉美|巴西|拉丁|南美|欧美|欧陆|白人|黑皮|棕皮|黑曜系|中东|阿拉伯|波斯|印度|东南亚|洋马|混血|跨国|日欧|外籍|异域|外国人|caucasian|slavic|mediterranean|latina|ebony|hafu|eurasian/i;
+  const FOREIGN_ROLE_RE = /国际交换生|国际联合培养留学生|外籍归国|外籍定居|外籍特聘|驻日外交官|跨国财团驻日|异域超模|异域/;
+  let isForeign = false;
+  if (primaryRace) {
+    isForeign = !LOCAL_RACE_RE.test(primaryRace) && FOREIGN_RACE_RE.test(primaryRace);
+  } else {
+    isForeign = FOREIGN_ROLE_RE.test(String(role || '')) || FOREIGN_RACE_RE.test(String(role || ''));
+  }
   const raceMult = isForeign ? 1.5 : 1.0;
 
   const bodyHay = `${body || ''} ${bodyTemplate || ''} ${cup ? cup + '杯' : ''}`;

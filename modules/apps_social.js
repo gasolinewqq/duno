@@ -149,7 +149,8 @@ export function renderLiveApp() {
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
             <b style="color:#fde68a">NovelAI V4.5 (N5) 提示词（可编辑）</b>
             <div class="dp-row" style="gap:5px">
-              <button class="dp-btn sm" data-act="live-weight-nai" data-id="${active.id}" data-race="${esc(`${active.raceLabel || ''} ${active.faceHair || ''}`)}">人种加权</button>
+              <button class="dp-btn gold sm" data-act="live-api-nai5" data-id="${active.id}">${ico('spark')}API按人设重写N5词</button>
+              <button class="dp-btn sm" data-act="live-weight-nai" data-id="${active.id}" data-race="${esc(`${active.raceLabel || ''} ${active.skin || ''}`)}">人种加权</button>
               <button class="dp-btn emerald sm" data-act="live-save-nai" data-id="${active.id}">保存</button>
               <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-live-nai-prompt">复制</button>
             </div>
@@ -283,6 +284,7 @@ export async function refreshLiveRooms(append = true) {
       rank,
       role: sk.identitySummary,
       raceLabel: sk.raceLabel,
+      skin: sk.skin,
       body: sk.body,
       will: sk.will,
       personality: sk.personality,
@@ -356,16 +358,16 @@ export async function appendApiLiveRooms(pref = '') {
       sk = rollFullSkeleton(pools, { forceForeign, extraScene: theme.scene });
     }
     usedNames.add(sk.name);
-    skeletons.push({ sk, rank: pick(ranks), theme, baseNai: buildNai45Prompt(sk, theme.scene) });
+    skeletons.push({ sk, rank: pick(ranks), theme });
   }
 
   const skeletonPrompt = skeletons.map((item, idx) => (
-    `[${idx + 1}] 姓名:${item.sk.name} | 年龄:${item.sk.age} | 阶级:${item.rank} | 身份职业:${item.sk.identitySummary} | 血统人种:${item.sk.raceLabel} | 身材:${item.sk.body} | 意志:${item.sk.will} | 四维性格:${item.sk.personality} | 五官肌发:${item.sk.faceHair} | 穿搭:${item.sk.outfit} | 五维名器:${item.sk.meiki5d} | 参考N5底词:${item.baseNai}`
+    `[${idx + 1}] 姓名:${item.sk.name} | 年龄:${item.sk.age} | 阶级:${item.rank} | 身份职业:${item.sk.identitySummary} | 血统人种:${item.sk.raceLabel} | 肤色:${item.sk.skin} | 身材:${item.sk.body} | 意志:${item.sk.will} | 四维性格:${item.sk.personality} | 五官肌发:${item.sk.faceHair} | 穿搭:${item.sk.outfit} | 五维名器:${item.sk.meiki5d} | 题材灵感:${item.theme.tag}`
   )).join('\n');
 
   const raw = await callDarknetLLM(
     cfg.prompts.liveGenBatch,
-    `用户定制偏好：${pref || '无特定偏重，请充分发挥这6位EJS随机性格与身份的反差魅力'}\n\n必须严格锚定的 6 份 EJS 真随机抽签角色骨架（不可修改姓名、年龄、职业、人种、身材、四维性格、五维名器）：\n${skeletonPrompt}`,
+    `用户定制偏好：${pref || '无特定偏重，请充分发挥这6位EJS随机性格与身份的反差魅力'}\n\n必须严格锚定的 6 份 EJS 真随机抽签角色骨架（不可修改姓名、年龄、职业、人种、身材、四维性格、五维名器；生图英文提示词请完全阅读每位主播资料自行从头编写，严禁套用统一模板）：\n${skeletonPrompt}`,
     { jsonMode: true, maxTokens: 4800 }
   );
   const parsed = extractJsonBlock(raw);
@@ -376,8 +378,9 @@ export async function appendApiLiveRooms(pref = '') {
     const sk = item.sk;
     const x = arr.find(row => row && row.姓名 === sk.name) || arr[i] || {};
     const naiPrompt = applyRaceWeightsToPrompt(
-      x.生图英文提示词 || item.baseNai,
-      `${sk.raceLabel || ''} ${sk.faceHair || ''}`
+      x.生图英文提示词 || buildNai45Prompt(sk, item.theme.scene),
+      `${sk.raceLabel || ''} ${sk.skin || ''}`,
+      sk.name
     );
     const baseDate = Math.max(20, Number(x.直约点数) || (28 + Math.floor(cryptoRandomFloat() * 18)));
     const themeTag = x.主题标签 || item.theme.tag;
@@ -500,17 +503,48 @@ export async function apiLiveAction(roomId, cost, actionText) {
     await writeMvuVars((d) => { d.主角.暗网点数 -= cost; });
   }
   const cfg = loadConfig();
-  const prompt = `主播完整EJS档案：姓名:${room.streamer}｜年龄:${room.age}｜阶级:${room.rank}｜人种:${room.raceLabel}｜身材:${room.body}｜意志:${room.will}｜性格:${room.personality}｜五官肌发:${room.faceHair}｜穿搭:${room.outfit}｜五维名器:${room.meiki5d}\n当前亲密破防度：${room.progress}%\n玩家动作：${actionText}（打赏 ${cost} 暗网点）`;
+  const prompt = `主播完整档案：姓名:${room.streamer}｜年龄:${room.age}｜阶级:${room.rank}｜身份:${room.role || ''}｜人种:${room.raceLabel}｜肤色:${room.skin || ''}｜身材:${room.body}｜意志:${room.will}｜性格:${room.personality}｜五官肌发:${room.faceHair}｜穿搭:${room.outfit}｜五维名器:${room.meiki5d}\n上一幕直播画面：${room.scene || '刚开播'}\n当前亲密破防度：${room.progress}%\n玩家动作：${actionText}（打赏 ${cost} 暗网点）`;
   const raw = await callDarknetLLM(cfg.prompts.live, prompt, { jsonMode: true });
   const res = extractJsonBlock(raw);
   if (!res) throw new Error('直播间 API 未返回有效 JSON');
   room.scene = res.画面描写 || room.scene;
   if (Array.isArray(res.弹幕)) room.danmaku = [...(room.danmaku || []).slice(-12), ...sanitizeDanmakuArr(res.弹幕)];
   room.progress = Math.min(100, (room.progress || 0) + (Number(res.亲密进度增量) || 10));
-  if (res.可约线下) room.directDateCost = Math.max(15, (Number(room.directDateCost) || 35) - 8);
-  if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.faceHair || ''}`, room.streamer);
+  if (res.可约线下) room.directDateCost = Math.max(15, (Number(res.directDateCost) || 35) - 8);
+  if (res.生图英文提示词) room.naiPrompt = applyRaceWeightsToPrompt(res.生图英文提示词, `${room.raceLabel || ''} ${room.skin || ''}`, room.streamer);
   savePhoneState(st);
   return room;
+}
+
+export async function apiRegenerateLiveRoomNai5(roomId) {
+  const st = loadPhoneState();
+  const room = (st.liveRooms || []).find(r => r.id === roomId);
+  if (!room) throw new Error('直播间不存在');
+  const sys = `你是 NovelAI Diffusion V4.5 / V5 (N5) 顶级视觉提示词编导。
+请彻底阅读该主播的完整角色资料与当前直播间主题/画面，从零独立构思一段极具画面感、完全贴合她本人外貌、身材、服装、神态表情、直播环境、灯光与机位的 N5 英文提示词。
+铁律：
+1. 必须包含：1girl, solo, very aesthetic, masterpiece, no text；若有欧美/斯拉夫/拉美/黑皮/混血人种请附对应 N5 权重块（如 1.35::...::），东亚/本土无需强加欧美权重。
+2. 禁止偷懒套用统一句式或只改衣服，必须根据她此刻的动作、情绪、性格反差与直播环境写出独特构图、镜头角度、光影和自然语言动态描写。
+3. 严禁下划线 _（必须用空格分词），全部小写英文逗号分隔。
+仅返回单个合法 JSON：{"nai5":"..."}`;
+  const user = `主播完整资料：
+姓名：${room.streamer}｜年龄：${room.age}｜阶级：${room.rank}｜身份：${room.role || ''}
+血统人种：${room.raceLabel || '本土和风系'}｜肤色：${room.skin || ''}
+身材体型：${room.body || ''}
+五官肌发：${room.faceHair || ''}
+性格特征：${room.personality || ''}
+直播穿搭：${room.outfit || ''}
+房间标题/题材：${room.title || ''}（${room.themeTag || ''}）
+当前实时画面：${room.scene || ''}`;
+  const raw = await callDarknetLLM(sys, user, { jsonMode: true, maxTokens: 900 });
+  const parsed = extractJsonBlock(raw);
+  const rawNai = String(parsed?.nai5 || parsed?.生图英文提示词 || raw || '').replace(/```[a-z]*|```/gi, '').trim();
+  if (!rawNai || rawNai.length < 15) throw new Error('API 未返回有效 N5 提示词');
+  const next = applyRaceWeightsToPrompt(rawNai, `${room.raceLabel || ''} ${room.skin || ''}`, room.streamer);
+  room.naiPrompt = next;
+  savePhoneState(st);
+  upsertCharacterArchive({ name: room.streamer, naiPrompt: next, nai5ApiAt: Date.now() });
+  return next;
 }
 
 export async function generateLiveRoomImage(roomId, customPrompt = '') {

@@ -823,7 +823,7 @@ export function composeOutfitNaiPrompt(charObj, item, damageStage = 0) {
   const outfitTags = item?.naiTags || chineseOutfitToNaiTags(item?.title, fullDesc, item?.tags);
   const dmgTag = SILK_DAMAGE_NAI[Math.max(0, Math.min(4, Number(damageStage) || 0))] || '';
   const merged = sanitizeNai45Tags([...new Set([...charCore, ...outfitTags.split(',').map(x => x.trim()), dmgTag, 'seductive posture', 'indoor lighting'].filter(Boolean))].join(', '));
-  return applyRaceWeightsToPrompt(merged, `${charObj?.raceLabel || ''} ${charObj?.faceHair || ''}`, charObj?.name || '');
+  return applyRaceWeightsToPrompt(merged, `${charObj?.raceLabel || ''} ${charObj?.skin || ''}`, charObj?.name || '');
 }
 
 export function buildCharacterCurrentOutfitPrompt(charObj, mvuApp, damageStage = 0) {
@@ -1018,8 +1018,9 @@ export function renderWardrobeApp(ui) {
               <div style="margin-top:6px">
                 <textarea class="dp-textarea" id="dp-wd-cur-prompt-box" style="min-height:76px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(curOutfitPrompt)}</textarea>
                 <div class="dp-row" style="margin-top:5px;gap:5px">
+                  <button class="dp-btn gold sm" data-act="wd-api-rewrite-cur-nai" data-name="${esc(targetName)}">${ico('spark')}API按人设+穿搭重写N5词</button>
                   <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-from-id="dp-wd-cur-prompt-box">${ico('image')}按此提示词立即生图</button>
-                  <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-cur-prompt-box">${ico('copy')}复制修改后提示词</button>
+                  <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-cur-prompt-box">${ico('copy')}复制</button>
                 </div>
               </div>
             ` : ''}
@@ -1610,6 +1611,46 @@ export async function aiRetagWardrobeItem(itemId) {
   return it;
 }
 
+export async function apiGenerateCharacterOutfitNaiPrompt(targetName, customReq = '') {
+  const ch = collectUnifiedCharacters().find(c => c.name === targetName);
+  if (!ch) throw new Error(`未找到人物【${targetName}】`);
+  const sd = readMvuVars().stat_data;
+  const mvuApp = sd.魔导士?.[targetName]?.外观 || null;
+  const items = ensureWardrobeSeeded();
+  const equipped = (ch.equippedItemId && items.find(x => x.id === ch.equippedItemId))
+    || (mvuApp?.上衣款式 && items.find(x => x.top === mvuApp.上衣款式 || x.title === mvuApp.上衣款式))
+    || null;
+  const outfitInfo = mvuApp
+    ? `上衣:${mvuApp.上衣款式 || ''}｜丝袜:${mvuApp.丝袜颜色 || ''}${mvuApp.丝袜款型 || ''}(${mvuApp.丝袜材质质感 || ''})｜手套:${mvuApp.手套颜色 || ''}${mvuApp.手套款型 || ''}｜高跟:${mvuApp.高跟款式 || ''}(${mvuApp.高跟跟高cm ?? 10}cm)｜内裤:${mvuApp.内裤款式 || ''}`
+    : (equipped ? `${equipped.title}｜${equipped.desc || ''}` : (ch.outfit || '高定学院制服配超薄丝袜长手套'));
+
+  const sys = `你是 NovelAI Diffusion V4.5 / V5 (N5) 顶级视觉提示词总监。
+请彻底阅读该角色的【完整人物资料】与【当前穿戴服饰细节】，从零独立创作一段兼顾她独特五官体型性格、当前服饰剪裁质感、专属场景与姿态光影的 N5 英文提示词！
+铁律：
+1. 严禁只做简单换衣拼接，必须结合她的性格气质与身份设计协调的动作、神态、机位与环境氛围；
+2. 必须包含 1girl, solo, very aesthetic, masterpiece, no text，若有同人原著词则置于前排；
+3. 全英文小写、严禁下划线 _、逗号分隔，后段加简练英文自然语言画面描述；
+4. 仅返回单个合法 JSON：{"prompt":"..."}`;
+
+  const user = `角色完整资料：
+姓名：${ch.name}｜同人词：${findCrossoverCharTag(ch.name) || '无'}｜年龄：${ch.age || ''}｜阶级：${ch.rank || ''}
+血统人种：${ch.raceLabel || '本土和风系'}｜肤色：${ch.skin || ''}
+身份：${ch.role || ''}｜身材：${ch.body || ''}
+五官肌发：${ch.faceHair || ''}
+性格：${ch.personality || ''}
+当前穿搭细节：${outfitInfo}
+${equipped?.desc ? `穿搭详情：${equipped.desc}` : ''}
+${customReq ? `用户额外要求：${customReq}` : ''}`;
+
+  const raw = await callDarknetLLM(sys, user, { jsonMode: true, maxTokens: 900 });
+  const parsed = extractJsonBlock(raw);
+  const rawPrompt = String(parsed?.prompt || parsed?.nai5 || raw || '').replace(/```[a-z]*|```/gi, '').trim();
+  if (!rawPrompt || rawPrompt.length < 15) throw new Error('API 未返回有效 N5 生图词');
+  const next = ensureCrossoverTagInPrompt(applyRaceWeightsToPrompt(rawPrompt, `${ch.raceLabel || ''} ${ch.skin || ''}`, ch.name), ch.name);
+  upsertCharacterArchive({ name: ch.name, naiPrompt: next, nai5ApiAt: Date.now() });
+  return next;
+}
+
 export async function apiGenerateWardrobeOutfit(requestText) {
   const cfg = loadConfig();
   const raw = await callDarknetLLM(cfg.prompts.wardrobeGen, `玩家服装定制要求：${requestText}`, { jsonMode: true, maxTokens: 1000 });
@@ -1892,7 +1933,7 @@ export async function generateMultiViewImages(targetName, itemId = '', mode = 'm
     ? composeOutfitNaiPrompt(ch, it, dmg)
     : applyPresetToPrompt(ch.naiPrompt || buildCharacterNaiFromWorldbook(ch), {
         charName: ch.name,
-        raceText: `${ch.raceLabel || ''} ${ch.faceHair || ''}`
+        raceText: `${ch.raceLabel || ''} ${ch.skin || ''}`
       });
 
   const labelTarget = targetName || it?.title || '多视角';
@@ -1908,7 +1949,7 @@ export async function generateMultiViewImages(targetName, itemId = '', mode = 'm
       {
         replaceAngle: false,
         charName: ch?.name || '',
-        raceText: `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`
+        raceText: `${ch?.raceLabel || ''} ${ch?.skin || ''}`
       }
     );
     // Ensure `solo` didn't sneak back in (in Danbooru/NAI `solo` suppresses multi-figure reference sheets!)
@@ -1932,7 +1973,7 @@ export async function generateMultiViewImages(targetName, itemId = '', mode = 'm
       replaceAngle: true,
       angleTags: shot.tags,
       charName: ch?.name || '',
-      raceText: `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`
+      raceText: `${ch?.raceLabel || ''} ${ch?.skin || ''}`
     });
     const rec = await generateViaChatu8(prompt, { target: labelTarget, tag: `多视角·${shot.label}` });
     if (rec?.id) {

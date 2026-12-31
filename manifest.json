@@ -1,12 +1,12 @@
 {
-    "display_name": "里·樱华暗网魔导手机 (Sakurain DarkPhone OS)",
-    "loading_order": 110,
-    "requires": [],
-    "optional": [],
-    "js": "index.js",
-    "css": "style.css",
-    "author": "Sakurain Studio",
-    "version": "3.5.1",
-    "homePage": "https://github.com/gasolinewqq/duno",
-    "auto_update": false
+  "display_name": "里·樱华暗网魔导手机 (Sakurain DarkPhone OS)",
+  "loading_order": 110,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "Sakurain Studio",
+  "version": "3.5.2",
+  "homePage": "https://github.com/gasolinewqq/duno",
+  "auto_update": false
 }

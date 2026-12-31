@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.5.1 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.5.2 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -30,10 +30,10 @@ import {
 import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
   preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushExistingYamlToWorldbook, pushArchiveCharToMvu, removeArchiveCharFromMvu,
-  matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags
+  matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags, apiRegenerateSingleCharNai5
 } from './modules/apps_archive.js';
 import {
-  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
+  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
   renderChatApp, apiSendChatMessage,
   renderForumApp, apiRefreshForum, normalizeForumPosts, addForumPost, addForumReply, apiBumpForumPost,
   renderVaultApp, deleteVaultImage
@@ -66,7 +66,7 @@ import {
   generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
   removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
   buildMixSlotCandidates, composeWardrobeFormNaiTags, retranslateAllWardrobeItems,
-  aiTranslateOutfitToNaiTags, aiRetagWardrobeItem
+  aiTranslateOutfitToNaiTags, aiRetagWardrobeItem, apiGenerateCharacterOutfitNaiPrompt
 } from './modules/apps_wardrobe.js';
 import {
   applyPresetToPrompt, POSE_PRESETS, CAMERA_ANGLES, NSFW_STYLE_MODIFIERS, OUTFIT_PRESETS,
@@ -113,6 +113,9 @@ const ui = {
   archiveFilter: 'all',
   archiveTri: {},
   archiveSearch: '',
+  archiveSelected: [],
+  archiveNai5Note: '',
+  charNaiNote: '',
   archiveLimit: 60,
   archiveChar: '',
   archiveReturnApp: '',
@@ -817,6 +820,7 @@ async function renderScreen(opts = {}) {
   if (appbar) {
     if (ui.app === 'home' || (ui.app === 'chat' && ui.activeChatTarget)) {
       appbar.style.display = 'none';
+      appbar.innerHTML = '';
     } else {
       appbar.style.display = 'flex';
       appbar.innerHTML = `
@@ -1811,33 +1815,99 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'archive-batch-nai5-10') {
+  if (act === 'archive-toggle-select') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    const set = new Set(Array.isArray(ui.archiveSelected) ? ui.archiveSelected : []);
+    if (set.has(nm)) set.delete(nm);
+    else set.add(nm);
+    ui.archiveSelected = [...set];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-select-page' || act === 'archive-select-top10' || act === 'archive-select-n5done' || act === 'archive-select-missing' || act === 'archive-select-clear') {
+    if (act === 'archive-select-clear') {
+      ui.archiveSelected = [];
+      showToast('已清空档案库勾选');
+      await renderScreen({ force: true });
+      return;
+    }
     const list = collectUnifiedCharacters();
     const q = String(ui.archiveSearch || '').trim().toLowerCase();
     const filtered = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
-    if (!filtered.length) { showToast('当前筛选范围内没有角色'); return; }
-    await runBusy('正在调用 API 一次性批量生成 10 位角色的 NAI 5 自然语言词条...', async () => {
-      const res = await apiBatchGenerateNai5Tags(filtered, 10);
-      showToast(`已为 ${res.updated}/${res.total} 位角色写入 N5 混合提示词：${res.names.slice(0, 4).join('、')}${res.names.length > 4 ? ' 等' : ''}！`, 4800);
+    const limit = q ? filtered.length : (Number(ui.archiveLimit) || 60);
+    const shown = filtered.slice(0, limit);
+    let picked = [];
+    if (act === 'archive-select-page') picked = shown;
+    else if (act === 'archive-select-top10') picked = filtered.slice(0, 10);
+    else if (act === 'archive-select-n5done') picked = filtered.filter(ch => !!ch.nai5ApiAt);
+    else if (act === 'archive-select-missing') picked = filtered.filter(ch => !ch.avatarId && !(ch.photoIds && ch.photoIds.length)).slice(0, 8);
+    ui.archiveSelected = picked.map(c => c.name);
+    showToast(picked.length ? `已勾选 ${picked.length} 位角色` : '当前筛选范围内没有符合条件的角色');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-api-nai5-one') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    const note = (document.getElementById('dp-char-nai-note')?.value || ui.charNaiNote || '').trim();
+    ui.charNaiNote = note;
+    await runBusy(`正在让 AI 通读【${nm}】完整人设重新编写 N5 生图词...`, async () => {
+      const res = await apiRegenerateSingleCharNai5(nm, note);
+      const sd = readMvuVars(true).stat_data;
+      if (sd.暗网情报库 && sd.暗网情报库[nm] && res.prompt) {
+        await writeMvuVars((d) => { if (d.暗网情报库 && d.暗网情报库[nm]) d.暗网情报库[nm].生图英文提示词 = res.prompt; });
+      }
+      showToast(`已根据【${nm}】完整设定重写 N5 提示词！`);
+    });
+    return;
+  }
+  if (act === 'archive-batch-nai5-10') {
+    const list = collectUnifiedCharacters();
+    const selNames = Array.isArray(ui.archiveSelected) ? ui.archiveSelected : [];
+    const customNote = (document.getElementById('dp-archive-nai5-note')?.value || ui.archiveNai5Note || '').trim();
+    ui.archiveNai5Note = customNote;
+    let targets = [];
+    let forceRegen = false;
+    if (selNames.length > 0) {
+      const byName = new Map(list.map(c => [c.name, c]));
+      targets = selNames.map(n => byName.get(n)).filter(Boolean);
+      forceRegen = true;
+    } else {
+      const q = String(ui.archiveSearch || '').trim().toLowerCase();
+      targets = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
+    }
+    if (!targets.length) { showToast('当前筛选或勾选范围内没有角色'); return; }
+    const countLabel = forceRegen ? `已选 ${targets.length} 位角色（覆盖重刷）` : '待生成前 10 位角色';
+    await runBusy(`正在让 AI 通读资料为 ${countLabel} 从零编写原创 N5 生图词...`, async () => {
+      const res = await apiBatchGenerateNai5Tags(targets, { maxCount: 10, forceRegen, customNote });
+      showToast(`已为 ${res.updated}/${res.total} 位角色重写专属 N5 提示词：${res.names.slice(0, 4).join('、')}${res.names.length > 4 ? ' 等' : ''}！`, 5200);
     });
     return;
   }
   if (act === 'archive-batch-gen-missing') {
     const list = collectUnifiedCharacters();
-    const q = String(ui.archiveSearch || '').trim().toLowerCase();
-    const filtered = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
-    const targets = filtered.filter(ch => !ch.avatarId && !(ch.photoIds && ch.photoIds.length)).slice(0, 8);
-    if (!targets.length) { showToast('当前筛选范围内没有缺图角色'); return; }
+    const selNames = Array.isArray(ui.archiveSelected) ? ui.archiveSelected : [];
+    let targets = [];
+    if (selNames.length > 0) {
+      const byName = new Map(list.map(c => [c.name, c]));
+      targets = selNames.map(n => byName.get(n)).filter(Boolean).slice(0, 10);
+    } else {
+      const q = String(ui.archiveSearch || '').trim().toLowerCase();
+      const filtered = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
+      targets = filtered.filter(ch => !ch.avatarId && !(ch.photoIds && ch.photoIds.length)).slice(0, 8);
+    }
+    if (!targets.length) { showToast(selNames.length ? '未找到已勾选角色' : '当前筛选范围内没有缺图角色'); return; }
     for (const ch of targets) {
       const prompt = ensureCrossoverTagInPrompt(ch.naiPrompt || '', ch.name);
       queueImageTask({
-        label: `${ch.name}·补图`,
+        label: `${ch.name}·${selNames.length ? '重绘' : '补图'}`,
         toastMsg: `【${ch.name}】立绘`,
         silentToast: true,
         run: () => generateIntelPortrait(ch.name, prompt)
       });
     }
-    showToast(`已批量入队 ${targets.length} 位缺图角色（单轮上限8人，顶部可随时清队列）`);
+    showToast(`已批量入队 ${targets.length} 位${selNames.length ? '已勾选' : '缺图'}角色生图（顶部可随时清队列）`);
     return;
   }
   if (act === 'archive-turnaround') {
@@ -2057,6 +2127,14 @@ async function handleAction(el) {
     await runBusy('正在发送点播指令...', async () => {
       await apiLiveAction(el.dataset.id, 3, `点播要求：${cmd}`);
       showToast('主播已回应你的点播（-3 暗网点）');
+    });
+    return;
+  }
+  if (act === 'live-api-nai5') {
+    const roomId = el.dataset.id;
+    await runBusy('正在让 AI 通读主播完整资料重写 N5 实时画面提示词...', async () => {
+      await apiRegenerateLiveRoomNai5(roomId);
+      showToast('已按主播人设与直播画面全新重写 N5 提示词！');
     });
     return;
   }
@@ -2994,6 +3072,15 @@ async function handleAction(el) {
     if (!ui.wdShowPromptMap || typeof ui.wdShowPromptMap !== 'object') ui.wdShowPromptMap = {};
     ui.wdShowPromptMap[id] = !ui.wdShowPromptMap[id];
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-api-rewrite-cur-nai') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    await runBusy(`正在让 AI 结合【${nm}】完整人设与当前穿搭重写 N5 提示词...`, async () => {
+      await apiGenerateCharacterOutfitNaiPrompt(nm);
+      showToast(`已为【${nm}】按人设与穿搭全新生成 N5 提示词！`);
+    });
     return;
   }
   if (act === 'wd-gen-custom-nai') {
@@ -4182,6 +4269,10 @@ function mountDarkPhone() {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
           window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-archive-search' }), 200);
+        } else if (e.target.id === 'dp-archive-nai5-note') {
+          ui.archiveNai5Note = e.target.value || '';
+        } else if (e.target.id === 'dp-char-nai-note') {
+          ui.charNaiNote = e.target.value || '';
         } else if (e.target.id === 'dp-wd-search') {
           ui.wardrobeSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
