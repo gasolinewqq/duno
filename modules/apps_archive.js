@@ -760,7 +760,7 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
     内裤款式: cleanBra,
     发型: clipShort(hairStyle, 26, '及腰长发'),
     妆容: srcAp.妆容 || prevAp.妆容 || '精致冷艳淡妆',
-    末次换装日: prevAp.末次换装日 ?? 1,
+    末次换装日: (typeof prevAp.末次换装日 === 'string' && prevAp.末次换装日.trim()) ? prevAp.末次换装日 : '无',
     衣柜: hasRichWb ? prevWb : [structuredDaily],
     发色: clipShort(hairCol, 16, '乌黑'),
     发色工艺: clipShort(hairCraft, 16, '丝缎柔光'),
@@ -770,7 +770,7 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
     肌肤质感: clipShort(srcAp.肌肤质感 || skinParts[1] || prevAp.肌肤质感 || fbAp.肌肤质感 || '细腻凝脂肌', 16, '细腻凝脂肌'),
     面部气质: clipShort(temper, 18, '冷艳知性'),
     记忆点: clipShort(memo, 20, '眼尾微挑'),
-    丝袜破损阶段: prevAp.丝袜破损阶段 || '完好',
+    丝袜破损阶段: Number.isFinite(Number(prevAp.丝袜破损阶段)) ? Math.max(0, Math.min(4, Math.round(Number(prevAp.丝袜破损阶段)))) : 0,
     手套破损: prevAp.手套破损 || '完好',
     体液污染: prevAp.体液污染 || '无',
     妆容崩坏: prevAp.妆容崩坏 || '无'

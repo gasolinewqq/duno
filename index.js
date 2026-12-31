@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.9 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.10 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -10,7 +10,7 @@ import {
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
   migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache
 } from './modules/storage.js';
-import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview } from './modules/mvu.js';
+import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
@@ -1923,10 +1923,7 @@ async function handleAction(el) {
     if (act === 'auction-buyout') {
       await writeMvuVars((d) => {
         d.主角.暗网点数 -= price;
-        const prev = d.主角.物品栏[it.name];
-        if (typeof prev === 'number') d.主角.物品栏[it.name] = prev + 1;
-        else if (prev && typeof prev === 'object') d.主角.物品栏[it.name] = { ...prev, 数量: (Number(prev.数量) || 1) + 1 };
-        else d.主角.物品栏[it.name] = 1;
+        addBagItem(d.主角.物品栏, it.name, 1, it.desc || '暗网秘密拍卖会孤品');
       });
       it.price = price; it.bidder = '我（一口价）'; it.sold = true;
       savePhoneState(st);
@@ -3162,6 +3159,14 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'dp-repair-mvu-zod') {
+    const res = await repairCurrentChatMvuZod();
+    showToast(res.fixedCount > 0
+      ? `✅ 已修复第 #${res.targetIdx} 楼共 ${res.fixedCount} 处 MVU Zod 类型异常，下一轮正文变量将恢复正常更新！`
+      : `✅ 当前第 #${res.targetIdx} 楼 MVU 变量结构已完全合规，无需修复！`);
+    await renderScreen({ force: true });
+    return;
+  }
 
   /* --- Multi-Worldbook Workshop & Prominent AI Chat Editor --- */
   if (act === 'wb-tab') { ui.loreTab = el.dataset.val; await renderScreen(); return; }
@@ -3629,7 +3634,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.9)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.10)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4138,7 +4143,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.9] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.10] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

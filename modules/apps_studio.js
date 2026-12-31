@@ -700,6 +700,12 @@ export function renderSettingsApp(ui) {
       </div>
 
       <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:6px">MVU Zod 存档变量急救（解除状态栏不更新）</div>
+        <div class="dp-sub" style="margin-bottom:8px">自动扫描并修复旧版写入的 Zod 类型异常字段（如裸数字物品栏、数字末次换装日、文本丝袜破损阶段、对象型兴趣社团），修复后下一轮正文变量即恢复实时更新。</div>
+        <button class="dp-btn emerald sm" data-act="dp-repair-mvu-zod">🔧 一键修复当前存档 MVU 变量结构</button>
+      </div>
+
+      <div class="dp-card">
         <div class="dp-card-title" style="margin-bottom:6px">全量备份与防丢恢复</div>
         <div class="dp-sub" style="margin-bottom:8px">导出全部配置、人种权重、人物档案、衣柜、混搭槽位、直播间、微信聊天记录（已自动脱敏 API Key），支持合并导入避免覆盖现有存档。</div>
         <div class="dp-row" style="gap:6px">

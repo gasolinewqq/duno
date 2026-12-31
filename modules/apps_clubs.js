@@ -129,15 +129,31 @@ export function normalizeInterestClubEntry(clubName, rawVal, clubObj = null) {
     };
   }
   const text = String(rawVal || '').trim();
+  const pick = (re, fb) => {
+    const m = text.match(re);
+    return m ? m[1].trim() : fb;
+  };
+  const memRaw = pick(/成员[:：]([^｜|]+)/, '');
+  const memList = memRaw ? memRaw.split(/[、,，]/).map(s => s.trim()).filter(Boolean) : [];
   return {
     名称: clubName,
     派系: clubObj?.faction || '兴趣社团',
-    评级: 'B级',
-    主角职务: '兼职部员',
-    部活安排: text || '常规部活参与中（放学后兼顾）',
-    对抗赛动态: '暂无近期交流赛',
-    核心成员: []
+    评级: pick(/评级[:：]([^｜|]+)/, 'B级'),
+    主角职务: pick(/职务[:：]([^｜|]+)/, '兼职部员'),
+    部活安排: pick(/安排[:：]([^｜|]+)/, text || '常规部活参与中（放学后兼顾）'),
+    对抗赛动态: pick(/动态[:：]([^｜|]+)/, '暂无近期交流赛'),
+    核心成员: memList
   };
+}
+
+function formatInterestClubString(obj) {
+  const parts = [];
+  if (obj.主角职务) parts.push(`职务:${obj.主角职务}`);
+  if (obj.评级) parts.push(`评级:${obj.评级}`);
+  if (obj.部活安排) parts.push(`安排:${obj.部活安排}`);
+  if (obj.对抗赛动态) parts.push(`动态:${obj.对抗赛动态}`);
+  if (Array.isArray(obj.核心成员) && obj.核心成员.length) parts.push(`成员:${obj.核心成员.join('、')}`);
+  return parts.join('｜') || '常规部活参与中';
 }
 
 function getAllClubDefs() {
@@ -584,13 +600,11 @@ export async function selectClubActivity(clubName, idx) {
       }
       const prev = normalizeInterestClubEntry(clubName, d.社团.兴趣社团[clubName], club);
       const autoMembers = club ? club.members.slice(0, 6).map(m => m.name) : [];
-      d.社团.兴趣社团[clubName] = {
+      d.社团.兴趣社团[clubName] = formatInterestClubString({
         ...prev,
-        名称: clubName,
-        派系: club?.faction || prev.派系 || '兴趣社团',
         部活安排: scheduleVal,
         核心成员: [...new Set([...(prev.核心成员 || []), ...autoMembers])].slice(0, 10)
-      };
+      });
     } else {
       if (!d.社团.主社团 || typeof d.社团.主社团 !== 'object') d.社团.主社团 = {};
       if (!d.社团.主社团.名称) {
@@ -620,15 +634,13 @@ export async function saveInterestClubToMvu(patch) {
     const prev = normalizeInterestClubEntry(cname, d.社团.兴趣社团[cname], obj);
     const autoMembers = obj ? obj.members.slice(0, 6).map(m => m.name) : [];
     const mergedMembers = [...new Set([...(prev.核心成员 || []), ...autoMembers])].slice(0, 10);
-    d.社团.兴趣社团[cname] = {
-      名称: cname,
-      派系: obj ? obj.faction : (prev.派系 || '兴趣社团'),
+    d.社团.兴趣社团[cname] = formatInterestClubString({
       评级: patch.grade || prev.评级 || 'B级',
       主角职务: patch.role || prev.主角职务 || '兼职部员',
       部活安排: patch.schedule || prev.部活安排 || '放学后常规兴趣部活',
       对抗赛动态: patch.match || prev.对抗赛动态 || '暂无近期交流赛',
       核心成员: mergedMembers
-    };
+    });
   });
   pushPendingMainEvent(
     `兴趣社团状态变更·${cname}`,
@@ -678,15 +690,13 @@ export async function toggleInterestClubMvu(clubName) {
         throw new Error('世界书铁律：每人最多只能同时参加 2 个兴趣社团，请先取消一个！');
       }
       const autoMembers = obj ? obj.members.slice(0, 6).map(m => m.name) : [];
-      d.社团.兴趣社团[clubName] = {
-        名称: clubName,
-        派系: obj?.faction || '兴趣社团',
+      d.社团.兴趣社团[clubName] = formatInterestClubString({
         评级: 'B级',
         主角职务: '兼职部员',
         部活安排: obj?.lore?.平时安排 || '常规部活参与中（放学后兼顾）',
         对抗赛动态: obj?.lore?.周末安排 || '暂无近期交流赛',
         核心成员: autoMembers
-      };
+      });
       added = true;
     }
   });

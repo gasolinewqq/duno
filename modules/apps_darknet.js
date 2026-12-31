@@ -3,7 +3,7 @@
 import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl, setCharacterAvatarFromImage } from './storage.js';
 import { avatarHtml } from './apps_archive.js';
-import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
+import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem, addBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
 import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
@@ -1120,10 +1120,7 @@ export async function buyMarketItem(id) {
   if (sd.主角.暗网点数 < (Number(it.cost) || 0)) throw new Error(`暗网点不足（需 ${it.cost} 暗网点）`);
   await writeMvuVars((d) => {
     d.主角.暗网点数 -= Number(it.cost);
-    const prev = d.主角.物品栏[it.name];
-    if (typeof prev === 'number') d.主角.物品栏[it.name] = prev + 1;
-    else if (prev && typeof prev === 'object') d.主角.物品栏[it.name] = { ...prev, 数量: (Number(prev.数量) || 1) + 1 };
-    else d.主角.物品栏[it.name] = 1;
+    addBagItem(d.主角.物品栏, it.name, 1, it.desc || '暗网黑市采购道具');
   });
   return it;
 }
@@ -1190,9 +1187,7 @@ export async function apiGenerateCustomItem(reqText) {
   if (sd.主角.暗网点数 < cost) throw new Error(`定制报价 ${cost} 暗网点，当前仅 ${sd.主角.暗网点数} 暗网点`);
   await writeMvuVars((d) => {
     d.主角.暗网点数 -= cost;
-    const prev = d.主角.物品栏[item.名称];
-    if (typeof prev === 'number') d.主角.物品栏[item.名称] = prev + 1;
-    else d.主角.物品栏[item.名称] = 1;
+    addBagItem(d.主角.物品栏, item.名称, 1, item.描述 || '暗网定制道具');
   });
   const st = loadPhoneState();
   if (!Array.isArray(st.customMarketItems)) st.customMarketItems = [];

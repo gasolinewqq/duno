@@ -114,11 +114,230 @@ export function ensureDarknetShape(sd) {
   return sd;
 }
 
+const SILK_DAMAGE_WORD_MAP = [
+  [/完好|全新|无损/, 0],
+  [/微勾|勾丝|抽丝/, 1],
+  [/轻破|小洞|破洞/, 2],
+  [/撕裂|撕开|大裂/, 3],
+  [/半脱|大破|碎裂|报废|扯烂/, 4]
+];
+
+export function coerceSilkDamageInt(val) {
+  if (typeof val === 'number' && Number.isFinite(val)) return Math.max(0, Math.min(4, Math.round(val)));
+  const s = String(val ?? '').trim();
+  if (!s) return 0;
+  if (/^\d+$/.test(s)) return Math.max(0, Math.min(4, parseInt(s, 10)));
+  for (const [re, n] of SILK_DAMAGE_WORD_MAP) {
+    if (re.test(s)) return n;
+  }
+  const m = s.match(/([0-4])/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+export function addBagItem(bag, name, qty = 1, desc = '') {
+  if (!bag || typeof bag !== 'object' || !name) return;
+  const addN = Math.max(1, Math.round(Number(qty) || 1));
+  const prev = bag[name];
+  if (prev && typeof prev === 'object' && !Array.isArray(prev)) {
+    const oldQ = Math.max(0, Math.round(Number(prev.数量 ?? prev.count ?? 0) || 0));
+    bag[name] = {
+      数量: oldQ + addN,
+      描述: String(prev.描述 || desc || '').trim()
+    };
+  } else if (typeof prev === 'number' && Number.isFinite(prev)) {
+    bag[name] = {
+      数量: Math.max(0, Math.round(prev)) + addN,
+      描述: String(desc || '').trim()
+    };
+  } else {
+    bag[name] = {
+      数量: addN,
+      描述: String(desc || '').trim()
+    };
+  }
+}
+
+export function sanitizeStatDataForMvuZod(sd) {
+  const fixed = [];
+  if (!sd || typeof sd !== 'object') return fixed;
+
+  // 1. 主角.物品栏 must be Record<string, { 数量: number, 描述: string }>
+  if (sd.主角 && typeof sd.主角 === 'object') {
+    const p = sd.主角;
+    if (!p.物品栏 || typeof p.物品栏 !== 'object' || Array.isArray(p.物品栏)) {
+      p.物品栏 = {};
+      fixed.push('主角.物品栏(重置对象)');
+    } else {
+      for (const [k, v] of Object.entries(p.物品栏)) {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          const q = Number(v.数量 ?? v.count);
+          const safeQ = Number.isFinite(q) ? Math.max(0, Math.round(q)) : 1;
+          if (safeQ <= 0) {
+            delete p.物品栏[k];
+            fixed.push(`主角.物品栏.${k}(移除0库存)`);
+          } else {
+            if (typeof v.数量 !== 'number' || !Number.isFinite(v.数量) || typeof v.描述 !== 'string') {
+              p.物品栏[k] = { 数量: safeQ, 描述: String(v.描述 ?? '') };
+              fixed.push(`主角.物品栏.${k}(规范字段)`);
+            }
+          }
+        } else {
+          const numQ = Math.round(Number(v) || 1);
+          if (numQ <= 0) {
+            delete p.物品栏[k];
+            fixed.push(`主角.物品栏.${k}(移除无效项)`);
+          } else {
+            p.物品栏[k] = { 数量: numQ, 描述: typeof v === 'string' && !/^\d+$/.test(v.trim()) ? v.trim() : '暗网黑市/剧情物品' };
+            fixed.push(`主角.物品栏.${k}(数字→对象)`);
+          }
+        }
+      }
+    }
+  }
+
+  // 2. 魔导士[*]: enforce Zod types (末次换装日 string, 丝袜破损阶段 0..4 int, 年龄 int, 关系网 Record<string,string>, etc.)
+  if (sd.魔导士 && typeof sd.魔导士 === 'object') {
+    for (const [name, m] of Object.entries(sd.魔导士)) {
+      if (!m || typeof m !== 'object') continue;
+      if (m.年龄 !== undefined && (typeof m.年龄 !== 'number' || !Number.isFinite(m.年龄))) {
+        const parsedAge = parseInt(String(m.年龄), 10);
+        m.年龄 = Number.isFinite(parsedAge) ? Math.max(18, Math.min(45, parsedAge)) : 20;
+        fixed.push(`魔导士.${name}.年龄`);
+      }
+      if (m.外观 && typeof m.外观 === 'object') {
+        const ap = m.外观;
+        if (ap.末次换装日 !== undefined && typeof ap.末次换装日 !== 'string') {
+          ap.末次换装日 = ap.末次换装日 ? String(ap.末次换装日) : '无';
+          fixed.push(`魔导士.${name}.外观.末次换装日(数字→字符串)`);
+        }
+        if (ap.丝袜破损阶段 !== undefined && (typeof ap.丝袜破损阶段 !== 'number' || !Number.isFinite(ap.丝袜破损阶段))) {
+          ap.丝袜破损阶段 = coerceSilkDamageInt(ap.丝袜破损阶段);
+          fixed.push(`魔导士.${name}.外观.丝袜破损阶段(字符串→数字${ap.丝袜破损阶段})`);
+        }
+        if (ap.高跟跟高cm !== undefined && (typeof ap.高跟跟高cm !== 'number' || !Number.isFinite(ap.高跟跟高cm))) {
+          const hm = String(ap.高跟跟高cm).match(/\d+/);
+          ap.高跟跟高cm = hm ? parseInt(hm[0], 10) : 0;
+          fixed.push(`魔导士.${name}.外观.高跟跟高cm`);
+        }
+        if (ap.衣柜 !== undefined && !Array.isArray(ap.衣柜)) {
+          ap.衣柜 = [];
+          fixed.push(`魔导士.${name}.外观.衣柜`);
+        } else if (Array.isArray(ap.衣柜)) {
+          ap.衣柜 = ap.衣柜.map(x => String(x ?? '')).filter(Boolean);
+        }
+      }
+      if (m.体型 && typeof m.体型 === 'object') {
+        const bd = m.体型;
+        if (bd.身高cm !== undefined && !Number.isFinite(Number(bd.身高cm))) {
+          const hm = String(bd.身高cm).match(/\d{3}/);
+          bd.身高cm = hm ? Math.max(145, Math.min(225, parseInt(hm[0], 10))) : 170;
+          fixed.push(`魔导士.${name}.体型.身高cm`);
+        }
+        if (bd.臀级 !== undefined && !Number.isFinite(Number(bd.臀级))) {
+          const hm = String(bd.臀级).match(/[1-7]/);
+          bd.臀级 = hm ? parseInt(hm[0], 10) : 3;
+          fixed.push(`魔导士.${name}.体型.臀级`);
+        }
+      }
+      if (m.关系网 && typeof m.关系网 === 'object' && !Array.isArray(m.关系网)) {
+        for (const [rk, rv] of Object.entries(m.关系网)) {
+          if (typeof rv !== 'string') {
+            m.关系网[rk] = typeof rv === 'object' && rv ? JSON.stringify(rv) : String(rv ?? '');
+            fixed.push(`魔导士.${name}.关系网.${rk}`);
+          }
+        }
+      }
+      if (m.循味锁定 !== undefined && typeof m.循味锁定 !== 'boolean') {
+        m.循味锁定 = Boolean(m.循味锁定 && m.循味锁定 !== 'false' && m.循味锁定 !== '否');
+        fixed.push(`魔导士.${name}.循味锁定`);
+      }
+      if (m.待归档 !== undefined && typeof m.待归档 !== 'boolean') {
+        m.待归档 = Boolean(m.待归档 && m.待归档 !== 'false' && m.待归档 !== '否');
+        fixed.push(`魔导士.${name}.待归档`);
+      }
+    }
+  }
+
+  // 3. 社团.兴趣社团 / 外社邀约 / 自创社团档案 must be Record<string, string>
+  if (sd.社团 && typeof sd.社团 === 'object') {
+    for (const recKey of ['兴趣社团', '外社邀约', '自创社团档案']) {
+      const rec = sd.社团[recKey];
+      if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+        for (const [ck, cv] of Object.entries(rec)) {
+          if (typeof cv !== 'string') {
+            if (cv && typeof cv === 'object') {
+              const parts = [];
+              if (cv.主角职务) parts.push(`职务:${cv.主角职务}`);
+              if (cv.评级) parts.push(`评级:${cv.评级}`);
+              if (cv.部活安排) parts.push(`安排:${cv.部活安排}`);
+              if (cv.对抗赛动态 || cv.活动动态) parts.push(`动态:${cv.对抗赛动态 || cv.活动动态}`);
+              if (Array.isArray(cv.核心成员) && cv.核心成员.length) parts.push(`成员:${cv.核心成员.join('、')}`);
+              rec[ck] = parts.join('｜') || JSON.stringify(cv);
+            } else {
+              rec[ck] = String(cv ?? '');
+            }
+            fixed.push(`社团.${recKey}.${ck}(对象→字符串)`);
+          }
+        }
+      }
+    }
+  }
+
+  // 4. 暗网委托 & 暗网情报库: ensure string[] for 相关人员 and string values for 目标档案
+  if (sd.暗网委托 && typeof sd.暗网委托 === 'object') {
+    for (const [tk, tv] of Object.entries(sd.暗网委托)) {
+      if (!tv || typeof tv !== 'object') continue;
+      if (tv.相关人员 !== undefined && !Array.isArray(tv.相关人员)) {
+        tv.相关人员 = typeof tv.相关人员 === 'string' && tv.相关人员 ? [tv.相关人员] : [];
+        fixed.push(`暗网委托.${tk}.相关人员`);
+      }
+      if (tv.目标档案 && typeof tv.目标档案 === 'object') {
+        for (const [pk, pv] of Object.entries(tv.目标档案)) {
+          if (pv !== undefined && typeof pv !== 'string') {
+            tv.目标档案[pk] = String(pv ?? '');
+            fixed.push(`暗网委托.${tk}.目标档案.${pk}`);
+          }
+        }
+      }
+    }
+  }
+  if (sd.暗网情报库 && typeof sd.暗网情报库 === 'object') {
+    for (const [ik, iv] of Object.entries(sd.暗网情报库)) {
+      if (!iv || typeof iv !== 'object') continue;
+      if (iv.相关人员 !== undefined && !Array.isArray(iv.相关人员)) {
+        iv.相关人员 = typeof iv.相关人员 === 'string' && iv.相关人员 ? [iv.相关人员] : [];
+        fixed.push(`暗网情报库.${ik}.相关人员`);
+      }
+      if (iv.年龄 !== undefined && typeof iv.年龄 !== 'string') {
+        iv.年龄 = String(iv.年龄);
+        fixed.push(`暗网情报库.${ik}.年龄`);
+      }
+      if (iv.同步正文 !== undefined && typeof iv.同步正文 !== 'boolean') {
+        iv.同步正文 = iv.同步正文 !== false && iv.同步正文 !== 'false';
+        fixed.push(`暗网情报库.${ik}.同步正文`);
+      }
+    }
+  }
+
+  return fixed;
+}
+
+export async function repairCurrentChatMvuZod() {
+  const ctx = getSTContext();
+  const targetIdx = resolveTargetMvuMessageIndex(ctx);
+  let fixedPaths = [];
+  await writeMvuVars((d) => {
+    fixedPaths = sanitizeStatDataForMvuZod(d);
+  });
+  return { targetIdx, fixedCount: fixedPaths.length, fixedPaths };
+}
+
 export async function writeMvuVars(mutatorFn) {
   const vars = readMvuVars(true);
   const prevSnap = safeClone(vars);
   mutatorFn(vars.stat_data, vars);
   ensureDarknetShape(vars.stat_data);
+  sanitizeStatDataForMvuZod(vars.stat_data);
   _mvuCache = vars;
   _mvuCacheAt = Date.now();
 
@@ -251,13 +470,15 @@ export function consumeBagItem(bag, key) {
   const cur = bag[key];
   if (typeof cur === 'number') {
     if (cur <= 0) return false;
-    if (cur === 1) delete bag[key]; else bag[key] = cur - 1;
+    if (cur <= 1) delete bag[key];
+    else bag[key] = { 数量: Math.round(cur) - 1, 描述: '' };
     return true;
   }
   if (cur && typeof cur === 'object') {
-    const q = Number(cur.数量 || cur.count || 0);
+    const q = Number(cur.数量 ?? cur.count ?? 0);
     if (q <= 0) return false;
-    if (q === 1) delete bag[key]; else { if ('数量' in cur) cur.数量 = q - 1; else cur.count = q - 1; }
+    if (q <= 1) delete bag[key];
+    else bag[key] = { 数量: Math.round(q) - 1, 描述: String(cur.描述 ?? '') };
     return true;
   }
   return false;
