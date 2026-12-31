@@ -851,13 +851,18 @@
 
 .dp-deduce-card {
   border-radius: 14px;
-  padding: 12px 13px;
+  padding: 11px 12px;
   margin-top: 9px;
   background: #0d1018;
   border: 1px solid rgba(234, 182, 118, 0.28);
   display: flex;
   flex-direction: column;
   gap: 7px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 .dp-deduce-block {
   padding: 8px 10px;
@@ -865,10 +870,36 @@
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.06);
   font-size: 12px;
-  line-height: 1.68;
+  line-height: 1.65;
   color: var(--dp-text-1);
   white-space: pre-wrap;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.dp-row, .dp-kv, .dp-stage-card, .dp-stage-timeline, .dp-stage-step, .dp-stage-step-head, .dp-stage-step-body {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dp-row { flex-wrap: wrap; }
+.dp-stage-step-head { flex-wrap: wrap; gap: 4px 8px; }
+.dp-deduce-toggle-btn {
+  padding: 3px 9px !important;
+  font-size: 11px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #e2e8f0 !important;
+  flex: 0 0 auto;
+}
+.dp-deduce-toggle-btn:hover {
+  border-color: rgba(244, 114, 182, 0.55) !important;
+  color: #fbcfe8 !important;
 }
 
 /* Fullscreen Swipeable + Rotatable Lightbox (Mobile-First & Strictly Isolated from ST Global CSS) */
@@ -1378,20 +1409,25 @@
   position: fixed;
   right: 12px;
   bottom: 84px;
-  z-index: 2147482890;
-  max-width: min(338px, calc(100vw - 20px));
+  z-index: 2147483500;
+  max-width: min(344px, calc(100vw - 16px));
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: #f8fafc;
   pointer-events: auto;
+  box-sizing: border-box;
+}
+#dp-guide-hud *, #dp-guide-hud *::before, #dp-guide-hud *::after {
+  box-sizing: border-box;
 }
 .dp-guide-card {
-  width: min(338px, calc(100vw - 20px));
-  background: rgba(15, 17, 29, 0.94);
+  width: min(344px, calc(100vw - 16px));
+  max-width: 100%;
+  background: rgba(15, 17, 29, 0.96);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(244, 114, 182, 0.52);
+  border: 1.5px solid rgba(244, 114, 182, 0.68);
   border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(167, 139, 250, 0.16);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(167, 139, 250, 0.24);
   overflow: hidden;
 }
 .dp-guide-head {
@@ -1480,7 +1516,7 @@
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%) translateY(14px);
-  z-index: 2147482999;
+  z-index: 2147483600;
   padding: 8px 14px;
   border-radius: 999px;
   background: rgba(18, 18, 30, 0.95);

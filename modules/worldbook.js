@@ -963,11 +963,19 @@ const HIGHLIGHT_COLOR_WORDS = [
 function stripHairAccessoriesNoise(seg = '') {
   return String(seg || '')
     // Remove parenthetical situational notes (e.g. 发疯交欢时... / 女仆装时...)
-    .replace(/（[^）]{0,120}）/g, ' ')
-    .replace(/\([^)]{0,120}\)/g, ' ')
+    .replace(/（[^）]{0,160}）/g, ' ')
+    .replace(/\([^)]{0,160}\)/g, ' ')
     // Remove hairpins / ornaments / headbands / blood-marks that carry metal/gem colors!
     .replace(/(?:满插|横插|插一枚|别着|戴着|佩戴|并用|箍着|点缀|缀有)[^，。；,.]*(?:发夹|发簪|发钗|主簪|步摇|发带|额带|发箍|额饰|耳珰|发饰|发卡|血纹)/g, ' ')
     .replace(/(?:冷银|赤金|素银|紫金|鎏金|纯金|银白|红宝石|祖母绿|翡翠|珍珠|黄玉|琥珀|白金)[^，。；,.]{0,10}(?:发夹|发簪|发钗|主簪|步摇|发带|额带|发箍|额饰|耳珰|发饰|发卡|金约|血纹)/g, ' ');
+}
+
+function stripNonStyleParentheticals(seg = '') {
+  return String(seg || '')
+    // Remove purely situational/costume notes like 泳装形态下 / 女仆装时 / 发疯交欢时
+    .replace(/[（(][^）)]*(?:泳装|女仆装|交欢|高潮|发疯|换装)[^）)]*[）)]/g, ' ')
+    // Strip accessory color descriptions after 搭配 while preserving actual hair structure mentions
+    .replace(/(?:头顶|左侧|右侧|额前)?(?:斜戴|佩戴|戴着|别着|点缀|缀有)[^，。；,.)）]*(?:发卡|发夹|发饰|发箍|贝雷帽|礼帽|遮阳帽|军帽|月桂环冠|发带|蝴蝶结|丝带|耳环|耳钉|耳珰)/g, ' ');
 }
 
 function isolateHairClause(txt = '') {
@@ -980,7 +988,7 @@ function isolateHairClause(txt = '') {
   }
   // Pattern 2: Worldbook prose `Face_Hair` — hair is always described BEFORE face/eyes/lips clause!
   const beforeSemi = s.split(/[；;]/)[0] || s;
-  const cutFace = beforeSemi.split(/(?:生着一张|有着一张|标准[^，。]{0,8}脸|艳丽[^，。]{0,8}轮廓|五官|眉眼|黛墨色[^，。]{0,4}眉|一双|配一双|额间)/)[0] || beforeSemi;
+  const cutFace = beforeSemi.split(/(?:生着一张|有着一张|标准[^，。]{0,8}脸|艳丽[^，。]{0,8}轮廓|五官|眉眼|黛墨色[^，。]{0,4}眉|一双|配一双|额间|容颜|容貌|面容|脸庞|瓜子脸|鹅蛋脸)/)[0] || beforeSemi;
   return cutFace;
 }
 
@@ -1001,55 +1009,95 @@ function extractHairDetailsFromText(txt = '') {
   const raw = String(txt || '');
   const out = [];
   const hairClauseRaw = isolateHairClause(raw);
-  const hairClean = stripHairAccessoriesNoise(hairClauseRaw);
+  const hairColorSrc = stripHairAccessoriesNoise(hairClauseRaw);
+  const hairStyleSrc = stripNonStyleParentheticals(hairClauseRaw);
 
   // Split base hair vs highlight/inner-dye segment so secondary dye color never overrides primary color!
-  const hlSplit = hairClean.match(/(?:带|夹杂|挑染|内层|发尾(?:挑染|渐变)|挂耳染)([^，。；]{1,22})/);
-  const baseSeg = hlSplit ? hairClean.slice(0, hlSplit.index) : hairClean;
+  const hlSplit = hairColorSrc.match(/(?:带|夹杂|挑染|内层|发尾(?:挑染|渐变)|挂耳染)([^，。；]{1,22})/);
+  const baseSeg = hlSplit ? hairColorSrc.slice(0, hlSplit.index) : hairColorSrc;
   const primaryColor = findEarliestColorMatch(baseSeg, HAIR_COLOR_MAP)
-    || findEarliestColorMatch(hairClean, HAIR_COLOR_MAP);
+    || findEarliestColorMatch(hairColorSrc, HAIR_COLOR_MAP);
   if (primaryColor) out.push(primaryColor);
 
-  // Highlights / Inner-color / Gradient / Two-tone (ONLY inspect hairClean, never cheeks/lips!)
+  // Highlights / Inner-color / Gradient / Two-tone (ONLY inspect hairColorSrc, never cheeks/lips/accessories!)
   let matchedHighlightCol = false;
-  if (hlSplit && /挑染|内层|渐变|挂耳染|双色|夹杂/.test(hairClean)) {
+  if (hlSplit && /挑染|内层|渐变|挂耳染|双色|夹杂/.test(hairColorSrc)) {
     const hlSeg = hlSplit[1] || '';
     const hlTag = findEarliestColorMatch(hlSeg, HIGHLIGHT_COLOR_WORDS);
     if (hlTag) { out.push(hlTag); matchedHighlightCol = true; }
   }
-  if (/内层双色挑染|内层微卷挑染|内层挑染|双色挑染/.test(hairClean)) out.push('two-tone hair, inner hair color, multicolored hair');
-  else if (/挂耳染|耳后隐藏/.test(hairClean)) out.push('peekaboo bangs, inner hair color, hair highlights');
-  else if (/发尾渐变|渐变染|渐变发/.test(hairClean)) out.push('gradient hair, ombre hair');
-  else if (/挑染|双色发|混色/.test(hairClean) && !matchedHighlightCol) out.push('streaked hair, hair highlights, multicolored hair');
+  if (/内层双色挑染|内层微卷挑染|内层挑染|双色挑染/.test(hairColorSrc)) out.push('two-tone hair, inner hair color, multicolored hair');
+  else if (/挂耳染|耳后隐藏/.test(hairColorSrc)) out.push('peekaboo bangs, inner hair color, hair highlights');
+  else if (/发尾渐变|渐变染|渐变发|渐变/.test(hairColorSrc)) out.push('gradient hair, ombre hair');
+  else if (/挑染|双色发|混色/.test(hairColorSrc) && !matchedHighlightCol) out.push('streaked hair, hair highlights, multicolored hair');
   else if (matchedHighlightCol) out.push('multicolored hair');
 
-  // Hair style & length (from hairClean ONLY so outfit/face words never pollute hair style!)
-  if (/双马尾/.test(hairClean)) out.push('twintails');
-  else if (/侧马尾/.test(hairClean)) out.push('side ponytail');
-  else if (/高马尾/.test(hairClean)) out.push('high ponytail');
-  else if (/短马尾|低马尾|马尾/.test(hairClean)) out.push('ponytail');
+  // Hair structure (tied/updo/braids/hime) from hairStyleSrc
+  if (/低双马尾/.test(hairStyleSrc)) out.push('low twintails');
+  else if (/双马尾/.test(hairStyleSrc)) out.push('twintails');
+  else if (/侧低马尾|低侧马尾/.test(hairStyleSrc)) out.push('low side ponytail');
+  else if (/侧马尾/.test(hairStyleSrc)) out.push('side ponytail');
+  else if (/高马尾/.test(hairStyleSrc)) out.push('high ponytail');
+  else if (/低马尾/.test(hairStyleSrc)) out.push('low ponytail');
+  else if (/短马尾|马尾/.test(hairStyleSrc)) out.push('ponytail');
 
-  if (/双包子头|双丸子头/.test(hairClean)) out.push('double bun');
-  else if (/高盘髻|凌云高髻|飞仙.*髻|低盘髻|低垂.*发髻|侧垂云髻|盘发|盘髻|发髻|丸子头/.test(hairClean)) out.push('hair bun, updo');
+  if (/双包子头|双丸子头|两个[^，。]{0,6}(?:丸子头|环状发髻|发髻)|双环髻/.test(hairStyleSrc)) out.push('double bun');
+  else if (/高盘髻|凌云高髻|飞仙.*髻|低盘髻|低垂.*发髻|侧垂云髻|盘发|盘髻|发髻|丸子头|花苞头|道姑头/.test(hairStyleSrc)) out.push('hair bun, updo');
 
-  if (/双长辫|双麻花/.test(hairClean)) out.push('twin braids');
-  else if (/单侧长辫|长辫|麻花辫|编发/.test(hairClean)) out.push('side braid, braided hair');
+  if (/半扎|半挽|公主头/.test(hairStyleSrc)) out.push('half updo');
 
-  const isWavy = /波浪卷|大波浪|长波浪|大卷|微卷|卷发/.test(hairClean);
-  const isVeryLong = /超长|及臀|及膝|及踝/.test(hairClean);
-  if (/钻头卷/.test(hairClean)) out.push('twin drills, ringlets');
-  else if (isWavy) out.push(isVeryLong ? 'very long wavy hair, voluminous curls' : 'long wavy hair, voluminous curls');
-  else if (/姬发式/.test(hairClean)) out.push('hime cut, blunt bangs, long straight hair');
-  else if (/齐脖|短发|波波头|碎发|bob/.test(hairClean)) out.push('short hair');
-  else if (/齐肩|中长发|锁骨发/.test(hairClean)) out.push('medium hair');
-  else if (/长直|黑长直|顺直|垂顺|及腰|长发|秀发/.test(hairClean) || isVeryLong) {
-    out.push(isVeryLong ? 'very long straight hair' : 'long straight hair');
+  if (/双长辫|双麻花|双辫/.test(hairStyleSrc)) out.push('twin braids');
+  else if (/单侧长辫|侧辫/.test(hairStyleSrc)) out.push('side braid, braided hair');
+  else if (/麻花发辫|麻花小辫|细麻花|麻花辫|长辫|小辫|编发|鱼骨辫|辫子/.test(hairStyleSrc)) out.push('braided hair');
+
+  if (/姬发式|公主切/.test(hairStyleSrc)) out.push('hime cut, blunt bangs');
+
+  // Decoupled Length x Texture resolution (NEVER treat 碎发 as short hair!)
+  const isVeryLong = /超长|及臀|及膝|及踝|拖地|过腰|至大腿|及大腿|极长/.test(hairStyleSrc);
+  const isShoulderShort = /(?:及肩|齐肩)[^，。；]{0,4}短发/.test(hairStyleSrc);
+  const isShortPure = !isShoulderShort && (/齐耳|齐脖|超短|波波头|妹妹头|中短发|男生头|bob/i.test(hairStyleSrc)
+    || /(?:微卷|内扣|利落|清爽|碎)?短发/.test(hairStyleSrc));
+  const isMedium = !isVeryLong && !isShortPure && (/及肩|齐肩|锁骨发|中长发/.test(hairStyleSrc) || isShoulderShort);
+  const isLong = isVeryLong || (!isShortPure && !isMedium && /长发|长直|直长发|黑长直|及腰|垂腰|大波浪|长波浪|长卷发|秀发|【直发】|【卷发】/.test(hairStyleSrc));
+
+  const isDrill = /钻头卷|大螺旋|螺旋纵卷|纵卷双卷|纵卷/.test(hairStyleSrc);
+  const isWavy = /波浪|大波浪|长波浪|大卷|微卷|卷发|自然卷|蛋卷/.test(hairStyleSrc);
+  const isStraight = /【直发】|直发|直长发|黑长直|顺直|垂顺|长直/.test(hairStyleSrc);
+
+  if (isDrill) {
+    if (isVeryLong) out.push('very long hair');
+    else if (isLong) out.push('long hair');
+    out.push(/对称|双卷|双钻|钻头卷/.test(hairStyleSrc) ? 'twin drills, drill hair, ringlets' : 'drill hair, ringlets');
+  } else if (isWavy) {
+    if (isShortPure) out.push('short wavy hair');
+    else if (isShoulderShort) out.push('medium wavy hair, short wavy hair, bob cut');
+    else if (isMedium) out.push('medium wavy hair');
+    else if (isVeryLong) out.push('very long wavy hair, voluminous curls');
+    else out.push('long wavy hair, voluminous curls');
+    if (isStraight && /发梢.*微卷|自然直中带波浪|顺直.*卷/.test(hairStyleSrc)) out.push('straight hair');
+  } else if (isStraight) {
+    if (isShortPure) out.push('short straight hair');
+    else if (isShoulderShort) out.push('medium hair, short hair, bob cut');
+    else if (isMedium) out.push('medium straight hair');
+    else if (isVeryLong) out.push('very long straight hair');
+    else out.push('long straight hair');
+  } else {
+    if (isShortPure) out.push('short hair');
+    else if (isShoulderShort) out.push('medium hair, short hair, bob cut');
+    else if (isMedium) out.push('medium hair');
+    else if (isVeryLong) out.push('very long hair');
+    else if (isLong) out.push('long hair');
   }
 
-  if (/空气刘海|薄刘海/.test(hairClean)) out.push('wispy bangs');
-  else if (/齐刘海/.test(hairClean)) out.push('blunt bangs');
-  else if (/斜刘海|偏分/.test(hairClean)) out.push('parted bangs');
-  if (/呆毛/.test(hairClean)) out.push('ahoge');
+  // Bangs & Ahoge (guard against negated bangs like 没有厚重齐刘海)
+  const bangsSrc = hairStyleSrc.replace(/(?:没有|无|并非|不是)[^，。；,.]{0,8}(?:齐刘海|平刘海|空气刘海|斜刘海|刘海)/g, ' ');
+  if (/空气刘海|薄刘海|轻薄.*刘海/.test(bangsSrc)) out.push('wispy bangs');
+  else if (/齐刘海|平刘海|整齐.*刘海/.test(bangsSrc)) out.push('blunt bangs');
+  else if (/中偏分|中分/.test(bangsSrc)) out.push('center parting, parted bangs');
+  else if (/侧分|斜刘海|偏分/.test(bangsSrc)) out.push('side bangs, parted bangs');
+  else if (/八字刘海|龙须刘海/.test(bangsSrc)) out.push('parted bangs, sidelocks');
+  else if (/M形刘海/i.test(bangsSrc)) out.push('hair between eyes, bangs');
+  if (/呆毛/.test(hairStyleSrc)) out.push('ahoge');
   return [...new Set(out)];
 }
 
@@ -1563,9 +1611,16 @@ export function rollFullSkeleton(rawPools, opts = {}) {
   const bwhInfo = deriveBwhFromBodyText(body, age, isForeign);
   const fullBodyStr = `${bwhInfo.summary}${body && !bwhInfo.summary.includes(body) ? ` [${body}]` : ''}`;
 
+  const ageNumVal = parseInt(String(age), 10) || 19;
+  const devStage = ageNumVal <= 17 ? '发育期' : (ageNumVal <= 22 ? '成型期' : (ageNumVal <= 29 ? '成熟期' : '极熟期'));
+  const surMatch = !isForeign ? String(nm || '').slice(0, 2) : String(nm || '').split('·').pop();
+  const familyName = (origin === '华族名门' || origin === '财阀官僚') ? `${surMatch}家` : '无';
+  const contrastDir = `${pBase}表面 × ${kink1}反差`;
+
   const sk = {
     name: nm,
     age,
+    devStage,
     stageBucket,
     gradeLabel,
     dept,
@@ -1582,7 +1637,8 @@ export function rollFullSkeleton(rawPools, opts = {}) {
     hairColor: hCol,
     eyeColor: eCol,
     stockingColor: skCol,
-    origin: isForeign ? raceLabel : origin,
+    origin: origin,
+    familyName,
     heightCm: bwhInfo.heightCm,
     bwh: bwhInfo.bwh,
     cup: bwhInfo.cup,
@@ -1605,7 +1661,8 @@ export function rollFullSkeleton(rawPools, opts = {}) {
       底色: pBase,
       主色调: `${tone1}/${tone2}`,
       点缀: pDot,
-      色气点: `${kink1}/${kink2}`
+      色气点: `${kink1}/${kink2}`,
+      反差主打方向: contrastDir
     },
     appearanceObj: {
       上衣款式: topPicked,

@@ -468,12 +468,32 @@ export function pushPendingMainEvent(title, summary) {
   try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-events-changed')); } catch {}
 }
 
+/* --- Non-character / Outfit Name Guard (prevents wardrobe outfits from polluting Character Archive) --- */
+const OUTFIT_NAME_RE = /(?:魔导装|魔导战衣|套装|套裙|短袴装|短振袖|连衣裙|晚礼服|礼服|制服|水手服|旗袍|和服|振袖|女仆装|兔女郎装|修女服|体操服|比基尼|死库水|泳装|睡衣|情趣装|羽织|战衣|短裙|包臀裙|百褶裙|热裤|内衣|内裤|丝袜|连裤袜|吊带袜|长手套|高跟鞋|私服|道服|仙裙)$/;
+const GENERIC_NON_CHAR_RE = /^(?:暗网影像|暗网藏品|主角|本地导入|私人衣柜|未知|未知目标|高定礼盒|通用|预览)$/;
+
+export function isNonCharacterName(name, stArg = null) {
+  const n = String(name || '').trim();
+  if (!n || n.length > 26) return true;
+  if (GENERIC_NON_CHAR_RE.test(n)) return true;
+  if (OUTFIT_NAME_RE.test(n)) return true;
+  if (/^\[(?:藏品|日常|服装|衣柜|套装)\]/.test(n)) return true;
+  try {
+    const st = stArg || _stateCache;
+    if (st && Array.isArray(st.wardrobeItems)) {
+      if (st.wardrobeItems.some(w => w && w.title && String(w.title).trim() === n)) return true;
+    }
+  } catch {}
+  return false;
+}
+
 /* --- Unified Character Archive Helper --- */
 export function upsertCharacterArchive(profile) {
   if (!profile || !profile.name) return null;
   const name = String(profile.name).trim();
   if (!name) return null;
   const st = loadPhoneState();
+  if (isNonCharacterName(name, st)) return null;
   const prev = st.characterArchive[name] || {
     name,
     source: '未知来源',
@@ -871,6 +891,7 @@ export function setCharacterAvatarFromImage(name, imgId) {
   const id = String(imgId || '').trim();
   if (!n || !id) return false;
   const st = loadPhoneState();
+  if (isNonCharacterName(n, st)) return false;
   const prev = st.characterArchive[n] || { name: n, photoIds: [] };
   const photoIds = [...new Set([id, ...(prev.photoIds || [])].filter(Boolean))];
   st.characterArchive[n] = { ...prev, name: n, avatarId: id, photoIds, updatedAt: Date.now() };

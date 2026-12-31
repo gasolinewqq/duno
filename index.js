@@ -1,11 +1,11 @@
-// Sakurain DarkPhone OS v3.4.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.1 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
   DEFAULT_RACE_NAI_WEIGHTS, upsertCharacterArchive, setCharacterAvatarFromImage, purgeImageReferences,
-  pruneOrphanGalleryImages, clearAllGalleryImages,
+  isNonCharacterName, pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
   migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache
@@ -195,8 +195,9 @@ function resetLightboxDelConfirm() {
 }
 
 function resolveLightboxCharName(cur) {
+  if (cur && /私人衣柜|衣柜|服装|套装/.test(String(cur.tag || ''))) return '';
   const raw = String((cur && (cur.charName || cur.target)) || _lbState.charName || '').trim();
-  if (!raw || raw === '暗网影像' || raw === '主角' || raw === '本地导入') return '';
+  if (!raw || isNonCharacterName(raw, loadPhoneState())) return '';
   return raw;
 }
 
@@ -982,7 +983,7 @@ async function renderFullscreenOverlay() {
         </div>
 
         <div class="dp-fs-pane dp-fs-blueprint-pane" id="dp-fs-blueprint">
-          ${renderExpandedBlueprintHtml(expanded)}
+          ${renderExpandedBlueprintHtml(expanded, ui)}
         </div>
       </div>
     `;
@@ -1088,7 +1089,7 @@ function refreshLiveChatUI(mode) {
       const sFs = document.getElementById('dp-fs-stream');
       if (sFs) { sFs.innerHTML = html; sFs.scrollTop = sFs.scrollHeight; }
       const bp = document.getElementById('dp-fs-blueprint');
-      if (bp && dState.expanded) bp.innerHTML = renderExpandedBlueprintHtml(dState.expanded);
+      if (bp && dState.expanded) bp.innerHTML = renderExpandedBlueprintHtml(dState.expanded, ui);
     }
   }
 }
@@ -2462,20 +2463,57 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'deduce-toggle-route') {
+    const idx = Number(el.dataset.idx);
+    if (!Number.isFinite(idx)) return;
+    if (!ui.deduceCollapsedRoutes || typeof ui.deduceCollapsedRoutes !== 'object') ui.deduceCollapsedRoutes = {};
+    ui.deduceCollapsedRoutes[idx] = !ui.deduceCollapsedRoutes[idx];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-toggle-all-routes') {
+    const st = loadPhoneState();
+    const list = (ui.deduceData || st.deduceState?.routesData)?.推演路线 || [];
+    if (!ui.deduceCollapsedRoutes || typeof ui.deduceCollapsedRoutes !== 'object') ui.deduceCollapsedRoutes = {};
+    const allCollapsed = list.length > 0 && list.every((_, i) => !!ui.deduceCollapsedRoutes[i]);
+    list.forEach((_, i) => { ui.deduceCollapsedRoutes[i] = !allCollapsed; });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-toggle-stage') {
+    const idx = Number(el.dataset.idx);
+    if (!Number.isFinite(idx)) return;
+    if (!ui.deduceCollapsedStages || typeof ui.deduceCollapsedStages !== 'object') ui.deduceCollapsedStages = {};
+    ui.deduceCollapsedStages[idx] = !ui.deduceCollapsedStages[idx];
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'guide-open-phone') {
+    ui.open = true;
+    ui.activeApp = 'deduce';
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'deduce-guide-start') {
     try {
       const startIdx = Number(el.dataset.idx) || 0;
       const g = startDeduceGuideFromExpanded(startIdx);
-      renderGuideHud();
-      showToast(`已开启悬浮引导：恒定注入任务详情 + 当前第 ${g.currentIdx + 1}/${g.stages.length} 幕导演锚定词！`);
+      ui.fsChatMode = '';
+      ui.open = false;
       await renderScreen({ force: true });
+      renderGuideHud();
+      showToast(`已开启悬浮引导并切回正文：恒定注入任务 + 第 ${g.currentIdx + 1}/${g.stages.length} 幕导演锚定词！`);
     } catch (e) { showToast(e.message || '开启引导失败'); }
     return;
   }
   if (act === 'deduce-guide-show') {
     toggleDeduceGuideMin(true);
+    ui.fsChatMode = '';
+    ui.open = false;
+    await renderScreen({ force: true });
     renderGuideHud();
-    showToast('已展开悬浮引导小窗');
+    showToast('已切回正文界面并显示导演悬浮引导窗');
     return;
   }
   if (act === 'deduce-guide-complete-act') {
@@ -3406,7 +3444,27 @@ function renderGuideHud() {
     document.body.appendChild(hud);
   }
   hud.style.display = 'block';
+  hud.style.zIndex = '2147483500';
   hud.innerHTML = renderGuideHudHtml(guide);
+  // Ensure HUD is always clamped inside visible viewport (even after screen resize / keyboard / orientation change)
+  if (hud.style.left && hud.style.left !== 'auto') {
+    const curL = parseInt(hud.style.left, 10);
+    const curT = parseInt(hud.style.top, 10);
+    const maxL = Math.max(8, window.innerWidth - Math.max(160, hud.offsetWidth || 280) - 8);
+    const maxT = Math.max(8, window.innerHeight - Math.max(48, hud.offsetHeight || 120) - 8);
+    if (!Number.isFinite(curL) || !Number.isFinite(curT) || curL < 0 || curT < 0 || curL > maxL + 40 || curT > maxT + 40) {
+      hud.style.left = 'auto';
+      hud.style.top = 'auto';
+      hud.style.right = '12px';
+      hud.style.bottom = '84px';
+    } else {
+      hud.style.left = Math.max(8, Math.min(maxL, curL)) + 'px';
+      hud.style.top = Math.max(8, Math.min(maxT, curT)) + 'px';
+    }
+  } else {
+    hud.style.right = '12px';
+    hud.style.bottom = '84px';
+  }
 
   // Attach drag to header or pill
   const handle = hud.querySelector('#dp-guide-drag-handle') || hud.querySelector('.dp-guide-pill');
@@ -3464,7 +3522,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3965,7 +4023,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

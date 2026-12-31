@@ -1,10 +1,10 @@
 // Unified Character Archive App — MVU StatusBar Priority #1 + Worldbook Character Entry Extraction + Bounties/Intel/Live/LWB, Avatar/Photo Import & One-Click YAML Mother-Sow Rewrite
 
 import { ico, esc } from './icons.js';
-import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive } from './storage.js';
+import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
 import { readMvuVars, writeMvuVars, removeMvuCharacter } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject } from './worldbook.js';
+import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
@@ -89,7 +89,7 @@ export function collectUnifiedCharacters() {
 
   const merge = (name, patch, priority = 3) => {
     const n = String(name || '').trim();
-    if (!n) return;
+    if (!n || isNonCharacterName(n, st)) return;
     const prev = map.get(n) || { name: n, sources: [], photoIds: [], priority: 99 };
     const sources = new Set([...prev.sources, ...(patch.source ? [patch.source] : [])]);
     const photoIds = [...new Set([...(prev.photoIds || []), ...(patch.photoIds || [])])];
@@ -196,6 +196,42 @@ export function collectUnifiedCharacters() {
       rawYaml: d.YAML设定 || '',
       naiPrompt: d.生图英文提示词 || ''
     }, 1);
+    if (Array.isArray(d.相关人员档案)) {
+      for (const rp of d.相关人员档案) {
+        if (!rp || !rp.姓名) continue;
+        merge(rp.姓名, {
+          source: `情报关联(${nm})`,
+          isApiGenerated: true,
+          relation: `${nm}的${rp.关系 || '关联人物'}`,
+          age: rp.年龄 || '',
+          devStage: rp.发育阶段 || '',
+          rank: rp.魔导阶级 || rp.境界 || '',
+          role: rp.身份职业 || '',
+          combatClass: rp.战斗职业 || rp.combatClass || '',
+          socialJob: rp.社会身份或副职 || rp.socialJob || '',
+          origin: rp.出身 || rp.origin || '',
+          familyName: rp.家族名 || rp.familyName || '',
+          raceLabel: rp.血统人种 || '',
+          heightCm: rp.heightCm || 0,
+          bwh: rp.bwh || '',
+          cup: rp.cup || '',
+          hipLv: rp.hipLv || 0,
+          bodyTemplate: rp.bodyTemplate || '',
+          body: rp.身材体型 || '',
+          will: rp.意志等级 || '',
+          faceHair: rp.五官肌发 || rp.外貌身材 || '',
+          outfit: rp.日常穿搭 || '',
+          meiki5d: rp.五维预备名器 || '',
+          meikiObj: rp.meikiObj || null,
+          personality: rp.性格特点 || '',
+          personalityObj: rp.personalityObj || null,
+          appearanceObj: rp.appearanceObj || null,
+          routine: rp.偶遇地点 ? `${rp.偶遇地点}${rp.常去原因 ? '｜' + rp.常去原因 : ''}` : '',
+          weakness: rp.隐秘弱点 || '',
+          naiPrompt: rp.生图提示词 || ''
+        }, 2);
+      }
+    }
   }
 
   // Priority 2: Worldbook Character Entries (角色/<Name>/基础信息 + 在籍名录)
@@ -204,10 +240,20 @@ export function collectUnifiedCharacters() {
   }
 
   // Priority 2.5: Saved local characterArchive (avatars, photos, YAML rewrites, EJS rolls)
+  // Auto-prune polluted outfit/wardrobe titles (e.g. 改良巫女迷你短袴魔导装)
+  let prunedPolluted = false;
   for (const [nm, rec] of Object.entries(st.characterArchive || {})) {
     if (!rec) continue;
+    if (isNonCharacterName(nm, st)) {
+      delete st.characterArchive[nm];
+      prunedPolluted = true;
+      continue;
+    }
     const isApi = /悬赏|情报|错位|论坛/.test(String(rec.source || ''));
     merge(nm, { ...rec, ...(isApi ? { isApiGenerated: true } : {}) }, 2);
+  }
+  if (prunedPolluted) {
+    try { savePhoneState(st); } catch {}
   }
 
   // Priority 3: MVU 暗网委托 targets & related people (Plugin API generated)
@@ -219,12 +265,18 @@ export function collectUnifiedCharacters() {
       isApiGenerated: true,
       rank: t.魔导阶级 || p.魔导阶级 || '',
       role: p.身份职业 || '',
+      combatClass: p.战斗职业 || '',
+      socialJob: p.社会身份或副职 || '',
+      origin: p.出身 || '',
+      familyName: p.家族名 || '',
+      devStage: p.发育阶段 || '',
       body: p.身材体型 || '',
       will: p.意志等级 || '',
       personality: p.性格 || '',
       faceHair: p.五官肌发 || '',
       outfit: p.日常穿搭 || '',
       meiki5d: p.五维预备名器 || '',
+      routine: p.偶遇地点 ? `${p.偶遇地点}${p.常去原因 ? '｜' + p.常去原因 : ''}` : '',
       weakness: p.隐秘弱点与背景 || '',
       naiPrompt: p.生图英文提示词 || ''
     }, 3);
@@ -236,15 +288,29 @@ export function collectUnifiedCharacters() {
           isApiGenerated: true,
           relation: `${t.目标}的${rp.关系 || '关联人物'}`,
           age: rp.年龄 || '',
-          rank: rp.魔导阶级 || '',
+          devStage: rp.发育阶段 || '',
+          rank: rp.魔导阶级 || rp.境界 || '',
           role: rp.身份职业 || '',
+          combatClass: rp.战斗职业 || rp.combatClass || '',
+          socialJob: rp.社会身份或副职 || rp.socialJob || '',
+          origin: rp.出身 || rp.origin || '',
+          familyName: rp.家族名 || rp.familyName || '',
           raceLabel: rp.血统人种 || '',
+          heightCm: rp.heightCm || 0,
+          bwh: rp.bwh || '',
+          cup: rp.cup || '',
+          hipLv: rp.hipLv || 0,
+          bodyTemplate: rp.bodyTemplate || '',
           body: rp.身材体型 || '',
           will: rp.意志等级 || '',
           faceHair: rp.五官肌发 || rp.外貌身材 || '',
           outfit: rp.日常穿搭 || '',
           meiki5d: rp.五维预备名器 || '',
+          meikiObj: rp.meikiObj || null,
           personality: rp.性格特点 || '',
+          personalityObj: rp.personalityObj || null,
+          appearanceObj: rp.appearanceObj || null,
+          routine: rp.偶遇地点 ? `${rp.偶遇地点}${rp.常去原因 ? '｜' + rp.常去原因 : ''}` : '',
           weakness: rp.隐秘弱点 || '',
           naiPrompt: rp.生图提示词 || ''
         }, 3);
@@ -582,7 +648,8 @@ function parsePersonalityParts(persStr = '', fallbackObj = null) {
   return { 底色: base, 主色调: tone, 点缀: dot, 色气点: kink };
 }
 
-function parseAppearanceParts(ch, prevAp = {}) {
+function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
+  const srcAp = (ch.appearanceObj && typeof ch.appearanceObj === 'object') ? ch.appearanceObj : {};
   const out = String(ch.outfit || '');
   const fh = String(ch.faceHair || '');
   const skin = String(ch.skin || '');
@@ -590,7 +657,7 @@ function parseAppearanceParts(ch, prevAp = {}) {
     const m = src.match(re);
     return m ? m[1].trim() : def;
   };
-  const top = get(out, /上衣[:：]\s*([^·｜|\n]+)/, prevAp.上衣款式 || clipShort(out, 24, '学院标准制服'));
+  const top = srcAp.上衣款式 || get(out, /上衣[:：]\s*([^·｜|\n]+)/, prevAp.上衣款式 || fbAp.上衣款式 || clipShort(out, 24, '学院标准制服'));
   const silkFull = get(out, /丝袜[:：]\s*([^·｜|\n]+)/, '');
   const silkColM = (silkFull || out).match(/(珍珠白|油亮纯白|纯黑|漆黑|炭灰|灰紫|深灰|酒红|肉色|黑色|白色)/);
   const silkDenM = (silkFull || out).match(/(极薄透肉|油光透肉|半透微光|雾面哑光|天鹅绒|\d+D)/);
@@ -598,38 +665,38 @@ function parseAppearanceParts(ch, prevAp = {}) {
   const gloveFull = get(out, /(?:长手套|手套)[:：]\s*([^·｜|\n]+)/, '');
   const shoeFull = get(out, /鞋[:：]\s*([^·｜|\n]+)/, '');
   const heelM = (shoeFull || out).match(/(\d{1,2})\s*cm/i);
-  const braFull = get(out, /(?:内衣|内裤)[:：]\s*([^·｜|\n]+)/, prevAp.内裤款式 || '半透明蕾丝内裤');
+  const braFull = srcAp.内裤款式 || get(out, /(?:内衣|内裤)[:：]\s*([^·｜|\n]+)/, prevAp.内裤款式 || fbAp.内裤款式 || '半透明蕾丝内裤');
 
-  const hairStyle = get(fh, /发型[:：]\s*([^·｜|\n]+)/, prevAp.发型 || '及腰长发');
-  const hairCol = get(fh, /(?:^|[·｜|\s])发[:：]\s*([^·｜|(\n]+)/, prevAp.发色 || '乌黑');
-  const hairCraft = get(fh, /发[:：][^(（\n]+[（(]([^)）\n]+)[)）]/, prevAp.发色工艺 || '丝缎光泽');
+  const hairStyle = srcAp.发型 || get(fh, /发型[:：]\s*([^·｜|\n]+)/, prevAp.发型 || fbAp.发型 || '及腰长发');
+  const hairCol = srcAp.发色 || get(fh, /(?:^|[·｜|\s])发[:：]\s*([^·｜|(\n]+)/, prevAp.发色 || fbAp.发色 || '乌黑');
+  const hairCraft = srcAp.发色工艺 || get(fh, /发[:：][^(（\n]+[（(]([^)）\n]+)[)）]/, prevAp.发色工艺 || fbAp.发色工艺 || '丝缎光泽');
   const eyeSeg = get(fh, /眸[:：]\s*([^·｜|\n]+)/, '');
   const eyeParts = eyeSeg ? eyeSeg.split('/').map(x => x.trim()).filter(Boolean) : [];
   const skinSeg = get(fh, /肤(?:色)?[:：]\s*([^·｜|\n]+)/, skin ? clipShort(skin, 18, '') : '');
   const skinParts = skinSeg ? skinSeg.split(/[·、]/).map(x => x.trim()).filter(Boolean) : [];
-  const temper = get(fh, /气质[:：]\s*([^·｜|\n]+)/, prevAp.面部气质 || '冷艳高贵');
-  const memo = get(fh, /记忆点\[([^\]]+)\]/, prevAp.记忆点 || '眼角细微泪痣');
+  const temper = srcAp.面部气质 || get(fh, /气质[:：]\s*([^·｜|\n]+)/, prevAp.面部气质 || fbAp.面部气质 || '冷艳高贵');
+  const memo = srcAp.记忆点 || get(fh, /记忆点\[([^\]]+)\]/, prevAp.记忆点 || fbAp.记忆点 || '眼角细微泪痣');
 
   const merged = {
     上衣款式: clipShort(top, 28, '学院半透制服'),
-    丝袜款型: silkTypeM ? silkTypeM[1] : (prevAp.丝袜款型 || '油光连裤丝袜'),
-    丝袜颜色: silkColM ? silkColM[1] : (prevAp.丝袜颜色 || '纯黑'),
-    丝袜材质质感: silkDenM ? silkDenM[1] : (prevAp.丝袜材质质感 || '极薄透肉'),
-    手套款型: clipShort(gloveFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.手套款型 || '标准贴臂长手套'),
-    手套颜色: silkColM ? silkColM[1] : (prevAp.手套颜色 || '纯黑'),
-    高跟款式: clipShort(shoeFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.高跟款式 || '尖头细高跟'),
-    高跟跟高cm: heelM ? Math.max(0, Math.min(20, Number(heelM[1]))) : (prevAp.高跟跟高cm ?? 10),
+    丝袜款型: srcAp.丝袜款型 || (silkTypeM ? silkTypeM[1] : (prevAp.丝袜款型 || fbAp.丝袜款型 || '油光连裤丝袜')),
+    丝袜颜色: srcAp.丝袜颜色 || (silkColM ? silkColM[1] : (prevAp.丝袜颜色 || fbAp.丝袜颜色 || '纯黑')),
+    丝袜材质质感: srcAp.丝袜材质质感 || (silkDenM ? silkDenM[1] : (prevAp.丝袜材质质感 || fbAp.丝袜材质质感 || '极薄透肉')),
+    手套款型: clipShort(srcAp.手套款型 || gloveFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.手套款型 || fbAp.手套款型 || '标准贴臂长手套'),
+    手套颜色: srcAp.手套颜色 || (silkColM ? silkColM[1] : (prevAp.手套颜色 || fbAp.手套颜色 || '纯黑')),
+    高跟款式: clipShort(srcAp.高跟款式 || shoeFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.高跟款式 || fbAp.高跟款式 || '尖头细高跟'),
+    高跟跟高cm: Number.isFinite(Number(srcAp.高跟跟高cm)) ? Number(srcAp.高跟跟高cm) : (heelM ? Math.max(0, Math.min(20, Number(heelM[1]))) : (prevAp.高跟跟高cm ?? fbAp.高跟跟高cm ?? 10)),
     内裤款式: clipShort(braFull, 22, '半透明蕾丝内裤'),
     发型: clipShort(hairStyle, 22, '及腰长发'),
-    妆容: prevAp.妆容 || '精致冷艳淡妆',
+    妆容: srcAp.妆容 || prevAp.妆容 || '精致冷艳淡妆',
     末次换装日: prevAp.末次换装日 ?? 1,
     衣柜: Array.isArray(prevAp.衣柜) && prevAp.衣柜.length ? prevAp.衣柜 : [clipShort(top, 24, '日常制服')],
     发色: clipShort(hairCol, 16, '乌黑'),
     发色工艺: clipShort(hairCraft, 16, '丝缎柔光'),
-    眼型: clipShort(eyeParts[0] || prevAp.眼型 || '修长凤眼', 16, '修长凤眼'),
-    瞳色: clipShort(eyeParts[1] || prevAp.瞳色 || '深邃暮紫', 16, '深邃暮紫'),
-    肤色: clipShort(skinParts[0] || prevAp.肤色 || '象牙白', 16, '象牙白'),
-    肌肤质感: clipShort(skinParts[1] || prevAp.肌肤质感 || '细腻凝脂肌', 16, '细腻凝脂肌'),
+    眼型: clipShort(srcAp.眼型 || eyeParts[0] || prevAp.眼型 || fbAp.眼型 || '修长凤眼', 16, '修长凤眼'),
+    瞳色: clipShort(srcAp.瞳色 || eyeParts[1] || prevAp.瞳色 || fbAp.瞳色 || '深邃暮紫', 16, '深邃暮紫'),
+    肤色: clipShort(srcAp.肤色 || skinParts[0] || prevAp.肤色 || fbAp.肤色 || '象牙白', 16, '象牙白'),
+    肌肤质感: clipShort(srcAp.肌肤质感 || skinParts[1] || prevAp.肌肤质感 || fbAp.肌肤质感 || '细腻凝脂肌', 16, '细腻凝脂肌'),
     面部气质: clipShort(temper, 18, '冷艳知性'),
     记忆点: clipShort(memo, 20, '眼尾微挑'),
     丝袜破损阶段: prevAp.丝袜破损阶段 || '完好',
@@ -644,38 +711,41 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
   const ageRaw = parseInt(String(ch.age || prev.年龄 || '20'), 10) || 20;
   const ageNum = Math.max(18, Math.min(45, ageRaw));
   const isForeign = /异域|混血|北欧|斯拉夫|拉美|黑皮|欧美/.test(`${ch.raceLabel || ''} ${ch.origin || ''}`);
+  // Roll a fallback EJS skeleton ONLY to backfill missing fields on older sparse / legacy related characters
+  const fbSk = rollFullSkeleton({}, { forceForeign: isForeign, forceLocal: !isForeign });
   const bwhInfo = deriveBwhFromBodyText(ch.body || ch.rawYaml || '', String(ageNum), isForeign);
   const heightCm = Number(ch.heightCm) || prev?.体型?.身高cm || bwhInfo.heightCm;
   const bwhStr = ch.bwh || prev?.体型?.三围 || bwhInfo.bwh;
   const cupStr = ch.cup || prev?.体型?.罩杯 || bwhInfo.cup;
   const hipLvNum = Math.max(1, Math.min(7, Number(ch.hipLv) || prev?.体型?.臀级 || bwhInfo.hipLv));
-  const tplStr = clipShort(ch.bodyTemplate || bwhInfo.template || prev?.体型?.身材模板 || '肥美型', 12, '肥美型');
+  const tplStr = clipShort(ch.bodyTemplate || bwhInfo.template || prev?.体型?.身材模板 || fbSk.bodyTemplate || '肥美型', 12, '肥美型');
 
-  const parsedMeiki = ch.meikiObj && ch.meikiObj.main ? ch.meikiObj : parseMeiki5dObject(ch.meiki5d || '');
+  const parsedMeiki = (ch.meikiObj && ch.meikiObj.main) ? ch.meikiObj : parseMeiki5dObject(ch.meiki5d || '');
   const prevPs = (prev.性格 && typeof prev.性格 === 'object') ? prev.性格 : {};
-  const persParts = parsePersonalityParts(ch.personality || '', ch.personalityObj || null);
+  const persParts = parsePersonalityParts(ch.personality || '', ch.personalityObj || fbSk.personalityObj);
 
-  const mqiMain = clipShort(parsedMeiki.main || prevPs.名器类型 || '刮磨类·绵褶型', 18, '刮磨类·绵褶型');
-  const mqiOverlay = clipShort(parsedMeiki.overlay || prevPs.屄扩充名器 || '含羞草', 16, '含羞草');
-  const mqiOral = clipShort(parsedMeiki.oral || prevPs.口腔名器 || '温热吸啜类·蜜罐型', 18, '温热吸啜类·蜜罐型');
-  const mqiAnal = clipShort(parsedMeiki.anal || prevPs.后庭名器 || '紧锁环箍类·金钱眼型', 18, '紧锁环箍类·金钱眼型');
-  const mqiHip = clipShort(parsedMeiki.hip || prevPs.臀部名器 || '夹持肉浪类·玉山自摆型', 18, '夹持肉浪类·玉山自摆型');
+  const mqiMain = clipShort(parsedMeiki.main || prevPs.名器类型 || fbSk.meikiObj?.main || '刮磨类·绵褶型', 18, '刮磨类·绵褶型');
+  const mqiOverlay = clipShort(parsedMeiki.overlay || prevPs.屄扩充名器 || fbSk.meikiObj?.overlay || '含羞草', 16, '含羞草');
+  const mqiOral = clipShort(parsedMeiki.oral || prevPs.口腔名器 || fbSk.meikiObj?.oral || '温热吸啜类·蜜罐型', 18, '温热吸啜类·蜜罐型');
+  const mqiAnal = clipShort(parsedMeiki.anal || prevPs.后庭名器 || fbSk.meikiObj?.anal || '紧锁环箍类·金钱眼型', 18, '紧锁环箍类·金钱眼型');
+  const mqiHip = clipShort(parsedMeiki.hip || prevPs.臀部名器 || fbSk.meikiObj?.hip || '夹持肉浪类·玉山自摆型', 18, '夹持肉浪类·玉山自摆型');
 
   // Split role into concise 身份 + 战斗职业 + 社会身份或副职 so statusbar chips NEVER overflow!
   const rawRole = String(ch.role || prev.身份 || '在籍魔导士');
   const roleMain = clipShort(rawRole.split(/[｜|]/)[0].trim(), 24, '圣樱院在籍魔导士');
   const combatM = rawRole.match(/战斗[:：]\s*([^｜|]+)/);
   const socialM = rawRole.match(/(?:兼职|副职|正式|专心学业|特聘)[^:：]*[:：]\s*([^｜|]+)/);
-  const combatClass = clipShort(ch.combatClass || (combatM ? combatM[1] : '') || prev.战斗职业 || '均衡魔导士', 20, '均衡魔导士');
-  const socialJob = clipShort(ch.socialJob || (socialM ? socialM[1] : '') || prev.社会身份或副职 || '无', 24, '无');
-  const originRaw = String(ch.origin || ch.raceLabel || prev.出身 || '庶民');
+  const combatClass = clipShort(ch.combatClass || (combatM ? combatM[1] : '') || prev.战斗职业 || fbSk.combatClass || '均衡魔导士', 20, '均衡魔导士');
+  const socialJob = clipShort(ch.socialJob || (socialM ? socialM[1] : '') || prev.社会身份或副职 || fbSk.socialJob || '无', 24, '无');
+  const originRaw = String(ch.origin || ch.raceLabel || prev.出身 || fbSk.origin || '庶民');
   const originVal = /华族|名门/.test(originRaw) ? '华族名门' : (/财阀|官僚/.test(originRaw) ? '财阀官僚' : (/异域|混血|外籍|欧美|斯拉夫|拉美|北欧/.test(originRaw) ? clipShort(originRaw, 12, '外籍精英') : '庶民'));
+  const familyNameVal = clipShort(ch.familyName || prev.家族名 || (originVal === '华族名门' || originVal === '财阀官僚' ? `${String(ch.name || '').slice(0, 2)}家` : '无'), 14, '无');
 
-  const devStage = prev.发育阶段 || (ageNum >= 25 ? '成年定型期' : (ageNum >= 21 ? '大学部巅峰发育期' : '高中部成长发育期'));
+  const devStage = ch.devStage || prev.发育阶段 || (ageNum >= 25 ? '成年定型期' : (ageNum >= 21 ? '大学部巅峰发育期' : '高中部成长发育期'));
   const prevBd = (prev.体型 && typeof prev.体型 === 'object') ? prev.体型 : {};
   const prevAp = (prev.外观 && typeof prev.外观 === 'object') ? prev.外观 : {};
-  const apObj = parseAppearanceParts(ch, prevAp);
-  const willRaw = String(ch.will || prev.意志等级 || '普通');
+  const apObj = parseAppearanceParts(ch, prevAp, fbSk.appearanceObj || {});
+  const willRaw = String(ch.will || prev.意志等级 || fbSk.will || '普通');
   const willVal = /脆弱/.test(willRaw) ? '脆弱' : (/坚固/.test(willRaw) ? '坚固' : '普通');
 
   const relNet = (prev.关系网 && typeof prev.关系网 === 'object') ? { ...prev.关系网 } : {};
@@ -691,7 +761,7 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
     战斗职业: combatClass,
     社会身份或副职: socialJob,
     出身: originVal,
-    家族名: prev.家族名 || '无',
+    家族名: familyNameVal,
     年龄: ageNum,
     发育阶段: devStage,
     堕落值: Number.isFinite(Number(prev.堕落值)) ? Number(prev.堕落值) : 0,
@@ -733,7 +803,7 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
       口腔名器: mqiOral,
       后庭名器: mqiAnal,
       臀部名器: mqiHip,
-      反差主打方向: prevPs.反差主打方向 || clipShort(ch.weakness || `${persParts.底色}×${persParts.色气点}`, 28, '端庄崩坏母猪反差')
+      反差主打方向: prevPs.反差主打方向 || clipShort(ch.personalityObj?.反差主打方向 || ch.weakness || `${persParts.底色}×${persParts.色气点}`, 28, '端庄崩坏母猪反差')
     },
     外观: apObj,
     血纹: (prev.血纹 && typeof prev.血纹 === 'object') ? prev.血纹 : {
