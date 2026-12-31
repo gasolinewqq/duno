@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.4 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.5 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -48,7 +48,7 @@ import {
   syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
-  getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs,
+  getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -2518,6 +2518,20 @@ async function handleAction(el) {
     }
     return;
   }
+  if (act === 'deduce-delete-stage' || act === 'deduce-delete-batch') {
+    try {
+      const res = act === 'deduce-delete-batch'
+        ? deleteDeduceStage(null, el.dataset.batch || '')
+        : deleteDeduceStage(Number(el.dataset.idx), '');
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`🗑 已删除 ${res.deletedCount} 幕续写并同步更新悬浮窗！`);
+    } catch (e) {
+      showToast(`⚠️ ${e.message || e}`);
+    }
+    return;
+  }
   if (act === 'deduce-toggle-route') {
     const idx = Number(el.dataset.idx);
     if (!Number.isFinite(idx)) return;
@@ -3603,7 +3617,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.4)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.5)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4112,7 +4126,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.4] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.5] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

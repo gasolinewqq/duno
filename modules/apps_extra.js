@@ -539,13 +539,13 @@ export async function triggerCadRemote(name, mode, cost = 0, sceneNote = '') {
 }
 
 /* ==================== 13. 系统推演·三段式可对话导演室（战略选路 → 120帧导演细纲+输入词 → 编剧讨论修改） ==================== */
-function getRecentChatExcerpt(limitCount) {
+function getRecentChatExcerpt(limitCount, perMsgMax = 1600) {
   const n = Math.max(0, Math.min(30, Number(limitCount) ?? 8));
   if (n === 0) return '';
   const ctx = getSTContext();
   if (!ctx || !Array.isArray(ctx.chat) || !ctx.chat.length) return '';
   return ctx.chat.slice(-n)
-    .map(m => `${m.is_user ? '【主角】' : `【${m.name || '正文'}】`} ${String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 420)}`)
+    .map(m => `${m.is_user ? '【主角】' : `【${m.name || '正文'}】`} ${String(m.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, perMsgMax)}`)
     .filter(Boolean)
     .join('\n');
 }
@@ -688,7 +688,7 @@ export function buildDeduceContextPayload(extraFocus = '') {
   const cfg = loadConfig();
   const dCfg = getDeduceConfig(st);
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
-  const recentChat = getRecentChatExcerpt(count);
+  const recentChat = getRecentChatExcerpt(count, 2600);
   const lwb = readLittleWhiteBoxMemory();
   const lwbEvents = Array.isArray(lwb)
     ? lwb.slice(0, 6)
@@ -945,17 +945,23 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}) {
         ${stages.map((seg, si) => {
           const isCurrentGuide = guideActive && guide.currentIdx === si;
           const stageCollapsed = !!collapsedStages[si];
+          const isExt = !!seg.isExtended;
+          const batchId = seg.extendedBatchId || '';
+          const batchCount = batchId ? stages.filter(x => x && x.extendedBatchId === batchId).length : 0;
           return `
-          <div class="dp-stage-card" style="${isCurrentGuide ? 'border-color:rgba(52,211,153,0.78);box-shadow:0 0 0 1px rgba(52,211,153,0.3)' : ''}">
+          <div class="dp-stage-card" style="${isCurrentGuide ? 'border-color:rgba(52,211,153,0.78);box-shadow:0 0 0 1px rgba(52,211,153,0.3)' : (isExt ? 'border-color:rgba(251,191,36,0.58)' : '')}">
             <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:${stageCollapsed ? '0' : '5px'};flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1 1 160px">
                 <div style="font-weight:700;color:#fde68a;font-size:13px">${esc(seg.阶段名 || `第 ${si + 1} 幕`)}</div>
                 ${seg.预计回合 ? `<span class="dp-badge violet">${esc(seg.预计回合)}</span>` : ''}
+                ${isExt ? `<span class="dp-badge gold">✨ 续写幕</span>` : ''}
                 ${isCurrentGuide ? `<span class="dp-badge emerald">● 引导注入中</span>` : ''}
               </div>
               <div class="dp-row" style="gap:4px">
                 <button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-stage" data-idx="${si}">${stageCollapsed ? '▶ 展开' : '▼ 折叠'}</button>
-                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（每幕6~7条全新恶俗微链）并同步悬浮窗">➕ 本幕再续两幕</button>
+                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（读取世界书规则+上下文+任务全部内容，每幕6~7条全新恶俗微链）并同步悬浮窗">➕ 本幕再续两幕</button>
+                ${stages.length > 1 && isExt ? `<button class="dp-btn danger sm" data-act="deduce-delete-stage" data-idx="${si}" title="删除这一条续写幕并同步悬浮窗">🗑 删除此幕</button>` : ''}
+                ${stages.length > batchCount && batchCount >= 2 ? `<button class="dp-btn danger sm" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">🗑 删此${batchCount}幕</button>` : ''}
                 <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制</button>
                 <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入并进入正文">▶ 从此幕引导</button>
               </div>
@@ -1811,34 +1817,86 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
   const sceneAnchor = (curGuideStage?.sceneAnchor || curSeg?.场景锚点 || '').trim()
     || (curGuideStage?.stageName || curSeg?.阶段名 || '当前时间与场景');
   const prevUsedDigest = (hasGuideStages ? g.stages : segList)
-    .slice(Math.max(0, refIdx - 2), refIdx + 1)
-    .map((s, i) => `【已演过·禁重复${i + 1}】${s.stageName || s.阶段名 || ''}：${String(s.outline || s['120帧4K分拍细纲'] || '').slice(0, 320)}`)
-    .join('\n');
+    .slice(Math.max(0, refIdx - 4), refIdx + 1)
+    .map((s, i) => `【已演过·禁重复${i + 1}】${s.stageName || s.阶段名 || ''}：${String(s.outline || s['120帧4K分拍细纲'] || '')}`)
+    .join('\n\n');
 
   const cfg = loadConfig();
+  const dCfg = getDeduceConfig(st);
   const { payload } = buildDeduceContextPayload('原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）');
+  const route = dState.routesData?.推演路线?.[dState.activeRouteIdx] || null;
+  const ruleDigest = await loadDirectorRuleDigest();
+
+  // Pull relevant worldbook character / bounty lore entries (best-effort, non-blocking)
+  const wbKeywords = new Set();
+  (dCfg.selectedChars || []).forEach(n => { if (n) wbKeywords.add(n); });
+  (dCfg.supportChars || []).forEach(n => { if (n) wbKeywords.add(n); });
+  if (route?.目标人物) wbKeywords.add(String(route.目标人物));
+  if (Array.isArray(payload.进行中暗网委托详情)) {
+    payload.进行中暗网委托详情.forEach(b => {
+      if (b?.目标人物) wbKeywords.add(String(b.目标人物));
+      (b?.相关人物列表 || []).forEach(rp => { if (rp?.姓名) wbKeywords.add(String(rp.姓名)); });
+    });
+  }
+  if (Array.isArray(payload.学园与社团?.在场魔导士)) {
+    payload.学园与社团.在场魔导士.forEach(n => { if (n) wbKeywords.add(String(n)); });
+  }
+  let charWorldbookDigest = '';
+  if (wbKeywords.size) {
+    try {
+      const charHits = await findWorldbookRuleExcerpts([...wbKeywords].slice(0, 10));
+      if (Array.isArray(charHits) && charHits.length) {
+        charWorldbookDigest = charHits
+          .slice(0, 8)
+          .map(h => `【世界书条目：${h.comment}】\n${String(h.content || '').slice(0, 1800)}`)
+          .join('\n\n');
+      }
+    } catch {}
+  }
+
   const sys = [
-    `你是《现代魔导学院》专职【原地加戏续写导演】！玩家对当前这一幕意犹未尽，要求你**保持原时间、原地点、原人物、原衣着与当前生理状态绝不跳转**，直接紧接当前幕末尾，就地扩写出 **2 个全新的续幕**！`,
+    `你是《现代魔导学院》专职【原地加戏续写导演】！玩家对当前这一幕意犹未尽，要求你**保持原时间、原地点、原人物、原衣着与当前生理状态绝不跳转**，直接紧接当前幕末尾，结合世界书权威规则、人物条目、完整任务详情与全部正文上下文，就地扩写出 **2 个全新的续幕**！`,
+    ruleDigest ? `=== 以下为当前世界书原版权威编写规则（务必逐项落实）===\n${ruleDigest}` : '',
+    charWorldbookDigest ? `=== 以下为涉及角色/委托相关的世界书条目摘录（严禁OOC，贴合原生性格与设定）===\n${charWorldbookDigest}` : '',
     `【绝对硬性铁律】`,
-    `1. **零时间跳跃**：两幕都必须留在同一个时间点与同一个场景内（如原为第1天·旧校舍，则两幕分别为「续幕A（第1天·旧校舍续）」和「续幕B（第1天·旧校舍再续）」），严禁切到下一天或别的场所！`,
+    `1. **零时间跳跃**：两幕都必须留在同一个时间点与同一个场景内（如原为第1天·旧校舍，则两幕分别为「续幕1（第1天·旧校舍续）」和「续幕2（第1天·旧校舍再续）」），严禁切到下一天或别的场所！`,
     `2. **恶俗大脑重构（每一条微链必过）**：${VULGAR_RECONSTRUCT_RULE}`,
     `3. **每幕必须塞满 6~7 条全新恶俗化微链与链中链**：使用 \`[微链1]\` 至 \`[微链6/7]\` 的连贯动态流结构，穿插白话 \`(导演指令：...)\`，写满肉浪、黏液、湿热声响、身份反差与双向极致爽感！`,
     `4. **严禁千篇一律重复上一幕**：你必须避开下方「已演过·禁重复」里已经用过的姿势、道具玩法、挑逗部位与口头禅，每一幕都必须拿出全新的变招与新的微意外转折！`,
-    `5. **每幕结尾必须留给玩家三选一**：\`A【就此结束/离去】｜B【意犹未尽/原地继续】｜C【突发变数（门外声响/查岗/闯入）】\`！`,
+    `5. **必须衔接任务全部细节与相关人物**：若是任务攻坚模式，严禁丢掉任务具体验货要求、相关人物关系与堕落 25+ 进度线；若是自由模式，紧扣玩家自选人物或自由剧情种子！`,
+    `6. **每幕结尾必须留给玩家三选一**：\`A【就此结束/离去】｜B【意犹未尽/原地继续】｜C【突发变数（门外声响/查岗/闯入）】\`！`,
     `严格返回单个合法 JSON 对象：`,
-    `{"新增幕次":[{"阶段名":"...（标明原场景续1/续2）","预计回合":"原地续演第1轮","场景锚点":"与原幕完全一致的时间与地点","推进目标与所需物品":"写明本续幕的加码目标及与上一幕的玩法差异点","120帧4K分拍细纲":"500~820字，必须完整含 [微链1]~[微链6/7] + (导演指令：...) + 末尾【本幕结尾玩家选择】A/B/C","行动指令版":"95~160字第一人称行动与台词（原地续演不跳天）","导演细纲锚定版":"200~320字本幕行动+[导演指令：...]（写死6~7条微链、反重复、不跳天、留A/B/C选择）"},{"阶段名":"...（原地续2）","预计回合":"原地续演第2轮","场景锚点":"...","推进目标与所需物品":"...","120帧4K分拍细纲":"500~820字，含全新 [微链1]~[微链6/7] + (导演指令：...) + 末尾A/B/C选择","行动指令版":"...","导演细纲锚定版":"..."}]}`
-  ].join('\n');
+    `{"新增幕次":[{"阶段名":"...（标明原场景续1/续2）","预计回合":"原地续演第1轮","场景锚点":"与原幕完全一致的时间与地点","推进目标与所需物品":"写明本续幕的加码目标、任务/人物推进点及与上一幕的玩法差异点","120帧4K分拍细纲":"500~820字，必须完整含 [微链1]~[微链6/7] + (导演指令：...) + 末尾【本幕结尾玩家选择】A/B/C","行动指令版":"95~160字第一人称行动与台词（原地续演不跳天）","导演细纲锚定版":"200~320字本幕行动+[导演指令：...]（写死6~7条微链、反重复、不跳天、留A/B/C选择）"},{"阶段名":"...（原地续2）","预计回合":"原地续演第2轮","场景锚点":"...","推进目标与所需物品":"...","120帧4K分拍细纲":"500~820字，含全新 [微链1]~[微链6/7] + (导演指令：...) + 末尾A/B/C选择","行动指令版":"...","导演细纲锚定版":"..."}]}`
+  ].filter(Boolean).join('\n\n');
 
   const userMsg = JSON.stringify({
+    推演模式: payload.推演模式,
     当前时间场景锚点: sceneAnchor,
-    当前这一幕详情: {
+    当前这一幕完整详情: {
       幕名: curGuideStage?.stageName || curSeg?.阶段名 || '',
       目标: curGuideStage?.goal || curSeg?.推进目标与所需物品 || '',
-      细纲: String(curGuideStage?.outline || curSeg?.['120帧4K分拍细纲'] || '').slice(0, 1200)
+      细纲: String(curGuideStage?.outline || curSeg?.['120帧4K分拍细纲'] || ''),
+      导演锚定词: String(curGuideStage?.anchorPrompt || curSeg?.导演细纲锚定版 || '')
     },
-    已演过严禁重复的桥段摘要: prevUsedDigest,
-    最近正文上下文: String(payload.最近正文对话上下文 || '').slice(-1600),
-    人物与恒定锚点: String(g?.missionDetailText || '').slice(0, 1000) || payload.自由模式自选核心人物
+    当前整套路线与总控细纲: {
+      路线: route || null,
+      细纲标题: expanded?.细纲标题 || g?.title || '',
+      相关人物联动戏码: expanded?.相关人物联动戏码 || '',
+      微链总控架构: expanded?.微链总控架构 || '',
+      导演总览: expanded?.导演细纲 || ''
+    },
+    任务与恒定锚点全文: String(g?.missionDetailText || ''),
+    进行中暗网委托全部详情: payload.进行中暗网委托详情,
+    自由模式自选核心人物: payload.自由模式自选核心人物,
+    自由模式自选相关配角: payload.自由模式自选相关配角,
+    自由剧情种子或事件要求: payload.自由剧情种子或事件要求,
+    主角状态与物品栏: payload.主角状态,
+    黑市可得关键道具速览: payload.黑市可得关键道具速览,
+    学园与社团状态: payload.学园与社团,
+    魔导士详细状态: payload.魔导士详细状态,
+    小白X正文记忆摘要: payload.小白X正文记忆摘要,
+    最近正文对话完整上下文: payload.最近正文对话上下文,
+    已演过严禁重复的桥段全文: prevUsedDigest
   });
 
   const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(4200, Number(cfg.maxTokens) || 4600) });
@@ -1846,6 +1904,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
   const newRaw = Array.isArray(parsed?.新增幕次) ? parsed.新增幕次.slice(0, 2) : [];
   if (newRaw.length < 1) throw new Error('未能解析续写的两幕 JSON，请重试');
 
+  const batchId = `ext_${Date.now()}_${Math.floor(cryptoRandomFloat() * 10000)}`;
   const normalizedSegs = newRaw.map((seg, k) => ({
     阶段名: seg.阶段名 || `${(curGuideStage?.stageName || curSeg?.阶段名 || `第${refIdx + 1}幕`).replace(/[（(].*$/, '')}·原地续${k + 1}`,
     预计回合: seg.预计回合 || `续演${k + 1}`,
@@ -1853,7 +1912,9 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
     推进目标与所需物品: seg.推进目标与所需物品 || '保持原时间场景加码续演（不跳天）',
     '120帧4K分拍细纲': seg['120帧4K分拍细纲'] || seg.导演细纲 || '',
     行动指令版: seg.行动指令版 || '',
-    导演细纲锚定版: seg.导演细纲锚定版 || seg.行动指令版 || ''
+    导演细纲锚定版: seg.导演细纲锚定版 || seg.行动指令版 || '',
+    isExtended: true,
+    extendedBatchId: batchId
   }));
 
   const normalizedGuideStages = normalizedSegs.map(seg => ({
@@ -1863,7 +1924,9 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
     goal: seg.推进目标与所需物品,
     outline: seg['120帧4K分拍细纲'],
     actionPrompt: seg.行动指令版,
-    anchorPrompt: seg.导演细纲锚定版
+    anchorPrompt: seg.导演细纲锚定版,
+    isExtended: true,
+    extendedBatchId: batchId
   }));
 
   const stNow = loadPhoneState();
@@ -1874,14 +1937,66 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
   if (stNow.deduceGuide && stNow.deduceGuide.active && Array.isArray(stNow.deduceGuide.stages)) {
     const insG = Math.max(0, Math.min(stNow.deduceGuide.stages.length, refIdx + 1));
     stNow.deduceGuide.stages.splice(insG, 0, ...normalizedGuideStages);
-    stNow.deduceGuide.currentIdx = insG; // Immediately switch active floating HUD to the 1st new continuation act!
+    stNow.deduceGuide.currentIdx = insG;
     stNow.deduceGuide.paused = false;
   }
   savePhoneState(stNow);
   if (stNow.deduceGuide && stNow.deduceGuide.active) {
     syncDeduceGuideInjection(stNow.deduceGuide);
   }
-  return { added: normalizedSegs.length, stages: normalizedSegs, guide: stNow.deduceGuide };
+  return { added: normalizedSegs.length, batchId, stages: normalizedSegs, guide: stNow.deduceGuide };
+}
+
+export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
+  const st = loadPhoneState();
+  const expanded = st.deduceState?.expanded;
+  const segList = (expanded && Array.isArray(expanded.分段列表)) ? expanded.分段列表 : null;
+  const g = st.deduceGuide && st.deduceGuide.active && Array.isArray(st.deduceGuide.stages) ? st.deduceGuide : null;
+  if (!segList && !g) throw new Error('当前没有可删除的幕次');
+
+  let deletedCount = 0;
+  if (batchIdToDelete) {
+    if (segList) {
+      const rem = segList.filter(s => !(s && s.extendedBatchId === batchIdToDelete));
+      if (rem.length === 0) throw new Error('至少需要保留 1 幕，无法全部删除');
+      deletedCount = Math.max(deletedCount, segList.length - rem.length);
+      expanded.分段列表 = rem;
+    }
+    if (g) {
+      const prevIdx = Number(g.currentIdx) || 0;
+      const before = g.stages.slice(0, prevIdx).filter(s => s && s.extendedBatchId === batchIdToDelete).length;
+      const remG = g.stages.filter(s => !(s && s.extendedBatchId === batchIdToDelete));
+      if (remG.length === 0) throw new Error('至少需要保留 1 幕，无法全部删除');
+      deletedCount = Math.max(deletedCount, g.stages.length - remG.length);
+      g.stages = remG;
+      g.currentIdx = Math.max(0, Math.min(remG.length - 1, prevIdx - before));
+    }
+  } else {
+    const idx = Number.isFinite(Number(targetIdxInput))
+      ? Number(targetIdxInput)
+      : (g ? Number(g.currentIdx) || 0 : 0);
+    if (segList) {
+      if (segList.length <= 1) throw new Error('至少需要保留 1 幕，无法删除最后一幕');
+      if (idx >= 0 && idx < segList.length) {
+        segList.splice(idx, 1);
+        deletedCount = 1;
+      }
+    }
+    if (g) {
+      if (g.stages.length <= 1) throw new Error('至少需要保留 1 幕，无法删除最后一幕');
+      if (idx >= 0 && idx < g.stages.length) {
+        g.stages.splice(idx, 1);
+        deletedCount = 1;
+        if (idx < g.currentIdx) g.currentIdx = Math.max(0, g.currentIdx - 1);
+        else g.currentIdx = Math.max(0, Math.min(g.stages.length - 1, g.currentIdx));
+      }
+    }
+  }
+
+  if (deletedCount <= 0) throw new Error('未找到对应的续写幕');
+  savePhoneState(st);
+  if (g) syncDeduceGuideInjection(g);
+  return { deletedCount, guide: g };
 }
 
 export function setDeduceGuideIntensity(intensity) {
@@ -1908,6 +2023,9 @@ export function renderGuideHudHtml(guide) {
   const idx = Math.max(0, Math.min(total - 1, Number(guide.currentIdx) || 0));
   const cur = guide.stages[idx] || {};
   const isLast = idx >= total - 1;
+  const isExt = !!cur.isExtended;
+  const batchId = cur.extendedBatchId || '';
+  const batchCount = batchId ? guide.stages.filter(x => x && x.extendedBatchId === batchId).length : 0;
   const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
   const intObj = GUIDE_INTENSITIES[intKey];
   const injectedPreview = buildGuideStagePromptText(guide) || String(cur.anchorPrompt || cur.actionPrompt || '');
@@ -1930,6 +2048,7 @@ export function renderGuideHudHtml(guide) {
             <span style="font-size:13px">🧭</span>
             <span class="dp-guide-pill-badge">${guide.paused ? '已暂停' : '引导中'}</span>
             <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
+            ${isExt ? `<span class="dp-badge gold" style="font-size:10px">✨ 续写</span>` : ''}
             <span style="font-weight:700;font-size:11.5px;color:#f8fafc;min-width:0;overflow-wrap:anywhere">${esc(cur.stageName || `第 ${idx + 1} 幕`)}</span>
           </div>
           <div class="dp-sub" style="margin-top:2px;font-size:10.5px;color:#fde68a;line-height:1.35">
@@ -1955,7 +2074,9 @@ export function renderGuideHudHtml(guide) {
 
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>
-          <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景原地加写两幕（每幕6~7条全新恶俗微链）">➕ 再续两幕</button>
+          <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景并读取世界书规则/上下文/任务全部内容，原地加写两幕">➕ 再续两幕</button>
+          ${total > 1 && isExt ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-stage" data-idx="${idx}" title="删除当前这条续写幕">🗑 删本幕</button>` : ''}
+          ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">🗑 删此${batchCount}幕</button>` : ''}
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
           <span style="flex:1 1 auto"></span>
