@@ -1,7 +1,7 @@
 // Studio & System Apps: Multi-Worldbook Workshop (True Full-Screen AI Chat + <LorebookEdit>/JSON Ops + Multi-Book Coexistence + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, getLoreUndoCount, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
 import { readMvuVars, buildMainPromptSyncPreview, getSTContext } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, streamDarknetLLM, fetchModelList } from './llm.js';
@@ -122,7 +122,7 @@ export async function renderLorebookApp(ui) {
   const ctxSummary = await getSelectedContextForAPI();
   const entries = editBook ? await getBookEntriesList(editBook) : [];
   const chatHist = st.loreChatHistory || [];
-  const undoCount = (st.loreUndoStack || []).length;
+  const undoCount = await getLoreUndoCount();
   const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const apiBadge = getApiBadgeInfo(cfg);
   const compH = Math.max(48, Math.min(420, Number(ui.composerHeight || cfg.composerHeight) || 88));

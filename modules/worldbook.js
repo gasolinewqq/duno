@@ -1,6 +1,6 @@
 // Native SillyTavern Worldbook read/write, true crypto-random EJS draw-pool parser, Worldbook Character scanner, undo snapshots, and JSON import/export
 
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_RACE_NAI_WEIGHTS } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_RACE_NAI_WEIGHTS, pushLoreUndoSnapshot, popLoreUndoSnapshot } from './storage.js';
 
 function safeClone(obj) {
   try { if (typeof structuredClone === 'function') return structuredClone(obj); } catch {}
@@ -9,7 +9,7 @@ function safeClone(obj) {
 
 let _wiMod = null;
 let _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
-let _cachedWbChars = { key: '', list: [] };
+let _cachedWbChars = { key: null, list: [] };
 
 export async function getWorldInfoApi() {
   if (_wiMod !== null) return _wiMod;
@@ -125,7 +125,7 @@ export async function listWorldbooks() {
 
 export function clearWorldbookCaches() {
   _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
-  _cachedWbChars = { key: '', list: [] };
+  _cachedWbChars = { key: null, list: [] };
 }
 
 // Auto-discover active worldbooks ONLY if user hasn't configured worldbook selection yet
@@ -738,7 +738,7 @@ export async function refreshParsedWorldbook(force = false) {
 export async function scanWorldbookCharacters(force = false) {
   const books = await resolveActiveBookNames();
   const key = books.join('|');
-  if (!force && _cachedWbChars.key === key && _cachedWbChars.list.length) return _cachedWbChars.list;
+  if (!force && _cachedWbChars.key === key) return _cachedWbChars.list;
 
   const out = new Map();
   const upsert = (name, patch) => {
@@ -2061,11 +2061,9 @@ export async function applyWorldbookOps(bookName, ops) {
 
   await saveWorldInfoJson(bookName, data);
   _cachedParsed.book = '';
-  _cachedWbChars.key = '';
+  _cachedWbChars = { key: null, list: [] };
 
-  const st = loadPhoneState();
-  st.loreUndoStack.push({ ts: Date.now(), bookName, summary: logs.join('；'), snapshot });
-  savePhoneState(st);
+  await pushLoreUndoSnapshot({ bookName, summary: logs.join('；'), snapshot });
   return logs;
 }
 
@@ -2111,13 +2109,11 @@ export async function upsertWorldbookCharacterEntry(bookName, charName, yamlCont
 }
 
 export async function undoLastWorldbookOp() {
-  const st = loadPhoneState();
-  const last = st.loreUndoStack.pop();
+  const last = await popLoreUndoSnapshot();
   if (!last) throw new Error('没有可撤销的世界书修改记录');
   await saveWorldInfoJson(last.bookName, last.snapshot);
-  savePhoneState(st);
   _cachedParsed.book = '';
-  _cachedWbChars.key = '';
+  _cachedWbChars = { key: null, list: [] };
   return last;
 }
 
@@ -2141,14 +2137,12 @@ export async function importJsonIntoBook(bookName, jsonObj) {
   }
   const prev = await mod.loadWorldInfo(bookName).catch(() => null);
   if (prev && prev.entries) {
-    const st = loadPhoneState();
-    st.loreUndoStack.push({ ts: Date.now(), bookName, summary: '导入覆盖整本世界书前快照', snapshot: safeClone(prev) });
-    savePhoneState(st);
+    await pushLoreUndoSnapshot({ bookName, summary: '导入覆盖整本世界书前快照', snapshot: safeClone(prev) });
   }
   await mod.saveWorldInfo(bookName, jsonObj, true);
   try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(bookName); } catch {}
   _cachedParsed.book = '';
-  _cachedWbChars.key = '';
+  _cachedWbChars = { key: null, list: [] };
   const cfg = loadConfig();
   cfg.selectedBook = bookName;
   saveConfig(cfg);

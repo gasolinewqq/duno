@@ -350,7 +350,10 @@ export function harvestDarkmsgsFromChat() {
   let added = 0;
   let incomingCount = 0;
   const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const rawChatId = ctx.chatId || (typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : '') || (ctx.chatMetadata && ctx.chatMetadata.main_chat) || 'default';
+  const chatKey = String(rawChatId).slice(-24);
   const start = Math.max(0, ctx.chat.length - 30);
+  let upgraded = false;
 
   for (let i = start; i < ctx.chat.length; i++) {
     const m = ctx.chat[i];
@@ -362,10 +365,20 @@ export function harvestDarkmsgsFromChat() {
     });
     if (!items.length) continue;
 
+    const msgSig = String(m.send_date || String(m.mes).length);
     let matchIdx = 0;
     for (const item of items) {
-      const fp = `${i}:${matchIdx++}:${item.isMe ? 'me' : item.partner}:${item.body.slice(0, 32)}`;
+      const curIdx = matchIdx++;
+      const tailFp = `${curIdx}:${item.isMe ? 'me' : item.partner}:${item.body.slice(0, 32)}`;
+      const fp = `${chatKey}|${i}|${msgSig}|${tailFp}`;
+      const legacyFp = `${i}:${tailFp}`;
       if (seen.has(fp)) continue;
+      if (seen.has(legacyFp)) {
+        seen.delete(legacyFp);
+        seen.add(fp);
+        upgraded = true;
+        continue;
+      }
       seen.add(fp);
 
       if ((item.channel && item.channel.includes('群')) || item.group) {
@@ -422,8 +435,8 @@ export function harvestDarkmsgsFromChat() {
     }
   }
 
-  if (added > 0) {
-    st.harvestedMsgIds = [...seen].slice(-300);
+  if (added > 0 || upgraded) {
+    st.harvestedMsgIds = [...seen].slice(-600);
     if (incomingCount > 0) st.unreadChatCount = (st.unreadChatCount || 0) + incomingCount;
     savePhoneState(st);
   }

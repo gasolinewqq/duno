@@ -176,9 +176,9 @@ export function sanitizeStatDataForMvuZod(sd) {
             delete p.物品栏[k];
             fixed.push(`主角.物品栏.${k}(移除0库存)`);
           } else {
-            if (typeof v.数量 !== 'number' || !Number.isFinite(v.数量) || typeof v.描述 !== 'string') {
+            if (typeof v.数量 !== 'number' || !Number.isInteger(v.数量) || typeof v.描述 !== 'string') {
               p.物品栏[k] = { 数量: safeQ, 描述: String(v.描述 ?? '') };
-              fixed.push(`主角.物品栏.${k}(规范字段)`);
+              fixed.push('主角.物品栏.' + k + '(规范字段)');
             }
           }
         } else {
@@ -199,44 +199,49 @@ export function sanitizeStatDataForMvuZod(sd) {
   if (sd.魔导士 && typeof sd.魔导士 === 'object') {
     for (const [name, m] of Object.entries(sd.魔导士)) {
       if (!m || typeof m !== 'object') continue;
-      if (m.年龄 !== undefined && (typeof m.年龄 !== 'number' || !Number.isFinite(m.年龄))) {
+      if (m.年龄 !== undefined && (typeof m.年龄 !== 'number' || !Number.isInteger(m.年龄))) {
         const parsedAge = parseInt(String(m.年龄), 10);
         m.年龄 = Number.isFinite(parsedAge) ? Math.max(18, Math.min(45, parsedAge)) : 20;
-        fixed.push(`魔导士.${name}.年龄`);
+        fixed.push('魔导士.' + name + '.年龄');
       }
       if (m.外观 && typeof m.外观 === 'object') {
         const ap = m.外观;
         if (ap.末次换装日 !== undefined && typeof ap.末次换装日 !== 'string') {
           ap.末次换装日 = ap.末次换装日 ? String(ap.末次换装日) : '无';
-          fixed.push(`魔导士.${name}.外观.末次换装日(数字→字符串)`);
+          fixed.push('魔导士.' + name + '.外观.末次换装日(数字→字符串)');
         }
-        if (ap.丝袜破损阶段 !== undefined && (typeof ap.丝袜破损阶段 !== 'number' || !Number.isFinite(ap.丝袜破损阶段))) {
+        if (ap.丝袜破损阶段 !== undefined && (typeof ap.丝袜破损阶段 !== 'number' || !Number.isInteger(ap.丝袜破损阶段) || ap.丝袜破损阶段 < 0 || ap.丝袜破损阶段 > 4)) {
           ap.丝袜破损阶段 = coerceSilkDamageInt(ap.丝袜破损阶段);
-          fixed.push(`魔导士.${name}.外观.丝袜破损阶段(字符串→数字${ap.丝袜破损阶段})`);
+          fixed.push('魔导士.' + name + '.外观.丝袜破损阶段(→整数' + ap.丝袜破损阶段 + ')');
         }
         if (ap.高跟跟高cm !== undefined && (typeof ap.高跟跟高cm !== 'number' || !Number.isFinite(ap.高跟跟高cm))) {
+          const numH = Number(ap.高跟跟高cm);
           const hm = String(ap.高跟跟高cm).match(/\d+/);
-          ap.高跟跟高cm = hm ? parseInt(hm[0], 10) : 0;
-          fixed.push(`魔导士.${name}.外观.高跟跟高cm`);
+          ap.高跟跟高cm = Number.isFinite(numH) ? Math.round(numH) : (hm ? parseInt(hm[0], 10) : 0);
+          fixed.push('魔导士.' + name + '.外观.高跟跟高cm');
         }
         if (ap.衣柜 !== undefined && !Array.isArray(ap.衣柜)) {
           ap.衣柜 = [];
-          fixed.push(`魔导士.${name}.外观.衣柜`);
+          fixed.push('魔导士.' + name + '.外观.衣柜');
         } else if (Array.isArray(ap.衣柜)) {
           ap.衣柜 = ap.衣柜.map(x => String(x ?? '')).filter(Boolean);
         }
       }
       if (m.体型 && typeof m.体型 === 'object') {
         const bd = m.体型;
-        if (bd.身高cm !== undefined && !Number.isFinite(Number(bd.身高cm))) {
+        if (bd.身高cm !== undefined && (typeof bd.身高cm !== 'number' || !Number.isFinite(bd.身高cm))) {
+          const numH = Number(bd.身高cm);
           const hm = String(bd.身高cm).match(/\d{3}/);
-          bd.身高cm = hm ? Math.max(145, Math.min(225, parseInt(hm[0], 10))) : 170;
-          fixed.push(`魔导士.${name}.体型.身高cm`);
+          const rawH = Number.isFinite(numH) ? Math.round(numH) : (hm ? parseInt(hm[0], 10) : 170);
+          bd.身高cm = Math.max(145, Math.min(225, rawH));
+          fixed.push('魔导士.' + name + '.体型.身高cm');
         }
-        if (bd.臀级 !== undefined && !Number.isFinite(Number(bd.臀级))) {
+        if (bd.臀级 !== undefined && (typeof bd.臀级 !== 'number' || !Number.isFinite(bd.臀级))) {
+          const numHip = Number(bd.臀级);
           const hm = String(bd.臀级).match(/[1-7]/);
-          bd.臀级 = hm ? parseInt(hm[0], 10) : 3;
-          fixed.push(`魔导士.${name}.体型.臀级`);
+          const rawHip = Number.isFinite(numHip) ? Math.round(numHip) : (hm ? parseInt(hm[0], 10) : 3);
+          bd.臀级 = Math.max(1, Math.min(7, rawHip));
+          fixed.push('魔导士.' + name + '.体型.臀级');
         }
       }
       if (m.关系网 && typeof m.关系网 === 'object' && !Array.isArray(m.关系网)) {
@@ -332,7 +337,22 @@ export async function repairCurrentChatMvuZod() {
   return { targetIdx, fixedCount: fixedPaths.length, fixedPaths };
 }
 
-export async function writeMvuVars(mutatorFn) {
+let _mvuWriteQueue = Promise.resolve();
+
+function withTimeout(promise, ms = 12000) {
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('MVU 写入超时')), ms))
+  ]);
+}
+
+export function writeMvuVars(mutatorFn) {
+  const task = _mvuWriteQueue.catch(() => {}).then(() => writeMvuVarsImpl(mutatorFn));
+  _mvuWriteQueue = task.catch(() => {});
+  return task;
+}
+
+async function writeMvuVarsImpl(mutatorFn) {
   const vars = readMvuVars(true);
   const prevSnap = safeClone(vars);
   mutatorFn(vars.stat_data, vars);
@@ -357,10 +377,10 @@ export async function writeMvuVars(mutatorFn) {
   try {
     if (th && typeof th.replaceVariables === 'function') {
       if (targetIdx >= 0) {
-        await th.replaceVariables(vars, { type: 'message', message_id: targetIdx });
+        await withTimeout(th.replaceVariables(vars, { type: 'message', message_id: targetIdx }));
         wrote = true;
       } else {
-        await th.replaceVariables(vars, { type: 'message', message_id: 'latest' });
+        await withTimeout(th.replaceVariables(vars, { type: 'message', message_id: 'latest' }));
         wrote = true;
       }
     }
@@ -371,7 +391,7 @@ export async function writeMvuVars(mutatorFn) {
     if (th && typeof th.getVariables === 'function' && typeof th.replaceVariables === 'function') {
       const chatV = th.getVariables({ type: 'chat' });
       if (chatV && chatV.stat_data) {
-        await th.replaceVariables(vars, { type: 'chat' });
+        await withTimeout(th.replaceVariables(vars, { type: 'chat' }));
       }
     }
   } catch {}
@@ -386,7 +406,7 @@ export async function writeMvuVars(mutatorFn) {
       msg.variables[sid] = safeClone(vars);
       wrote = true;
       if (typeof ctx.saveChat === 'function') {
-        try { await ctx.saveChat(); } catch {}
+        try { await withTimeout(ctx.saveChat()); } catch {}
       }
     }
   }

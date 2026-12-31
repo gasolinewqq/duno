@@ -388,7 +388,12 @@ export function loadConfig() {
 
 export function saveConfig(cfg) {
   _cfgCache = normalizeConfig(cfg);
-  try { localStorage.setItem(CFG_KEY, JSON.stringify(_cfgCache)); } catch (e) { console.warn('[DarkPhone] saveConfig failed', e); }
+  try {
+    localStorage.setItem(CFG_KEY, JSON.stringify(_cfgCache));
+  } catch (e) {
+    console.warn('[DarkPhone] saveConfig failed', e);
+    try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-storage-error', { detail: { key: 'config', error: e } })); } catch {}
+  }
   return _cfgCache;
 }
 
@@ -469,12 +474,22 @@ export function savePhoneState(st) {
   safe.loreUndoStack = (safe.loreUndoStack || []).slice(-4);
   safe.historyLog = (safe.historyLog || []).slice(-60);
   safe.pendingMainEvents = (safe.pendingMainEvents || []).slice(-12);
-  safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-200);
+  safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-600);
   _stateCache = safe;
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(safe));
   } catch (e) {
     console.warn('[DarkPhone] savePhoneState failed', e);
+    if (safe.loreUndoStack.length > 0) {
+      safe.loreUndoStack = [];
+      try {
+        localStorage.setItem(STATE_KEY, JSON.stringify(safe));
+        return safe;
+      } catch (e2) {
+        console.warn('[DarkPhone] savePhoneState retry after stripping undo stack failed', e2);
+      }
+    }
+    try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-storage-error', { detail: { key: 'state', error: e } })); } catch {}
   }
   return safe;
 }
@@ -593,25 +608,137 @@ export function removeWeChatFriend(name) {
 /* --- IndexedDB Media Vault + Memory DataURL Cache for Instant Rendering --- */
 const DB_NAME = 'SakurainDarkPhoneGallery';
 const STORE_NAME = 'images';
+const LORE_UNDO_STORE = 'lore_undo';
 let _dbPromise = null;
 const _imgMemCache = new Map();
 let _galleryListCache = null;
 let _galleryListLoading = null;
+let _loreUndoMigrated = false;
 
 function openImgDb() {
   if (_dbPromise) return _dbPromise;
   _dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(LORE_UNDO_STORE)) {
+        db.createObjectStore(LORE_UNDO_STORE, { keyPath: 'id' });
+      }
     };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => { _dbPromise = null; reject(req.error); };
   });
   return _dbPromise;
+}
+
+async function migrateLegacyLoreUndoIfNeeded() {
+  if (_loreUndoMigrated) return;
+  _loreUndoMigrated = true;
+  const st = loadPhoneState();
+  if (!Array.isArray(st.loreUndoStack) || !st.loreUndoStack.length) return;
+  const legacy = st.loreUndoStack.slice(-4);
+  try {
+    const db = await openImgDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(LORE_UNDO_STORE, 'readwrite');
+      const store = tx.objectStore(LORE_UNDO_STORE);
+      legacy.forEach((item, idx) => {
+        if (!item) return;
+        const ts = Number(item.ts) || (Date.now() + idx);
+        store.put({ id: 'undo_' + ts + '_' + idx, ts, bookName: item.bookName || '', summary: item.summary || '', snapshot: item.snapshot });
+      });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+    st.loreUndoStack = [];
+    savePhoneState(st);
+  } catch (e) {
+    console.warn('[DarkPhone] migrateLegacyLoreUndo failed:', e);
+  }
+}
+
+async function listLoreUndoRecords() {
+  await migrateLegacyLoreUndoIfNeeded();
+  try {
+    const db = await openImgDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(LORE_UNDO_STORE, 'readonly');
+      const req = tx.objectStore(LORE_UNDO_STORE).getAll();
+      req.onsuccess = () => {
+        const list = (req.result || []).sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        resolve(list);
+      };
+      req.onerror = () => resolve([]);
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function getLoreUndoCount() {
+  const list = await listLoreUndoRecords();
+  const st = loadPhoneState();
+  return list.length + (Array.isArray(st.loreUndoStack) ? st.loreUndoStack.length : 0);
+}
+
+export async function pushLoreUndoSnapshot({ bookName, summary, snapshot }) {
+  await migrateLegacyLoreUndoIfNeeded();
+  const ts = Date.now();
+  const rec = {
+    id: 'undo_' + ts + '_' + Math.random().toString(36).slice(2, 6),
+    ts,
+    bookName: String(bookName || ''),
+    summary: String(summary || ''),
+    snapshot
+  };
+  try {
+    const db = await openImgDb();
+    const existing = await listLoreUndoRecords();
+    const toDelete = existing.length >= 4 ? existing.slice(0, existing.length - 3) : [];
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(LORE_UNDO_STORE, 'readwrite');
+      const store = tx.objectStore(LORE_UNDO_STORE);
+      toDelete.forEach(old => { if (old && old.id) store.delete(old.id); });
+      store.put(rec);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+    return rec;
+  } catch (e) {
+    console.warn('[DarkPhone] pushLoreUndoSnapshot IDB fallback to localStorage:', e);
+    const st = loadPhoneState();
+    st.loreUndoStack.push({ ts, bookName: rec.bookName, summary: rec.summary, snapshot });
+    savePhoneState(st);
+    return rec;
+  }
+}
+
+export async function popLoreUndoSnapshot() {
+  await migrateLegacyLoreUndoIfNeeded();
+  const list = await listLoreUndoRecords();
+  if (list.length > 0) {
+    const last = list[list.length - 1];
+    try {
+      const db = await openImgDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(LORE_UNDO_STORE, 'readwrite');
+        tx.objectStore(LORE_UNDO_STORE).delete(last.id);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch {}
+    return last;
+  }
+  const st = loadPhoneState();
+  if (Array.isArray(st.loreUndoStack) && st.loreUndoStack.length) {
+    const last = st.loreUndoStack.pop();
+    savePhoneState(st);
+    return last;
+  }
+  return null;
 }
 
 export function getCachedImageUrl(id) {

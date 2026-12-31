@@ -8,7 +8,7 @@ import {
   isNonCharacterName, pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
-  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache
+  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat } from './modules/lwb.js';
@@ -1020,7 +1020,7 @@ async function renderFullscreenOverlay() {
       : (activeBooks[0] || books[0] || '');
     if (editBook && cfg.editBook !== editBook) { cfg.editBook = editBook; saveConfig(cfg); }
     const chatHist = st.loreChatHistory || [];
-    const undoCount = (st.loreUndoStack || []).length;
+    const undoCount = await getLoreUndoCount();
     const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
 
     ov.innerHTML = `
@@ -3957,7 +3957,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.5.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.5.2)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4283,6 +4283,19 @@ function mountDarkPhone() {
           const c = loadConfig();
           c.syncEventsToPrompt = !!t.checked;
           saveConfig(c);
+          if (!c.syncEventsToPrompt) {
+            try {
+              const stCtx = getSTContext();
+              if (stCtx && typeof stCtx.setExtensionPrompt === 'function') {
+                const pos = stCtx.extension_prompt_types?.IN_CHAT ?? 1;
+                const role = stCtx.extension_prompt_roles?.SYSTEM ?? 0;
+                stCtx.setExtensionPrompt('sakurain_darkphone_sync', '', pos, 1, false, role);
+              }
+              if (window.TavernHelper && typeof window.TavernHelper.uninjectPrompts === 'function') {
+                window.TavernHelper.uninjectPrompts(['sakurain_darkphone_sync']);
+              }
+            } catch {}
+          }
           showToast(c.syncEventsToPrompt ? '已开启酒馆正文双向联动桥' : '已关闭酒馆正文双向联动桥');
           await renderScreen({ force: true });
           return;
@@ -4301,15 +4314,18 @@ function mountDarkPhone() {
         }
       });
 
+      const _searchTimers = new Map();
+      const debounceSearch = (id, delay) => {
+        clearTimeout(_searchTimers.get(id));
+        _searchTimers.set(id, setTimeout(() => renderScreen({ force: true, preserveFocusId: id }), delay));
+      };
       shell.addEventListener('input', (e) => {
         if (e.target.id === 'dp-wb-search') {
           ui.loreSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wb-search' }), 220);
+          debounceSearch('dp-wb-search', 220);
         } else if (e.target.id === 'dp-deduce-char-search') {
           ui.deduceCharSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-deduce-char-search' }), 180);
+          debounceSearch('dp-deduce-char-search', 180);
         } else if (e.target.id === 'dp-deduce-story-seed') {
           saveDeduceConfig({ storySeed: e.target.value || '' });
         } else if (e.target.id === 'dp-deduce-focus') {
@@ -4329,35 +4345,30 @@ function mountDarkPhone() {
           saveDeduceConfig({ extendDirByMode: { [m]: v } });
           const hudInp = document.getElementById('dp-guide-extend-dir');
           if (hudInp && (hudInp.dataset.mode || m) === m && hudInp.value !== v) hudInp.value = v;
-          document.querySelectorAll(`.dp-deduce-extend-dir-input[data-mode="${m}"]`).forEach(el => {
+          document.querySelectorAll('.dp-deduce-extend-dir-input[data-mode="' + m + '"]').forEach(el => {
             if (el !== e.target && el.value !== v) el.value = v;
           });
           e.target.style.height = 'auto';
           e.target.style.height = Math.max(52, Math.min(220, e.target.scrollHeight + 4)) + 'px';
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-archive-search' }), 200);
+          debounceSearch('dp-archive-search', 200);
         } else if (e.target.id === 'dp-archive-nai5-note') {
           ui.archiveNai5Note = e.target.value || '';
         } else if (e.target.id === 'dp-char-nai-note') {
           ui.charNaiNote = e.target.value || '';
         } else if (e.target.id === 'dp-wd-search') {
           ui.wardrobeSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wd-search' }), 200);
+          debounceSearch('dp-wd-search', 200);
         } else if (e.target.id === 'dp-wd-char-q') {
           ui.wardrobeCharSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-wd-char-q' }), 200);
+          debounceSearch('dp-wd-char-q', 200);
         } else if (e.target.id === 'dp-cad-char-q') {
           ui.cadCharSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-cad-char-q' }), 200);
+          debounceSearch('dp-cad-char-q', 200);
         } else if (e.target.id === 'dp-add-friend-q') {
           ui.addFriendSearch = e.target.value;
-          clearTimeout(window.__dpSearchT);
-          window.__dpSearchT = setTimeout(() => renderScreen({ force: true, preserveFocusId: 'dp-add-friend-q' }), 200);
+          debounceSearch('dp-add-friend-q', 200);
         }
       });
 
@@ -4468,18 +4479,43 @@ function mountDarkPhone() {
         }, 120);
       });
 
+      let _storageWarnAt = 0;
+      window.addEventListener('sakurain-darkphone-storage-error', () => {
+        if (Date.now() - _storageWarnAt > 5000) {
+          _storageWarnAt = Date.now();
+          showToast('⚠️ 浏览器本地存储空间已满，请导出备份或清理冗余历史数据！');
+        }
+      });
       const ctx = getSTContext();
-      const onChatEvent = () => {
+      let _chatEventTimer = null;
+      const runChatEventSync = () => {
         invalidateMvuCache();
         try {
           const added = harvestDarkmsgsFromChat();
-          if (added > 0 && !ui.open) showToast(`暗网微信收到 ${added} 条来自正文的新消息`);
+          if (added > 0 && !ui.open) showToast('暗网微信收到 ' + added + ' 条来自正文的新消息');
           if (ui.open) renderScreen();
+        } catch {}
+      };
+      const onChatEvent = () => {
+        invalidateMvuCache();
+        clearTimeout(_chatEventTimer);
+        _chatEventTimer = setTimeout(runChatEventSync, 90);
+      };
+      const clearPromptSyncSlot = (stCtx) => {
+        try {
+          if (stCtx && typeof stCtx.setExtensionPrompt === 'function') {
+            const pos = stCtx.extension_prompt_types?.IN_CHAT ?? 1;
+            const role = stCtx.extension_prompt_roles?.SYSTEM ?? 0;
+            stCtx.setExtensionPrompt('sakurain_darkphone_sync', '', pos, 1, false, role);
+          }
+          if (window.TavernHelper && typeof window.TavernHelper.uninjectPrompts === 'function') {
+            window.TavernHelper.uninjectPrompts(['sakurain_darkphone_sync']);
+          }
         } catch {}
       };
       const onPromptSyncReady = (evData) => {
         try {
-          // Ensure story-oracle-style dual-slot guide injection is synced
+          const stCtx = getSTContext();
           syncDeduceGuideInjection();
           const guideFallback = getDeduceGuideFallbackBlock();
           const c = loadConfig();
@@ -4487,12 +4523,25 @@ function mountDarkPhone() {
           if (c.syncEventsToPrompt !== false) {
             const sd = readMvuVars().stat_data;
             const txt = buildMainPromptSyncPreview(sd);
-            if (txt && txt.trim()) syncBlock = `<darkphone_sync>\n${txt}\n</darkphone_sync>`;
+            if (txt && txt.trim()) syncBlock = '<darkphone_sync>\n' + txt + '\n</darkphone_sync>';
           }
           const combined = [syncBlock, guideFallback].filter(Boolean).join('\n\n');
-          if (!combined) return;
+          if (!combined) {
+            clearPromptSyncSlot(stCtx);
+            return;
+          }
           if (evData && Array.isArray(evData.chat)) {
-            evData.chat.push({ role: 'system', content: combined });
+            const alreadyHasSync = syncBlock && evData.chat.some(m => m && typeof m.content === 'string' && m.content.includes('<darkphone_sync>'));
+            const alreadyHasGuide = guideFallback && evData.chat.some(m => m && typeof m.content === 'string' && m.content.includes(guideFallback.slice(0, 40)));
+            const toPush = [alreadyHasSync ? '' : syncBlock, alreadyHasGuide ? '' : guideFallback].filter(Boolean).join('\n\n');
+            if (toPush) evData.chat.push({ role: 'system', content: toPush });
+          } else if (stCtx && typeof stCtx.setExtensionPrompt === 'function') {
+            const pos = stCtx.extension_prompt_types?.IN_CHAT ?? 1;
+            const role = stCtx.extension_prompt_roles?.SYSTEM ?? 0;
+            stCtx.setExtensionPrompt('sakurain_darkphone_sync', syncBlock, pos, 1, false, role);
+            if (guideFallback && window.TavernHelper && typeof window.TavernHelper.injectPrompts === 'function') {
+              window.TavernHelper.injectPrompts([{ id: 'sakurain_darkphone_sync', position: 'in_chat', depth: 1, role: 'system', content: combined }]);
+            }
           } else if (typeof window.TavernHelper !== 'undefined' && typeof window.TavernHelper.injectPrompts === 'function') {
             window.TavernHelper.injectPrompts([{ id: 'sakurain_darkphone_sync', position: 'in_chat', depth: 1, role: 'system', content: combined }]);
           }
@@ -4500,7 +4549,7 @@ function mountDarkPhone() {
       };
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
-        ctx.eventSource.on('CHAT_CHANGED', () => { onChatEvent(); renderGuideHud(); });
+        ctx.eventSource.on('CHAT_CHANGED', () => { clearTimeout(_chatEventTimer); runChatEventSync(); renderGuideHud(); });
         ctx.eventSource.on('MESSAGE_SENT', onChatEvent);
         ctx.eventSource.on('USER_MESSAGE_RENDERED', onChatEvent);
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);

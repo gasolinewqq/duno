@@ -378,6 +378,18 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
       if (doneSeen) break;
     }
 
+    buf += dec.decode();
+    const tailLine = buf.trim();
+    if (!doneSeen && tailLine.startsWith('data:')) {
+      sawData = true;
+      const cl = classifySseData(tailLine.slice(5).trim());
+      if (cl.error && !streamErr) streamErr = cl.error;
+      if (!cl.done && !cl.skip && cl.content) {
+        full += cl.content;
+        if (cb) cb(cl.content, full);
+      }
+    }
+
     if (streamErr) {
       throw new Error(full.trim() ? `流式响应中途报错：${streamErr}` : `中转报错：${streamErr}`);
     }
