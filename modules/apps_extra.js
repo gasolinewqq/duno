@@ -82,30 +82,114 @@ export function rollBuiltinBets(save = true) {
 }
 
 /* ==================== 11. 暗网里榜 & 地下赌盘 ==================== */
+export function computeCharacterValuation({ rank = '', raceLabel = '', body = '', cup = '', hipLv = 0, bodyTemplate = '', role = '', faceHair = '', fall = 0, creampie = 0, cad = '' } = {}) {
+  const rankStr = String(rank || '');
+  let rankBase = 30;
+  let rankMult = 1.0;
+  let rankLabel = '未入阶';
+  if (/五阶|圣域|理事长/.test(rankStr)) { rankBase = 480; rankMult = 3.2; rankLabel = '五阶圣域'; }
+  else if (/四阶|大魔导|理事/.test(rankStr)) { rankBase = 280; rankMult = 2.4; rankLabel = '四阶大魔导'; }
+  else if (/三阶/.test(rankStr)) { rankBase = 160; rankMult = 1.85; rankLabel = '三阶魔导士'; }
+  else if (/二阶/.test(rankStr)) { rankBase = 95; rankMult = 1.45; rankLabel = '二阶魔导士'; }
+  else if (/一阶/.test(rankStr)) { rankBase = 55; rankMult = 1.2; rankLabel = '一阶魔导士'; }
+
+  const raceHay = `${raceLabel || ''} ${role || ''} ${faceHair || ''}`;
+  const isForeign = /欧|美|北欧|斯拉夫|俄|法|英|德|拉美|拉丁|南美|非|黑皮|小麦|巧克力|中东|阿拉伯|波斯|印度|东南亚|洋马|混血|外国|白人|金发碧眼|蓝眼|异域/.test(raceHay)
+    && !/纯血大和|纯日本|纯和风/.test(raceHay);
+  const raceMult = isForeign ? 1.5 : 1.0;
+
+  const bodyHay = `${body || ''} ${bodyTemplate || ''} ${cup ? cup + '杯' : ''}`;
+  // Cup & hip tier
+  const cupMatch = String(cup || '').toUpperCase() || (bodyHay.match(/\b([D-P])\s*(?:杯|罩杯|\))/i)?.[1] || '').toUpperCase();
+  const cupScoreMap = { D: 0.04, E: 0.08, F: 0.14, G: 0.2, H: 0.28, I: 0.36, J: 0.44, K: 0.52, L: 0.6, M: 0.68, N: 0.74, O: 0.8, P: 0.85 };
+  let bodyBonus = cupScoreMap[cupMatch] || 0;
+  const hipNum = Number(hipLv) || Number((bodyHay.match(/(\d)\s*级臀/) || [])[1]) || 0;
+  if (hipNum >= 6) bodyBonus += 0.32;
+  else if (hipNum >= 5) bodyBonus += 0.24;
+  else if (hipNum >= 4) bodyBonus += 0.16;
+  else if (hipNum >= 3) bodyBonus += 0.08;
+
+  let bodyTag = '';
+  if (/核弹|巨乳爆臀|超绝丰腴|魔鬼沙漏|榨精/.test(bodyHay)) { bodyBonus += 0.22; bodyTag = '核弹沙漏'; }
+  else if (/丰腴|肉弹|蜜桃|爆乳|肥臀|丰满/.test(bodyHay)) { bodyBonus += 0.15; bodyTag = '丰腴肉弹'; }
+  else if (/高挑|模特|长腿|御姐/.test(bodyHay)) { bodyBonus += 0.12; bodyTag = '高挑超模'; }
+  else if (/萝莉|娇小|合法/.test(bodyHay)) { bodyBonus += 0.14; bodyTag = '娇小反差'; }
+  else if (/运动|小麦|紧致|蜜桃臀/.test(bodyHay)) { bodyBonus += 0.12; bodyTag = '紧致健美'; }
+  else if (cupMatch || hipNum) { bodyTag = `${cupMatch || ''}${cupMatch ? '杯' : ''}${hipNum ? `/${hipNum}级臀` : ''}`; }
+  const bodyMult = Number((1 + Math.min(1.15, bodyBonus)).toFixed(2));
+
+  const innateVal = Math.round(rankBase * raceMult * bodyMult);
+  const cadBonus = cad && !/未植入|无/.test(String(cad)) ? 35 : 0;
+  const trainBonus = Math.round((Number(fall) * 2.5 + Number(creampie) * 18 + cadBonus) * rankMult * (isForeign ? 1.2 : 1));
+  const totalVal = innateVal + trainBonus;
+
+  const tags = [
+    `${rankLabel} 底${rankBase}×${rankMult}`,
+    isForeign ? '异域人种×1.5' : '东亚/本土×1.0',
+    `体型×${bodyMult}${bodyTag ? `(${bodyTag})` : ''}`
+  ];
+  return { totalVal, innateVal, trainBonus, rankBase, rankMult, raceMult, bodyMult, isForeign, tags };
+}
+
 export function renderRankingsApp(ui) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const tab = ui.rankTab || 'fall'; // 'fall' | 'power' | 'bet'
-  const mages = Object.entries(sd.魔导士 || {}).map(([name, m]) => ({
-    name,
-    rank: m?.魔导阶级 || m?.阶级 || '未定阶',
-    fall: Number(m?.堕落值 ?? m?.堕落度 ?? 0),
-    lust: Number(m?.性欲值 ?? 0),
-    creampie: Number(m?.累计被内射次数 ?? 0),
-    stage: m?.堕落阶段 || m?.面具状态 || '待开发',
-    cad: m?.CAD后门状态 || '未植入',
-    cups: m?.体型?.罩杯 ? `${m.体型.罩杯}/${m.体型.臀级 || 3}` : (m?.身材 || '')
-  }));
   const allChars = collectUnifiedCharacters();
+  const charByName = new Map(allChars.map(c => [c.name, c]));
+  const mages = Object.entries(sd.魔导士 || {}).map(([name, m]) => {
+    const arc = charByName.get(name) || {};
+    const rank = m?.魔导阶级 || m?.阶级 || arc.rank || '未定阶';
+    const fall = Number(m?.堕落值 ?? m?.堕落度 ?? 0);
+    const lust = Number(m?.性欲值 ?? 0);
+    const creampie = Number(m?.累计被内射次数 ?? 0);
+    const cad = m?.CAD后门状态 || '未植入';
+    const cup = m?.体型?.罩杯 || arc.cup || '';
+    const hipLv = m?.体型?.臀级 || arc.hipLv || 0;
+    const bodyStr = [m?.体型?.身高cm ? `${m.体型.身高cm}cm` : '', m?.体型?.三围 || '', cup ? `${cup}杯` : '', hipLv ? `${hipLv}级臀` : '', m?.体型?.模板 || '', arc.body || ''].filter(Boolean).join(' ');
+    const valInfo = computeCharacterValuation({
+      rank,
+      raceLabel: m?.血统人种 || arc.raceLabel || '',
+      body: bodyStr,
+      cup,
+      hipLv,
+      bodyTemplate: m?.体型?.模板 || arc.bodyTemplate || '',
+      role: m?.身份 || arc.role || '',
+      faceHair: arc.faceHair || '',
+      fall,
+      creampie,
+      cad
+    });
+    return {
+      name,
+      rank,
+      fall,
+      lust,
+      creampie,
+      stage: m?.堕落阶段 || m?.面具状态 || '待开发',
+      cad,
+      cups: cup ? `${cup}/${hipLv || 3}` : (m?.身材 || ''),
+      valInfo
+    };
+  });
   const mvuSet = new Set(mages.map(m => m.name));
   const archivePreview = allChars
     .filter(c => !mvuSet.has(c.name))
-    .slice(0, 12)
-    .map((c, idx) => {
-      const rankBonus = /四阶|理事/.test(c.rank || '') ? 65 : (/三阶/.test(c.rank || '') ? 48 : (/二阶/.test(c.rank || '') ? 32 : 20));
-      const baseVal = rankBonus + (c.isWorldbookFixed ? 12 : 0) + ((c.name.length * 7 + idx * 3) % 15);
-      return { name: c.name, rank: c.rank || '在籍人员', role: c.role || c.sources.join(' · '), body: c.body || '', estVal: baseVal, avatarId: c.avatarId || '' };
-    });
+    .map((c) => {
+      const valInfo = computeCharacterValuation({
+        rank: c.rank || '',
+        raceLabel: c.raceLabel || '',
+        body: c.body || '',
+        cup: c.cup || '',
+        hipLv: c.hipLv || 0,
+        bodyTemplate: c.bodyTemplate || '',
+        role: c.role || '',
+        faceHair: c.faceHair || ''
+      });
+      return { name: c.name, rank: c.rank || '在籍人员', role: c.role || c.sources.join(' · '), body: c.body || '', estVal: valInfo.innateVal, valInfo, avatarId: c.avatarId || '' };
+    })
+    .sort((a, b) => b.estVal - a.estVal)
+    .slice(0, 16);
 
   let bets = st.bets || [];
   if (tab === 'bet' && bets.length === 0) {
@@ -127,15 +211,17 @@ export function renderRankingsApp(ui) {
     ${tab === 'fall' ? `
       <div class="dp-card accent">
         <div class="dp-card-title">里·樱华暗网「调校身价榜」</div>
-        <div class="dp-sub" style="margin-top:4px">
-          <b style="color:#fbcfe8">什么是调校身价？</b> 暗网金主根据女魔导士在 MVU 中的<b>堕落度、被内射次数与 CAD 后门控制深度</b>，给她在黑市开出的私密买断/调教悬赏估值（公式：底价20 + 堕落%×2 + 内射次数×15）。反差越高、越熟透越值钱！
+        <div class="dp-sub" style="margin-top:4px;line-height:1.6">
+          <b style="color:#fbcfe8">全新分层身价公式：</b><br>
+          ① <b>天生基础身价</b> = 魔导阶级底价（未入阶30 / 一阶55 / 二阶95 / 三阶160 / 四阶280 / 五阶480）× <b>人种倍率</b>（外国人种/异域混血 <b>×1.5</b>）× <b>体型加成</b>（罩杯 D~P + 臀级 3~6 + 肉弹/沙漏/超模/娇小反差词条）；<br>
+          ② <b>调教增值</b> = (堕落%×2.5 + 内射×18 + CAD后门35) × 阶级倍率（×1.0~×3.2）× 异域溢价。阶级越高、越稀缺、越熟透，身价暴涨越夸张！
         </div>
       </div>
 
       ${mages.length > 0 ? `
         <div class="dp-sub" style="margin:6px 2px 6px;font-weight:700;color:#6ee7b7">● MVU 状态栏在册目标实时身价（${mages.length} 人）</div>
-        ${mages.sort((a, b) => (b.fall + b.creampie * 10) - (a.fall + a.creampie * 10)).map((m, idx) => {
-          const valScore = 20 + m.fall * 2 + m.creampie * 15;
+        ${mages.sort((a, b) => b.valInfo.totalVal - a.valInfo.totalVal).map((m, idx) => {
+          const valScore = m.valInfo.totalVal;
           return `
           <div class="dp-card">
             <div class="dp-row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:nowrap">
@@ -144,6 +230,10 @@ export function renderRankingsApp(ui) {
                 <div style="min-width:0;flex:1">
                   <div class="dp-card-title">${esc(m.name)} <span class="dp-sub">(${esc(m.rank)})</span></div>
                   <div class="dp-sub">堕落 ${m.fall}% · 性欲 ${m.lust} · 内射 ${m.creampie}次 · ${esc(m.stage)}</div>
+                  <div class="dp-row" style="gap:4px;margin-top:4px">
+                    ${m.valInfo.tags.map((tg, ti) => `<span class="dp-badge ${ti === 1 && m.valInfo.isForeign ? 'rose' : (ti === 0 ? 'cyan' : 'violet')}" style="font-size:9.5px">${esc(tg)}</span>`).join('')}
+                    <span class="dp-badge" style="font-size:9.5px">天生${m.valInfo.innateVal} + 调教${m.valInfo.trainBonus}</span>
+                  </div>
                 </div>
               </div>
               <span class="dp-badge gold" style="flex:0 0 auto">身价 ${valScore}点</span>
@@ -169,13 +259,13 @@ export function renderRankingsApp(ui) {
       ` : `
         <div class="dp-card">
           <div class="dp-card-title" style="margin-bottom:4px">当前 MVU 状态栏尚无已建档目标</div>
-          <div class="dp-sub">下方已为你列出档案库/世界书名录的<b>「暗网未开发初始悬赏底价」</b>，点击「建档入MVU」即可把她纳入实时堕落追踪！</div>
+          <div class="dp-sub">下方已为你列出档案库/世界书名录的<b>「天生初始身价排行」</b>（按魔导阶级×异域人种×体型实时估值），点击「建档入MVU」即可纳入实时堕落追踪！</div>
         </div>
       `}
 
       ${archivePreview.length > 0 ? `
-        <div class="dp-sub" style="margin:8px 2px 6px;font-weight:700;color:#fde68a">● 暗网候选未开发目标·悬赏估值参考（${archivePreview.length} 人）</div>
-        ${archivePreview.map((c, idx) => `
+        <div class="dp-sub" style="margin:8px 2px 6px;font-weight:700;color:#fde68a">● 暗网候选未开发目标·天生身价估值（${archivePreview.length} 人 · 按高到低排序）</div>
+        ${archivePreview.map((c) => `
           <div class="dp-card">
             <div class="dp-row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:nowrap">
               <div class="dp-row" style="gap:8px;min-width:0;flex:1;flex-wrap:nowrap">
@@ -183,9 +273,12 @@ export function renderRankingsApp(ui) {
                 <div style="min-width:0;flex:1">
                   <div class="dp-card-title">${esc(c.name)} <span class="dp-sub">(${esc(c.rank)})</span></div>
                   <div class="dp-sub">${esc(c.role)}${c.body ? ` · ${esc(c.body)}` : ''}</div>
+                  <div class="dp-row" style="gap:4px;margin-top:3px">
+                    ${c.valInfo.tags.map((tg, ti) => `<span class="dp-badge ${ti === 1 && c.valInfo.isForeign ? 'rose' : (ti === 0 ? 'cyan' : 'violet')}" style="font-size:9.5px">${esc(tg)}</span>`).join('')}
+                  </div>
                 </div>
               </div>
-              <span class="dp-badge gold" style="flex:0 0 auto">底价 ${c.estVal}点</span>
+              <span class="dp-badge gold" style="flex:0 0 auto">天生价 ${c.estVal}点</span>
             </div>
             <div class="dp-row" style="margin-top:7px">
               <button class="dp-btn sm" data-act="archive-open-char" data-from="rankings" data-name="${esc(c.name)}">查看档案</button>
@@ -353,7 +446,23 @@ export async function dispatchFallenWork(name, mode = 'escort') {
   const fall = Number(m.堕落值 ?? m.堕落度 ?? 0);
   if (fall < 100) throw new Error(`【${name}】当前堕落度为 ${fall}%，必须达到 100% 完全服从且无羞耻心才能外派接客或做情色兼职！`);
   const creampie = Number(m.累计被内射次数 ?? 0);
-  const valScore = 20 + fall * 2 + creampie * 15;
+  const arc = collectUnifiedCharacters().find(c => c.name === name) || {};
+  const cup = m?.体型?.罩杯 || arc.cup || '';
+  const hipLv = m?.体型?.臀级 || arc.hipLv || 0;
+  const bodyStr = [m?.体型?.身高cm ? `${m.体型.身高cm}cm` : '', m?.体型?.三围 || '', cup ? `${cup}杯` : '', hipLv ? `${hipLv}级臀` : '', m?.体型?.模板 || '', arc.body || ''].filter(Boolean).join(' ');
+  const valScore = computeCharacterValuation({
+    rank: m?.魔导阶级 || m?.阶级 || arc.rank || '',
+    raceLabel: m?.血统人种 || arc.raceLabel || '',
+    body: bodyStr,
+    cup,
+    hipLv,
+    bodyTemplate: m?.体型?.模板 || arc.bodyTemplate || '',
+    role: m?.身份 || arc.role || '',
+    faceHair: arc.faceHair || '',
+    fall,
+    creampie,
+    cad: m?.CAD后门状态 || ''
+  }).totalVal;
   const modeMap = {
     escort: { label: '高端暗网陪玩/丝袜侍奉', mult: 0.45, actDesc: '穿着高定油亮丝袜陪伴港区财阀少主桌面调酒并用腿足侍奉' },
     parttime: { label: '地下风俗情色兼职/秘拍', mult: 0.65, actDesc: '在暗网秘密摄影棚兼职拍摄超绝肉浪母猪颜艺与潮吹实录' },
@@ -790,11 +899,12 @@ function summarizeSelectedCharacters(names = [], sd = {}) {
   });
 }
 
-export function buildDeduceContextPayload(extraFocus = '') {
+export function buildDeduceContextPayload(extraFocus = '', modeOverride = null) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   const cfg = loadConfig();
   const dCfg = getDeduceConfig(st);
+  if (modeOverride) dCfg.mode = normalizeDeduceMode(modeOverride, st);
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const recentChat = getRecentChatExcerpt(count, 2600);
   const lwb = readLittleWhiteBoxMemory();
@@ -1279,8 +1389,8 @@ export function renderDeduceApp(ui) {
       ` : ''}
 
       <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">可选补充方向（仅作用于「${esc(modeMeta.label)}」）</span>
-        <input class="dp-input" id="dp-deduce-focus" value="${esc(focusVal)}" placeholder="如：重点写丝袜/校服破绽与嘴硬反差、不要套上一场姿势、加入突击查岗刺激">
+        <span class="dp-label">可选补充方向（仅作用于「${esc(modeMeta.label)}」· 可自动增高或右下角拖拽拉高拉低）</span>
+        <textarea class="dp-textarea dp-autogrow-ta" id="dp-deduce-focus" rows="3" style="min-height:76px;max-height:360px;resize:vertical;overflow-y:auto;line-height:1.55" placeholder="如：重点写丝袜/校服破绽与嘴硬反差、不要套上一场姿势、加入突击查岗刺激、指定某种具体调教情节与节奏要求...">${esc(focusVal)}</textarea>
       </div>
       <div class="dp-row" style="gap:6px">
         <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演「${esc(modeMeta.label)}」4条路线</button>
@@ -1311,6 +1421,7 @@ export function renderDeduceApp(ui) {
                 <div class="dp-row" style="gap:5px;flex:0 0 auto">
                   <span class="dp-badge rose">${esc(rt.风险等级 || '中')}风险</span>
                   <button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-route" data-idx="${idx}">${isCollapsed ? '▶ 展开' : '▼ 折叠'}</button>
+                  <button class="dp-btn danger sm" data-act="deduce-delete-route" data-idx="${idx}" title="删除此条路线；若该路线已展开分幕与悬浮引导也会一并清空">${ico('trash')}删除</button>
                 </div>
               </div>
               <div class="dp-row" style="gap:5px">
@@ -2051,7 +2162,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
 
   const cfg = loadConfig();
   const dCfg = getDeduceConfig(st);
-  const { payload } = buildDeduceContextPayload('原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）');
+  const { payload } = buildDeduceContextPayload('原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）', targetMode);
   const route = dState.routesData?.推演路线?.[dState.activeRouteIdx] || null;
   const ruleDigest = await loadDirectorRuleDigest();
 
@@ -2253,6 +2364,60 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '', m
   savePhoneState(st);
   if (gActive) syncDeduceGuideInjection(gActive);
   return { deletedCount, guide: gActive };
+}
+
+export function deleteDeduceRoute(routeIdxInput, modeArg = null) {
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const targetMode = normalizeDeduceMode(modeArg, st);
+  const slot = getDeduceModeState(st, targetMode);
+  const routes = Array.isArray(slot?.routesData?.推演路线) ? slot.routesData.推演路线 : null;
+  const idx = Number(routeIdxInput);
+  if (!routes || !Number.isInteger(idx) || idx < 0 || idx >= routes.length) {
+    throw new Error('未找到对应的推演路线');
+  }
+  const removed = routes[idx];
+  const removedName = removed?.路线名 || `路线 #${idx + 1}`;
+  routes.splice(idx, 1);
+
+  let clearedExpanded = false;
+  let clearedGuide = false;
+  const curActiveIdx = Number.isInteger(slot.activeRouteIdx) ? slot.activeRouteIdx : -1;
+  if (curActiveIdx === idx) {
+    slot.activeRouteIdx = -1;
+    if (slot.expanded) {
+      slot.expanded = null;
+      clearedExpanded = true;
+    }
+    if (st.deduceModeGuides[targetMode]) {
+      st.deduceModeGuides[targetMode] = null;
+      clearedGuide = true;
+    }
+    if (st.deduceGuide && normalizeDeduceMode(st.deduceGuide.mode, st) === targetMode) {
+      st.deduceGuide = null;
+      clearedGuide = true;
+      syncDeduceGuideInjection(null);
+    }
+  } else if (curActiveIdx > idx) {
+    slot.activeRouteIdx = curActiveIdx - 1;
+  }
+
+  if (routes.length === 0) {
+    slot.routesData = null;
+    slot.rawText = '';
+    slot.activeRouteIdx = -1;
+    if (slot.expanded) { slot.expanded = null; clearedExpanded = true; }
+    if (st.deduceModeGuides[targetMode]) { st.deduceModeGuides[targetMode] = null; clearedGuide = true; }
+    if (st.deduceGuide && normalizeDeduceMode(st.deduceGuide.mode, st) === targetMode) {
+      st.deduceGuide = null;
+      clearedGuide = true;
+      syncDeduceGuideInjection(null);
+    }
+  }
+
+  setDeduceModeState(st, targetMode, slot);
+  savePhoneState(st);
+  return { removedName, remaining: routes.length, clearedExpanded, clearedGuide, mode: targetMode };
 }
 
 export function setDeduceGuideIntensity(intensity) {

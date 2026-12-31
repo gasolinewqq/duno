@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.11 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.5.0 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -30,7 +30,7 @@ import {
 import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
   preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushExistingYamlToWorldbook, pushArchiveCharToMvu, removeArchiveCharFromMvu,
-  matchesArchiveTriState, batchRefreshCharacterNaiPrompts
+  matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
@@ -48,19 +48,20 @@ import {
   syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
-  getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage,
+  getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
   DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
   renderClubsApp, saveClubToMvu, saveInterestClubToMvu, toggleInterestClubMvu, drawClubMemberEjs, generateClubMemberImage,
-  createCustomClub, deleteCustomClub, apiGenerateClubLore, selectClubActivity
+  createCustomClub, deleteCustomClub, apiGenerateClubLore, apiGenerateFourCustomClubs, selectClubActivity
 } from './modules/apps_clubs.js';
 import {
   renderWardrobeApp, equipOutfitToCharacter, setCharacterSilkDamageMvu, cleanCharacterAppearanceMvu,
   rollEjsOutfitAndEquip, previewOutfitNai, apiGenerateWardrobeOutfit, importZhenxinWardrobeJson,
   composeOutfitNaiPrompt, chineseOutfitToNaiTags,
   attachImageToOutfit, switchOutfitImage, setOutfitCoverImage, removeOutfitActiveImage,
+  addItemToCharCloset, removeItemFromCharCloset,
   splitOutfitIntoParts, saveMixMatchAsOutfit, equipMixMatchToCharacter, previewMixMatchNai,
   generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
   removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
@@ -465,9 +466,9 @@ async function openDarkPhoneLightbox(el) {
     items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: room?.streamer || '主播', charName: room?.streamer || '', caption: `${room?.streamer || ''} · 夜场直播` })).filter(x => x.url);
   } else if (gallery === 'wardrobe') {
     const outfit = (st.wardrobeItems || []).find(w => w && w.id === el.dataset.outfitId);
-    const ids = outfit ? [...new Set([...(Array.isArray(outfit.imgIds) ? outfit.imgIds : []), outfit.imgId].filter(Boolean))] : [];
+    const ids = outfit ? getItemImages(outfit, charName) : [];
     await preloadImageUrls(ids);
-    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: outfit?.title || '高定服装', caption: `${outfit?.title || '高定服装'} · 服装配图` })).filter(x => x.url);
+    items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: charName || outfit?.title || '高定服装', charName, caption: `${charName ? `${charName} · ` : ''}${outfit?.title || '高定服装'} · 专属穿搭图` })).filter(x => x.url);
   } else if (gallery === 'archive' || (charName && gallery !== 'chat')) {
     const ch = (st.characterArchive && st.characterArchive[charName]) || {};
     let extraIds = [];
@@ -717,6 +718,11 @@ async function preloadVisibleMedia() {
     for (const wd of (st.wardrobeItems || []).slice(0, wdLimit)) {
       if (wd && wd.imgId) ids.push(wd.imgId);
       if (wd && Array.isArray(wd.imgIds)) ids.push(...wd.imgIds);
+      if (wd && wd.charImgs && typeof wd.charImgs === 'object') {
+        for (const slot of Object.values(wd.charImgs)) {
+          if (slot && Array.isArray(slot.imgIds)) ids.push(...slot.imgIds);
+        }
+      }
     }
   }
   for (const rec of Object.values(st.characterArchive || {})) {
@@ -1350,16 +1356,30 @@ async function handleAction(el) {
   }
   if (act === 'bounty-complete') {
     const title = el.dataset.title;
+    let grantedPts = 0;
+    let grantedRep = 0;
+    let grantedItem = '';
     await writeMvuVars((d) => {
       const t = d.暗网委托[title];
       if (!t || t.状态 !== '进行中') return;
       t.状态 = '已完成';
+      const lv = String(t.等级 || 'C').toUpperCase();
+      const fallbackPts = lv === 'S' ? 280 : (lv === 'A' ? 160 : (lv === 'B' ? 88 : 42));
+      const fallbackRep = lv === 'S' ? 38 : (lv === 'A' ? 24 : (lv === 'B' ? 15 : 8));
       const pM = String(t.报酬 || '').match(/(\d+)\s*暗网点/);
       const rM = String(t.报酬 || '').match(/(\d+)\s*声望/);
-      d.主角.暗网点数 += pM ? Number(pM[1]) : 15;
-      d.主角.暗网声望 += rM ? Number(rM[1]) : 5;
+      grantedPts = pM ? Number(pM[1]) : fallbackPts;
+      grantedRep = rM ? Number(rM[1]) : fallbackRep;
+      d.主角.暗网点数 += grantedPts;
+      d.主角.暗网声望 += grantedRep;
+      const bonusFromText = (String(t.报酬 || '').match(/附赠【([^】]+)】/) || [])[1] || '';
+      const bonusItem = String(t.附带商品奖励 || bonusFromText || '').trim();
+      if (bonusItem) {
+        addBagItem(d.主角.物品栏, bonusItem, 1, `完成高难暗网悬赏《${title}》附赠的黑市奖励商品`);
+        grantedItem = bonusItem;
+      }
     });
-    showToast(`悬赏《${title}》验货结算成功，暗网点已入账！`);
+    showToast(`悬赏《${title}》验货结算：+${grantedPts} 暗网点、+${grantedRep} 声望${grantedItem ? `，并获得商品【${grantedItem}】` : ''}！`, 4200);
     await renderScreen();
     return;
   }
@@ -1745,19 +1765,21 @@ async function handleAction(el) {
   }
   if (act === 'market-ex-out') {
     const sd = readMvuVars(true).stat_data;
+    const amt = Math.max(1, Number(el.dataset.amt) || 5);
     const rate = getRates(sd.主角.暗网声望).rateOut;
-    if (sd.主角.暗网点数 < 5) { showToast('暗网点不足 5 暗网点'); return; }
-    await writeMvuVars((d) => { d.主角.暗网点数 -= 5; d.主角.魔导信用点 += rate * 5; });
-    showToast(`兑换成功：-5 暗网点 → +${rate * 5} 魔导信用点`);
+    if (sd.主角.暗网点数 < amt) { showToast(`暗网点不足 ${amt} 暗网点`); return; }
+    await writeMvuVars((d) => { d.主角.暗网点数 -= amt; d.主角.魔导信用点 += rate * amt; });
+    showToast(`兑换成功：-${amt} 暗网点 → +${rate * amt} 魔导信用点`);
     await renderScreen();
     return;
   }
   if (act === 'market-ex-in') {
     const sd = readMvuVars(true).stat_data;
-    const cost = getRates(sd.主角.暗网声望).rateIn * 5;
+    const amt = Math.max(1, Number(el.dataset.amt) || 5);
+    const cost = getRates(sd.主角.暗网声望).rateIn * amt;
     if (sd.主角.魔导信用点 < cost) { showToast(`魔导信用点不足 ${cost}`); return; }
-    await writeMvuVars((d) => { d.主角.魔导信用点 -= cost; d.主角.暗网点数 += 5; });
-    showToast(`兑换成功：-${cost} 信用点 → +5 暗网点`);
+    await writeMvuVars((d) => { d.主角.魔导信用点 -= cost; d.主角.暗网点数 += amt; });
+    showToast(`兑换成功：-${cost} 信用点 → +${amt} 暗网点`);
     await renderScreen();
     return;
   }
@@ -1787,6 +1809,17 @@ async function handleAction(el) {
     const cnt = batchRefreshCharacterNaiPrompts();
     showToast(`已刷新 ${cnt} 位角色的同人原著与 NAI4.5 权重词条！`);
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-batch-nai5-10') {
+    const list = collectUnifiedCharacters();
+    const q = String(ui.archiveSearch || '').trim().toLowerCase();
+    const filtered = filterCharactersByBucket(list, ui.archiveFilter || 'all', q).filter(ch => matchesArchiveTriState(ch, ui.archiveTri || {}));
+    if (!filtered.length) { showToast('当前筛选范围内没有角色'); return; }
+    await runBusy('正在调用 API 一次性批量生成 10 位角色的 NAI 5 自然语言词条...', async () => {
+      const res = await apiBatchGenerateNai5Tags(filtered, 10);
+      showToast(`✅ 已为 ${res.updated}/${res.total} 位角色写入 N5 混合提示词：${res.names.slice(0, 4).join('、')}${res.names.length > 4 ? ' 等' : ''}！`, 4800);
+    });
     return;
   }
   if (act === 'archive-batch-gen-missing') {
@@ -2301,7 +2334,8 @@ async function handleAction(el) {
     await openVaultPickerModal({
       mode: el.dataset.pickMode || 'char-avatar',
       name: el.dataset.name || '',
-      id: el.dataset.id || ''
+      id: el.dataset.id || '',
+      charName: el.dataset.char || ''
     });
     return;
   }
@@ -2328,8 +2362,8 @@ async function handleAction(el) {
       showToast('已从相册更换我的微信头像！');
       await renderScreen({ force: true });
     } else if (ctxPick.mode === 'wardrobe-item' && ctxPick.id) {
-      attachImageToOutfit(ctxPick.id, imgId, true);
-      showToast('已从相册绑定该服装的预览图！');
+      attachImageToOutfit(ctxPick.id, imgId, true, ctxPick.charName || '');
+      showToast(ctxPick.charName ? `已从相册为【${ctxPick.charName}】绑定该服装专属图！` : '已从相册绑定该服装的预览图！');
       await renderScreen({ force: true });
     } else if (ctxPick.mode === 'chat-photo' && ctxPick.name) {
       await runBusy(`发送相册照片给 ${ctxPick.name} 并等待回复...`, async () => {
@@ -2576,6 +2610,18 @@ async function handleAction(el) {
     }
     return;
   }
+  if (act === 'deduce-delete-route') {
+    try {
+      const res = deleteDeduceRoute(Number(el.dataset.idx));
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`🗑 已删除路线「${res.removedName}」${res.clearedExpanded ? '及其展开分幕' : ''}${res.clearedGuide ? '（悬浮引导已同步关闭）' : ''}！`);
+    } catch (e) {
+      showToast(`⚠️ ${e.message || e}`);
+    }
+    return;
+  }
   if (act === 'deduce-delete-stage' || act === 'deduce-delete-batch' || act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch') {
     try {
       const fromGuide = act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch';
@@ -2790,6 +2836,49 @@ async function handleAction(el) {
     savePhoneState(st);
     showToast(`已向正文联动队列写入【${cname}】深夜部活室/调校工房秘会事件！`);
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-toggle-member') {
+    const key = el.dataset.key || '';
+    if (!ui.clubMemberExpanded || typeof ui.clubMemberExpanded !== 'object') ui.clubMemberExpanded = {};
+    ui.clubMemberExpanded[key] = !ui.clubMemberExpanded[key];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-create-mode') {
+    ui.clubCreateMode = el.dataset.val === 'custom' ? 'custom' : 'ai4';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-ai-ratio') {
+    ui.clubAiMainCount = Math.max(0, Math.min(4, Number(el.dataset.main) || 0));
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'club-ai-gen-4') {
+    const mainCnt = Number.isFinite(Number(ui.clubAiMainCount)) ? Math.max(0, Math.min(4, Number(ui.clubAiMainCount))) : 2;
+    const hint = (document.getElementById('dp-club-ai4-hint')?.value || '').trim();
+    await runBusy(`正在由 API 一键原创制作 ${mainCnt} 主 + ${4 - mainCnt} 兴趣社团（共 4 个完整社团）...`, async () => {
+      const list = await apiGenerateFourCustomClubs(mainCnt, hint);
+      if (list.length) ui.activeClub = list[0].name;
+      ui.clubTab = 'dir';
+      showToast(`✅ 已成功原创制作 ${list.length} 个社团：${list.map(c => c.name).join('、')}！`, 4600);
+    });
+    return;
+  }
+  if (act === 'club-create-custom-expand') {
+    const name = (document.getElementById('dp-club-c-name')?.value || '').trim();
+    const kind = document.getElementById('dp-club-c-kind')?.value || '主要社团';
+    const faction = document.getElementById('dp-club-c-faction')?.value || '';
+    const desc = (document.getElementById('dp-club-c-desc')?.value || '').trim();
+    if (!name) { showToast('请先填写社团名称'); return; }
+    const created = createCustomClub({ name, kind, faction, desc });
+    ui.activeClub = created.name;
+    ui.clubTab = 'dir';
+    await runBusy(`正在按你的设定由 API 扩写【${created.name}】完整理念、日程、待遇与可选活动...`, async () => {
+      await apiGenerateClubLore(created.name, desc);
+      showToast(`✅ 自创社团【${created.name}】已创建并由 API 扩写完毕！`);
+    });
     return;
   }
   if (act === 'club-create-custom') {
@@ -3049,27 +3138,44 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'wd-closet-scope') {
+    ui.wardrobeClosetScope = el.dataset.val === 'char' ? 'char' : 'all';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-closet-add') {
+    addItemToCharCloset(el.dataset.name, el.dataset.id);
+    showToast(`已将套装收入【${el.dataset.name}】的专属衣柜！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-closet-remove') {
+    removeItemFromCharCloset(el.dataset.name, el.dataset.id);
+    showToast(`已从【${el.dataset.name}】的专属衣柜移出该套装`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'wd-batch-img') {
     const st = loadPhoneState();
     const nm = el.dataset.name || '';
-    const missing = (st.wardrobeItems || []).filter(x => !getItemImages(x).length).slice(0, 8);
-    if (!missing.length) { showToast('当前所有衣柜服装均已有预览图'); return; }
+    const missing = (st.wardrobeItems || []).filter(x => !getItemImages(x, nm).length).slice(0, 8);
+    if (!missing.length) { showToast(nm ? `【${nm}】的所有服装均已有专属预览图` : '当前所有衣柜服装均已有预览图'); return; }
     const dmg = !!ui.wardrobePreviewWithDamage;
     for (const it of missing) {
       queueImageTask({
-        label: `${it.title.slice(0, 10)}·补图`,
-        toastMsg: `【${it.title}】预览图`,
+        label: `${nm ? `${nm.slice(-2)}·` : ''}${it.title.slice(0, 9)}`,
+        toastMsg: `【${nm || '角色'} · ${it.title}】专属试穿图`,
         silentToast: true,
         run: () => previewOutfitNai(nm, it.id, dmg)
       });
     }
-    showToast(`已批量入队 ${missing.length} 套缺图服装（单轮上限8套，顶部可查看队列）`);
+    showToast(`已为【${nm || '当前角色'}】批量入队 ${missing.length} 套专属试穿图（单轮上限8套）`);
     return;
   }
-  if (act === 'wd-img-prev') { switchOutfitImage(el.dataset.id, -1); await renderScreen({ force: true }); return; }
-  if (act === 'wd-img-next') { switchOutfitImage(el.dataset.id, 1); await renderScreen({ force: true }); return; }
-  if (act === 'wd-img-cover') { setOutfitCoverImage(el.dataset.id); showToast('已设为该服装主封面图'); await renderScreen({ force: true }); return; }
-  if (act === 'wd-img-del') { removeOutfitActiveImage(el.dataset.id); showToast('已从该服装移除当前配图'); await renderScreen({ force: true }); return; }
+  if (act === 'wd-img-prev') { switchOutfitImage(el.dataset.id, -1, el.dataset.char || ''); await renderScreen({ force: true }); return; }
+  if (act === 'wd-img-next') { switchOutfitImage(el.dataset.id, 1, el.dataset.char || ''); await renderScreen({ force: true }); return; }
+  if (act === 'wd-img-cover') { setOutfitCoverImage(el.dataset.id, el.dataset.char || ''); showToast('已设为该角色这套服装的主封面图'); await renderScreen({ force: true }); return; }
+  if (act === 'wd-img-del') { removeOutfitActiveImage(el.dataset.id, el.dataset.char || ''); showToast('已移除当前专属试穿图'); await renderScreen({ force: true }); return; }
   if (act === 'wd-equip') {
     const res = await equipOutfitToCharacter(el.dataset.name, el.dataset.id);
     showToast(res.wroteMvu ? `已为【${el.dataset.name}】换上【${res.item.title}】并同步 MVU 外观与衣柜！` : `已为【${el.dataset.name}】换上【${res.item.title}】（档案与正文联动已更新）！`);
@@ -3166,20 +3272,32 @@ async function handleAction(el) {
     const idx = list.findIndex(x => x.id === id);
     const prevObj = idx >= 0 ? list[idx] : {};
     const draftImgId = ui.wardrobeDraftImgId || '';
+    const draftChar = (document.getElementById('dp-wd-draft-char')?.value || ui.wardrobeTarget || '').trim();
     const prevImgs = Array.isArray(prevObj.imgIds) ? [...prevObj.imgIds] : [];
-    if (draftImgId && !prevImgs.includes(draftImgId)) prevImgs.unshift(draftImgId);
+    const nextCharImgs = (prevObj.charImgs && typeof prevObj.charImgs === 'object') ? { ...prevObj.charImgs } : {};
+    if (draftImgId) {
+      if (draftChar) {
+        const prevSlot = Array.isArray(nextCharImgs[draftChar]?.imgIds) ? [...nextCharImgs[draftChar].imgIds] : [];
+        if (!prevSlot.includes(draftImgId)) prevSlot.unshift(draftImgId);
+        nextCharImgs[draftChar] = { imgIds: prevSlot, activeImgIdx: 0 };
+      } else if (!prevImgs.includes(draftImgId)) {
+        prevImgs.unshift(draftImgId);
+      }
+    }
     const obj = {
       ...prevObj,
       id, title, style, category: zone === '藏品' ? '私密情趣' : '套装', zone,
       top: title, silkType, silkColor, silkTexture: '极薄透肉', gloves, glovesColor: silkColor,
       shoes, heelCm: 10, outer: '无', panty, desc, tags: [style, silkColor + silkType], naiTags,
-      imgId: draftImgId || prevObj.imgId || prevImgs[0] || '',
+      charImgs: nextCharImgs,
+      imgId: (!draftChar && draftImgId) ? draftImgId : (prevObj.imgId || prevImgs[0] || ''),
       imgIds: prevImgs,
       activeImgIdx: 0
     };
     if (idx >= 0) list[idx] = obj; else list.unshift(obj);
     st.wardrobeItems = list;
     savePhoneState(st);
+    if (draftChar) addItemToCharCloset(draftChar, id);
     ui.wardrobeEditId = '';
     ui.wardrobeDraftForm = null;
     ui.wardrobeDraftImgId = '';
@@ -3696,7 +3814,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.11)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.5.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4057,6 +4175,9 @@ function mountDarkPhone() {
           if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
           ui.deduceFocusByMode[curMode] = v;
           saveDeduceConfig({ focusByMode: { [curMode]: v } });
+          // Auto-grow textarea vertically while still allowing manual drag-resize
+          e.target.style.height = 'auto';
+          e.target.style.height = Math.max(76, Math.min(360, e.target.scrollHeight + 4)) + 'px';
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
@@ -4209,7 +4330,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.11] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.5.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

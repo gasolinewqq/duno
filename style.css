@@ -508,16 +508,43 @@
 }
 
 .dp-home-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: block;
+}
+.dp-auction-wrap {
+  display: block;
+  width: 100%;
+  padding-bottom: 24px;
+}
+.dp-auction-card {
+  display: block !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow: visible !important;
+}
+.dp-auction-desc {
+  display: block;
+  width: 100%;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(10, 11, 16, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--dp-text-1);
+  font-size: 12.5px;
+  line-height: 1.62;
 }
 .dp-auction-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
 }
 

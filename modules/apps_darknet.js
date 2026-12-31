@@ -55,8 +55,75 @@ export const MARKET_CATALOG = [
   { id: 'n29', cat: '通行与密档', name: '樱花通杂货铺夜间包场与反锁权限码', cost: 9, rep: 4, desc: '【专属场景：周末闭店滞留兼职生】合法留置店内兼职美少女“盘点加班”，彻底隔绝外界视线。' },
   { id: 'n30', cat: '通行与密档', name: '医务室深度体检专用封闭隔间预约单', cost: 13, rep: 10, desc: '【专属场景：体液采样合法借口】以“魔导体液与敏感度复查”为由召见目标完成全套开发。' },
   { id: 'n31', cat: '通行与密档', name: '绝对保密·暗网母猪奴役电子契约模板', cost: 24, rep: 38, useEffect: { rep: 10 }, desc: '【使用：声望 +10 / 锁死背叛惩罚】签下指纹魔纹后如敢敷衍违背，其私密视频自动群发全校。' },
-  { id: 'n32', cat: '通行与密档', name: '圣域级·名门专属私人游艇晚宴请柬', cost: 32, rep: 60, useEffect: { ticket: '圣域私人游艇请柬', rep: 12 }, desc: '【使用：声望 +12 · 解锁公海游艇调教】可携多名已攻略目标同时登船展开零风险海上调教。' }
+  { id: 'n32', cat: '通行与密档', name: '圣域级·名门专属私人游艇晚宴请柬', cost: 32, rep: 60, useEffect: { ticket: '圣域私人游艇请柬', rep: 12 }, desc: '【使用：声望 +12 · 解锁公海游艇调教】可携多名已攻略目标同时登船展开零风险海上调教。' },
+
+  // --- 声望进阶升级版商品（白银 Lv.2 · 声望 21+） ---
+  { id: 'u21', tierTag: '白银升级版', cat: '补给与催化', name: '【升级版·Ⅱ型】暗频高浓精力回满安瓿', cost: 12, rep: 21, useEffect: { hp: 120, will: 45 }, desc: '【白银升级 · 直接使用：体力 +120 · 意志 +45】浓缩双倍纯阳魔导液，瞬间回满体力并强化精神防线，连战多位丰腴巨乳目标毫不透支。' },
+  { id: 'u22', tierTag: '白银升级版', cat: '补给与催化', name: '【升级版·Ⅱ型】深渊广域催情雾弹（无色速效）', cost: 15, rep: 21, useEffect: { will: -18, msg: '已激活Ⅱ型广域催情雾弹（下场双人/多人攻略目标敏感度×3、意志压制-45%）' }, desc: '【白银升级 · 目标意志压制 -45%】无色微甜雾剂覆盖整间教室/更衣室，可同时令 2~3 名目标花穴自发溢水、呼吸发颤。' },
+  { id: 'u23', tierTag: '白银升级版', cat: '情趣与调教', name: '【升级版·Ⅱ型】CAD 双核高频隐形跳蛋+乳夹套装', cost: 18, rep: 21, desc: '【白银升级 · 微信双通道遥控】同步震动花穴与乳尖，内置五档变频脉冲与防掉落吸附锁，一按即可在人群中逼出潮吹失禁。' },
+  { id: 'u24', tierTag: '白银升级版', cat: '通行与密档', name: '【升级版·Ⅱ型】圣樱院全区教职/档案室万能门禁卡', cost: 20, rep: 21, useEffect: { risk: -22 }, desc: '【白银升级 · 使用：暴露危机 -22】可自由刷开教工休息室、顶楼天台、旧校舍密室与贵宾诊疗间，并自动擦除刷卡日志。' },
+  { id: 'u25', tierTag: '白银升级版', cat: '高定全套礼盒', name: '【白银高定·银雾暗纹旗袍】丝袜长手套礼盒', cost: 22, rep: 21, desc: '【白银升级套装】高开衩银黑暗纹透纱旗袍 + 15D极薄油亮过膝吊带黑丝 + 银丝蕾丝长手套 + 11cm镜面细高跟，肉浪与丝袜光泽拉满。' },
+
+  // --- 黑金升级版商品（黑金 Lv.3 · 声望 51+ · 全场享 7.5 折） ---
+  { id: 'u31', tierTag: '黑金升级版', cat: '补给与催化', name: '【升级版·Ⅲ型】纯阳暴走·无限精力与浓精三倍药剂', cost: 26, rep: 51, useEffect: { hp: 150, will: 60 }, desc: '【黑金升级 · 体力满格+150 · 意志+60】服用后单夜连续内射 6 次不倦，射精量×5、粘稠滚烫，强制拉爆三阶/四阶名门子宫渴望。' },
+  { id: 'u32', tierTag: '黑金升级版', cat: '情趣与调教', name: '【升级版·Ⅲ型】暗网全景微电流奴役项圈+宫口震荡器', cost: 34, rep: 51, desc: '【黑金升级 · 堕落/好感×3倍】带高清隐藏视角直传直播间与语音指令播报，每次反抗自动电击乳尖与阴蒂直至翻白眼求饶。' },
+  { id: 'u33', tierTag: '黑金升级版', cat: '通行与密档', name: '【升级版·Ⅲ型】华族财阀级深度把柄档案包（三至四阶）', cost: 38, rep: 51, useEffect: { risk: -30 }, desc: '【黑金升级 · 暴露危机 -30】涵盖理事会黑账、名门联姻丑闻与家族魔导机密，可强行召见三阶～四阶高岭之花单独赴约服从。' },
+  { id: 'u34', tierTag: '黑金升级版', cat: '高定全套礼盒', name: '【黑金高定·暗夜女皇漆皮紧身】全套调教礼盒', cost: 36, rep: 51, desc: '【黑金升级套装】高光液态漆皮露胸露臀束腰礼服 + 10D液态油亮开裆连裤黑丝 + 及腋黑丝长手套 + 12cm红底恨天高。' },
+
+  // --- 绯红最高级顶配商品（绯红尊主 Lv.4 · 声望 81+ · 专属解锁 + 享 7.5 折） ---
+  { id: 'u41', tierTag: '绯红顶配', cat: '情趣与调教', name: '【最高级·绯红圣域】母猪化绝对臣服魔纹中枢（终极刻印）', cost: 68, rep: 81, useEffect: { rep: 15 }, desc: '【绯红顶配 · 声望+15 / 跨五阶绝对压制】铭刻于下腹与后腰的绯红魔导母纹，无视四阶/五阶意志抗性，一念即可远程触发群体发情潮吹与母猪颜艺臣服。' },
+  { id: 'u42', tierTag: '绯红顶配', cat: '补给与催化', name: '【最高级·绯红圣域】王权纯阳圣液·永恒亢奋与必定受孕安瓿', cost: 56, rep: 81, useEffect: { hp: 150, will: 100, risk: -35 }, desc: '【绯红顶配 · 体力/意志拉满 · 危机-35】蕴含极品纯阳魔核精粹，令目标彻底沉溺主角体味并产生不可逆的发情依赖，指定播种植种着床率 100%。' },
+  { id: 'u43', tierTag: '绯红顶配', cat: '通行与密档', name: '【最高级·绯红圣域】里·樱华暗网理事长全权密令（免查终极权限）', cost: 72, rep: 81, useEffect: { ticket: '绯红理事长全权密令', risk: -50, rep: 20 }, desc: '【绯红顶配 · 危机-50 · 声望+20】持有即凌驾学园风纪与财阀监控之上，全校区任意时段封锁清场、调阅五阶大魔导士绝密档案零风险。' },
+  { id: 'u44', tierTag: '绯红顶配', cat: '高定全套礼盒', name: '【最高级·绯红女帝】透明真丝婚纱×极薄油亮白丝顶配礼盒', cost: 60, rep: 81, desc: '【绯红顶配套装】全透法国蕾丝露背开胸婚纱裙 + 8D极薄珠光油亮吊带白丝 + 镶钻真丝及肘长手套 + 12cm水晶细高跟 + 隐形暗频珍珠链。' }
 ];
+
+export function getEffectiveMarketPrice(it, rep = 0) {
+  const base = Math.max(1, Number(it?.cost) || 1);
+  const rates = getRates(rep);
+  const discounted = rates.shopDiscount < 1 ? Math.max(1, Math.round(base * rates.shopDiscount)) : base;
+  return { base, finalCost: discounted, hasDiscount: discounted < base, discountPct: Math.round(rates.shopDiscount * 100) };
+}
+
+export function getEffectiveSellRule(rule, rep = 0) {
+  const rates = getRates(rep);
+  return {
+    ...rule,
+    maxWeekEff: (Number(rule.maxWeek) || 2) + (rates.sellCapBonus || 0),
+    ptsEff: Math.max(1, Math.round((Number(rule.pts) || 3) * (rates.sellPriceMult || 1)))
+  };
+}
+
+export function computeBountyRewardSpec(tier = 'C', difficulty = '★★', rawReward = '', rawBonusItem = '') {
+  const lv = String(tier || 'C').trim().toUpperCase();
+  const stars = (String(difficulty || '').match(/★/g) || []).length;
+  const minRanges = {
+    C: { minPts: 35, maxPts: 55, minRep: 6, maxRep: 10 },
+    B: { minPts: 70, maxPts: 115, minRep: 12, maxRep: 18 },
+    A: { minPts: 135, maxPts: 200, minRep: 20, maxRep: 28 },
+    S: { minPts: 240, maxPts: 360, minRep: 32, maxRep: 48 }
+  };
+  const rg = minRanges[lv] || minRanges.C;
+  const pM = String(rawReward || '').match(/(\d+)\s*暗网点/);
+  const rM = String(rawReward || '').match(/(\d+)\s*声望/);
+  let pts = pM ? Number(pM[1]) : Math.round(rg.minPts + cryptoRandomFloat() * (rg.maxPts - rg.minPts));
+  let rep = rM ? Number(rM[1]) : Math.round(rg.minRep + cryptoRandomFloat() * (rg.maxRep - rg.minRep));
+  if (pts < rg.minPts) pts = Math.round(rg.minPts + cryptoRandomFloat() * (rg.maxPts - rg.minPts));
+  if (rep < rg.minRep) rep = Math.round(rg.minRep + cryptoRandomFloat() * (rg.maxRep - rg.minRep));
+  // High-difficulty bonus (★★★+ or B/A/S tier): attach a real black market reward item!
+  const isHighDiff = lv === 'S' || lv === 'A' || lv === 'B' || stars >= 3;
+  let bonusItem = String(rawBonusItem || '').trim();
+  if (isHighDiff && !bonusItem) {
+    const pool = lv === 'S'
+      ? MARKET_CATALOG.filter(x => x.rep >= 51)
+      : (lv === 'A'
+        ? MARKET_CATALOG.filter(x => x.rep >= 20 && x.rep <= 55)
+        : MARKET_CATALOG.filter(x => x.rep >= 5 && x.rep <= 25));
+    const chosen = pick(pool.length ? pool : MARKET_CATALOG);
+    if (chosen) bonusItem = chosen.name;
+  }
+  const rewardStr = `${pts}暗网点 + ${rep}声望${bonusItem ? ` + 附赠【${bonusItem}】` : ''}`;
+  return { pts, rep, bonusItem: isHighDiff ? bonusItem : '', rewardStr };
+}
 
 export const SPECIALTY_SELL_RULES = [
   { key: 'lingerie', label: '原味私物（丝袜/内衣）', pts: 3, repKey: '原味私物已售', maxWeek: 3, bagRe: /原味|内衣|私物|换下.*丝袜|贴身/ },
@@ -195,6 +262,7 @@ export function renderBountyApp(ui) {
             </div>
           </div>
           <div class="dp-sub">核心目标：<b style="color:#fdf2f8">${esc(t.目标 || '未知')}</b> · 委托人：${esc(t.委托人 || '匿名')} · 期限：${esc(t.期限 || '7天')} · 风险：${esc(t.风险 || '中')}</div>
+          ${t.附带商品奖励 ? `<div class="dp-sub" style="margin-top:4px;color:#a7f3d0">🎁 <b>高难附赠商品奖励：</b>${esc(t.附带商品奖励)}（交付验货自动入包）</div>` : ''}
 
           ${isExpanded ? `
             <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
@@ -476,10 +544,16 @@ export async function apiRefreshBountyBatch() {
         生图英文提示词: targetNai
       };
 
+      const rewardSpec = computeBountyRewardSpec(
+        item.等级 || b.tier,
+        item.完成难度 || (b.tier === 'S' ? '★★★★★' : b.tier === 'A' ? '★★★★' : b.tier === 'B' ? '★★★' : '★★'),
+        item.报酬 || '',
+        item.附带商品奖励 || ''
+      );
       d.暗网委托[title] = {
         等级: item.等级 || b.tier,
         魔导阶级: item.魔导阶级 || b.rank,
-        完成难度: item.完成难度 || '★★★',
+        完成难度: item.完成难度 || (b.tier === 'S' ? '★★★★★' : b.tier === 'A' ? '★★★★' : b.tier === 'B' ? '★★★' : '★★'),
         来源: item.来源 || b.src,
         目标: targetName,
         相关人员: relNames,
@@ -487,10 +561,11 @@ export async function apiRefreshBountyBatch() {
         委托人: item.委托人 || '里·樱华匿名金主',
         类型: item.类型 || '暗网机密委托',
         要求: item.要求 || '',
-        报酬: item.报酬 || '20暗网点 + 6声望',
+        报酬: rewardSpec.rewardStr,
+        附带商品奖励: rewardSpec.bonusItem || '',
         期限: item.期限 || '7天',
         风险: item.风险 || '中',
-        违约惩罚: item.违约惩罚 || '扣10暗网点/-4声望',
+        违约惩罚: item.违约惩罚 || '扣15暗网点/-5声望',
         状态: '可接取',
         目标档案: profile
       };
@@ -963,7 +1038,7 @@ export function renderMarketApp(ui) {
   const rates = getRates(rep);
   const tab = ui.marketTab || 'shop';
   const catFilter = ui.marketCat || '全部';
-  const cats = ['全部', '补给与催化', '情趣与调教', '高定全套礼盒', '通行与密档'];
+  const cats = ['全部', '声望升级/顶配', '补给与催化', '情趣与调教', '高定全套礼盒', '通行与密档'];
 
   const st = loadPhoneState();
   const bag = sd.主角.物品栏 || {};
@@ -972,15 +1047,20 @@ export function renderMarketApp(ui) {
 
   // Sort strictly: 1) Affordable & Unlocked FIRST -> 2) Unlocked but need more points -> 3) Rep locked LAST
   const sortedItems = fullCatalog
-    .filter(it => catFilter === '全部' || it.cat === catFilter)
+    .filter(it => {
+      if (catFilter === '全部') return true;
+      if (catFilter === '声望升级/顶配') return !!it.tierTag;
+      return it.cat === catFilter;
+    })
     .map(it => {
+      const priceInfo = getEffectiveMarketPrice(it, rep);
       const repOk = rep >= (Number(it.rep) || 0);
-      const ptsOk = pts >= (Number(it.cost) || 0);
+      const ptsOk = pts >= priceInfo.finalCost;
       const canBuy = repOk && ptsOk;
       const priority = canBuy ? 0 : (repOk ? 1 : 2);
-      return { ...it, repOk, ptsOk, canBuy, priority };
+      return { ...it, ...priceInfo, repOk, ptsOk, canBuy, priority };
     })
-    .sort((a, b) => a.priority - b.priority || a.cost - b.cost);
+    .sort((a, b) => a.priority - b.priority || (b.tierTag ? 1 : 0) - (a.tierTag ? 1 : 0) || a.finalCost - b.finalCost);
 
   const bagEntries = Object.entries(bag).filter(([, v]) => {
     const q = typeof v === 'number' ? v : (v && typeof v === 'object' ? Number(v.数量 || v.count || 0) : 0);
@@ -992,13 +1072,13 @@ export function renderMarketApp(ui) {
       <div class="dp-hero-top">
         <div>
           <div class="dp-card-title" style="color:#fde68a">里·樱华黑市典藏阁（共 ${fullCatalog.length} 件常驻）</div>
-          <div class="dp-sub">所有固定与 AI 定制商品永久常驻可反复购买；可直接购买商品自动置顶排序</div>
+          <div class="dp-sub">声望阶梯特权：Lv.2(21+)解锁白银升级版 · Lv.3(51+)解锁黑金升级版且<b>全品类 7.5 折</b> · Lv.4(81+)解锁<b>绯红最高级顶配</b>（享7.5折）</div>
         </div>
-        <span class="dp-badge gold">${esc(rates.tokenName)}</span>
+        <span class="dp-badge gold">${esc(rates.repTitle)}</span>
       </div>
       <div class="dp-hero-stats">
         <div class="dp-mini-stat"><div class="dp-mini-stat-k">持有暗网点</div><div class="dp-mini-stat-v" style="color:#fde68a">${pts} 暗网点</div></div>
-        <div class="dp-mini-stat"><div class="dp-mini-stat-k">暗网声望</div><div class="dp-mini-stat-v" style="color:#fbcfe8">${rep}</div></div>
+        <div class="dp-mini-stat"><div class="dp-mini-stat-k">暗网声望 (${esc(rates.tokenName)})</div><div class="dp-mini-stat-v" style="color:#fbcfe8">${rep}${rates.shopDiscount < 1 ? ' · 7.5折生效' : ''}</div></div>
         <div class="dp-mini-stat"><div class="dp-mini-stat-k">魔导信用点</div><div class="dp-mini-stat-v" style="color:#bae6fd">${credits}</div></div>
       </div>
     </div>
@@ -1021,17 +1101,21 @@ export function renderMarketApp(ui) {
               <div class="dp-row" style="gap:5px;margin-bottom:4px">
                 <span class="dp-badge ${it.canBuy ? 'emerald' : (it.repOk ? 'gold' : 'danger')}">${it.canBuy ? '可直接购买' : (it.repOk ? '暗网点不足' : `需声望 ${it.rep}`)}</span>
                 <span class="dp-badge">${esc(it.cat)}</span>
+                ${it.tierTag ? `<span class="dp-badge ${it.rep >= 81 ? 'rose' : (it.rep >= 51 ? 'gold' : 'cyan')}">${esc(it.tierTag)}</span>` : ''}
+                ${it.hasDiscount ? `<span class="dp-badge emerald">7.5折</span>` : ''}
                 ${it.isCustom ? `<span class="dp-badge violet">定制常驻</span>` : ''}
               </div>
               <div class="dp-card-title">${esc(it.name)}</div>
             </div>
-            <div class="dp-shop-price">${it.cost} 暗网点</div>
+            <div class="dp-shop-price">
+              ${it.hasDiscount ? `<span style="text-decoration:line-through;opacity:.55;font-size:10px;margin-right:4px">${it.base}</span>` : ''}${it.finalCost} 暗网点
+            </div>
           </div>
           <div class="dp-shop-desc">${esc(it.desc)}</div>
           <div class="dp-shop-foot">
             <span class="dp-sub">${it.rep > 0 ? `声望门槛：${it.rep}（当前 ${rep}）` : '无声望门槛 · 永久常驻'}</span>
             <button class="dp-btn ${it.canBuy ? 'gold' : ''} sm" data-act="market-buy" data-id="${esc(it.id)}" ${it.canBuy ? '' : 'disabled'}>
-              ${it.canBuy ? `${ico('check')}支付 ${it.cost} 暗网点购买` : (it.repOk ? `还差 ${it.cost - pts} 暗网点` : `需声望 ${it.rep}`)}
+              ${it.canBuy ? `${ico('check')}支付 ${it.finalCost} 暗网点购买` : (it.repOk ? `还差 ${it.finalCost - pts} 暗网点` : `需声望 ${it.rep}`)}
             </button>
           </div>
         </div>`).join('')}
@@ -1061,26 +1145,27 @@ export function renderMarketApp(ui) {
 
     ${tab === 'sell' ? `
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:4px">暗网特产寄售变现（严格核验背包真实库存）</div>
-        <div class="dp-sub" style="margin-bottom:10px">仅当 MVU 物品栏中拥有对应采集战利品且未达本周寄售上限时才可变现，寄售将扣除对应背包物品。</div>
-        ${SPECIALTY_SELL_RULES.map(rule => {
+        <div class="dp-card-title" style="margin-bottom:4px">暗网特产寄售变现（声望越高端限额与单价越高）</div>
+        <div class="dp-sub" style="margin-bottom:10px">当前声望阶梯 <b>${esc(rates.repTitle)}</b>：全品类每周寄售上限 <b>+${rates.sellCapBonus} 件</b>，收购价倍率 <b>×${rates.sellPriceMult}</b>（Lv.1 +0 / Lv.2 +1 / Lv.3 +3 / Lv.4 +5）。</div>
+        ${SPECIALTY_SELL_RULES.map(rawRule => {
+          const rule = getEffectiveSellRule(rawRule, rep);
           const found = findMatchingBagItem(bag, rule.bagRe);
           const used = Number(rec[rule.repKey]) || 0;
-          const capReached = used >= rule.maxWeek;
+          const capReached = used >= rule.maxWeekEff;
           const canSell = !!found && !capReached;
           return `
             <div class="dp-shop-item ${canSell ? 'affordable' : 'locked'}" style="margin-bottom:8px">
               <div class="dp-shop-top">
                 <div>
                   <div class="dp-card-title">${esc(rule.label)}</div>
-                  <div class="dp-sub">本周限额：${used}/${rule.maxWeek} · 背包库存：${found ? `<b style="color:#a7f3d0">${esc(found.key)} ×${found.qty}</b>` : '<span style="color:#fecdd3">0 件（请先在正文中获取）</span>'}</div>
+                  <div class="dp-sub">本周限额：${used}/${rule.maxWeekEff}（基础${rule.maxWeek}+声望${rates.sellCapBonus}） · 背包库存：${found ? `<b style="color:#a7f3d0">${esc(found.key)} ×${found.qty}</b>` : '<span style="color:#fecdd3">0 件（请先在正文中获取）</span>'}</div>
                 </div>
-                <div class="dp-shop-price">+${rule.pts} 暗网点</div>
+                <div class="dp-shop-price">+${rule.ptsEff} 暗网点</div>
               </div>
               <div class="dp-shop-foot">
-                <span class="dp-sub">${capReached ? '本周寄售额度已满' : (found ? '点击即扣除 1 件并入账暗网点' : '无可售实物')}</span>
+                <span class="dp-sub">${capReached ? '本周寄售额度已满（提升声望可扩充上限）' : (found ? '点击即扣除 1 件并入账暗网点' : '无可售实物')}</span>
                 <button class="dp-btn ${canSell ? 'emerald' : ''} sm" data-act="market-sell" data-key="${rule.key}" ${canSell ? '' : 'disabled'}>
-                  ${canSell ? `寄售 1 件 (+${rule.pts} 暗网点)` : (capReached ? '本周已达上限' : '背包无库存')}
+                  ${canSell ? `寄售 1 件 (+${rule.ptsEff} 暗网点)` : (capReached ? '本周已达上限' : '背包无库存')}
                 </button>
               </div>
             </div>`;
@@ -1088,11 +1173,15 @@ export function renderMarketApp(ui) {
       </div>
 
       <div class="dp-card">
-        <div class="dp-card-title" style="margin-bottom:6px">信用点 ↔ 暗网点 实时兑换</div>
-        <div class="dp-sub" style="margin-bottom:10px">当前汇率：1 暗网点 兑 ${rates.rateOut} 信用点 ｜ ${rates.rateIn} 信用点 购 1 暗网点</div>
+        <div class="dp-card-title" style="margin-bottom:6px">信用点 ↔ 暗网点 实时兑换（随声望提额优汇率）</div>
+        <div class="dp-sub" style="margin-bottom:10px">当前阶梯 <b>${esc(rates.repTitle)}</b>：1 暗网点 兑 <b>${rates.rateOut}</b> 信用点 ｜ <b>${rates.rateIn}</b> 信用点 购 1 暗网点 · 单次大额通道：<b>${rates.exBatchPts} 暗网点</b></div>
         <div class="dp-grid-2">
-          <button class="dp-btn gold sm" data-act="market-ex-out" ${pts < 5 ? 'disabled' : ''}>5 暗网点 → ${rates.rateOut * 5} 信用点</button>
-          <button class="dp-btn primary sm" data-act="market-ex-in" ${credits < rates.rateIn * 5 ? 'disabled' : ''}>${rates.rateIn * 5} 信用点 → 5 暗网点</button>
+          <button class="dp-btn gold sm" data-act="market-ex-out" data-amt="5" ${pts < 5 ? 'disabled' : ''}>5 暗网点 → ${rates.rateOut * 5} 信用点</button>
+          <button class="dp-btn primary sm" data-act="market-ex-in" data-amt="5" ${credits < rates.rateIn * 5 ? 'disabled' : ''}>${rates.rateIn * 5} 信用点 → 5 暗网点</button>
+          ${rates.exBatchPts > 5 ? `
+            <button class="dp-btn gold sm" data-act="market-ex-out" data-amt="${rates.exBatchPts}" ${pts < rates.exBatchPts ? 'disabled' : ''}>大额 ${rates.exBatchPts} 点 → ${rates.rateOut * rates.exBatchPts} 信用点</button>
+            <button class="dp-btn primary sm" data-act="market-ex-in" data-amt="${rates.exBatchPts}" ${credits < rates.rateIn * rates.exBatchPts ? 'disabled' : ''}>大额 ${rates.rateIn * rates.exBatchPts} 信用 → ${rates.exBatchPts} 点</button>
+          ` : ''}
         </div>
       </div>
     ` : ''}
@@ -1116,13 +1205,15 @@ export async function buyMarketItem(id) {
   const it = fullCatalog.find(x => x.id === id);
   if (!it) throw new Error('商品不存在');
   const sd = readMvuVars().stat_data;
-  if (sd.主角.暗网声望 < (Number(it.rep) || 0)) throw new Error(`声望不足（需 ${it.rep}）`);
-  if (sd.主角.暗网点数 < (Number(it.cost) || 0)) throw new Error(`暗网点不足（需 ${it.cost} 暗网点）`);
+  const rep = Number(sd.主角.暗网声望) || 0;
+  if (rep < (Number(it.rep) || 0)) throw new Error(`声望不足（需 ${it.rep}）`);
+  const { finalCost } = getEffectiveMarketPrice(it, rep);
+  if (sd.主角.暗网点数 < finalCost) throw new Error(`暗网点不足（需 ${finalCost} 暗网点）`);
   await writeMvuVars((d) => {
-    d.主角.暗网点数 -= Number(it.cost);
+    d.主角.暗网点数 -= finalCost;
     addBagItem(d.主角.物品栏, it.name, 1, it.desc || '暗网黑市采购道具');
   });
-  return it;
+  return { ...it, cost: finalCost };
 }
 
 export async function useMarketBagItem(name) {
@@ -1160,11 +1251,13 @@ export async function useMarketBagItem(name) {
 }
 
 export async function sellSpecialtyItem(ruleKey) {
-  const rule = SPECIALTY_SELL_RULES.find(r => r.key === ruleKey);
-  if (!rule) throw new Error('未知特产类型');
+  const rawRule = SPECIALTY_SELL_RULES.find(r => r.key === ruleKey);
+  if (!rawRule) throw new Error('未知特产类型');
   const sd = readMvuVars(true).stat_data;
+  const rep = Number(sd.主角.暗网声望) || 0;
+  const rule = getEffectiveSellRule(rawRule, rep);
   const used = Number(sd.主角.本周暗网记录[rule.repKey]) || 0;
-  if (used >= rule.maxWeek) throw new Error(`本周「${rule.label}」寄售已达上限 (${rule.maxWeek}/${rule.maxWeek})`);
+  if (used >= rule.maxWeekEff) throw new Error(`本周「${rule.label}」寄售已达上限 (${rule.maxWeekEff}/${rule.maxWeekEff})，提升声望可扩充额度`);
   const found = findMatchingBagItem(sd.主角.物品栏, rule.bagRe);
   if (!found) throw new Error(`背包内没有可寄售的「${rule.label}」，请先在正文收集战利品`);
 
@@ -1172,9 +1265,9 @@ export async function sellSpecialtyItem(ruleKey) {
     const ok = consumeBagItem(d.主角.物品栏, found.key);
     if (!ok) throw new Error('扣除背包库存失败');
     d.主角.本周暗网记录[rule.repKey] = (Number(d.主角.本周暗网记录[rule.repKey]) || 0) + 1;
-    d.主角.暗网点数 += rule.pts;
+    d.主角.暗网点数 += rule.ptsEff;
   });
-  return { itemName: found.key, pts: rule.pts };
+  return { itemName: found.key, pts: rule.ptsEff };
 }
 
 export async function apiGenerateCustomItem(reqText) {
@@ -1210,10 +1303,10 @@ export function renderAuctionApp() {
   const st = loadPhoneState();
   const items = st.auctionItems || [];
   return `
-    <div class="dp-home-wrap">
-      <div class="dp-card gold" style="margin-bottom:0">
-        <div class="dp-card-head">
-          <div style="min-width:0;flex:1">
+    <div class="dp-auction-wrap">
+      <div class="dp-card gold" style="margin-bottom:10px">
+        <div class="dp-card-head" style="margin-bottom:8px">
+          <div style="min-width:0;flex:1 1 180px">
             <div class="dp-card-title" style="color:#fde68a">里·樱华深夜绝密拍卖场</div>
             <div class="dp-sub">持有 <b style="color:#fde68a">${sd.主角.暗网点数} 暗网点</b> · 限量孤品/把柄/名门私密契约竞拍</div>
           </div>
@@ -1222,7 +1315,7 @@ export function renderAuctionApp() {
         <button class="dp-btn gold full" data-act="auction-refresh">${ico('spark')}开启新一轮深夜拍品目录</button>
       </div>
       ${items.length === 0 ? `
-        <div class="dp-card" style="margin-bottom:0">
+        <div class="dp-card" style="margin-bottom:10px">
           <div class="dp-card-title" style="margin-bottom:6px">深夜暗拍场尚未开槌</div>
           <div class="dp-sub" style="line-height:1.6">
             • 点击上方「开启新一轮深夜拍品目录」将从当前世界观与在籍角色中抽取 3 件绝密拍品（名门私密影像原盘、CAD后门奴役契约、异域高定丝袜套盒等）。<br>
@@ -1231,19 +1324,17 @@ export function renderAuctionApp() {
         </div>` : items.map(it => {
         const descTxt = String(it.desc || '').trim() || '暗网匿名席位寄售的高张力绝密孤品，成交即刻归入主角物品栏并可直接带入正文剧情兑现。';
         return `
-        <div class="dp-shop-item ${it.sold ? 'locked' : 'affordable'}" style="margin-bottom:0">
-          <div class="dp-shop-top">
-            <div style="min-width:0;flex:1 1 170px">
-              <div class="dp-row" style="gap:5px;margin-bottom:4px">
-                <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}">${it.sold ? '已落槌' : '竞价中'}</span>
-                <span class="dp-badge">叫价：${esc(it.bidder || '暗网匿名席位')}</span>
-              </div>
-              <div class="dp-card-title">${esc(it.name)}</div>
+        <div class="dp-card ${it.sold ? '' : 'gold'} dp-auction-card" style="margin-bottom:10px;${it.sold ? 'opacity:.66;' : ''}">
+          <div class="dp-row" style="justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+            <div class="dp-row" style="gap:5px;min-width:0;flex:1">
+              <span class="dp-badge ${it.sold ? 'emerald' : 'gold'}">${it.sold ? '已落槌' : '竞价中'}</span>
+              <span class="dp-badge">叫价：${esc(it.bidder || '暗网匿名席位')}</span>
             </div>
-            <div class="dp-shop-price">${it.price} 暗网点</div>
+            <span class="dp-shop-price" style="flex:0 0 auto">${it.price} 暗网点</span>
           </div>
-          <div class="dp-shop-desc" style="white-space:normal;overflow:visible;height:auto;max-height:none">${esc(descTxt)}</div>
-          <div class="dp-shop-foot">
+          <div class="dp-card-title" style="margin-bottom:6px;white-space:normal;overflow:visible">${esc(it.name)}</div>
+          <div class="dp-auction-desc">${esc(descTxt)}</div>
+          <div style="margin-top:10px">
             ${it.sold ? `<span class="dp-sub" style="color:#6ee7b7;font-weight:700">✓ 已归入主角物品栏</span>` : `
               <div class="dp-grid-2" style="width:100%">
                 <button class="dp-btn sm full" data-act="auction-bid" data-id="${it.id}" data-inc="3">加价 +3 点</button>

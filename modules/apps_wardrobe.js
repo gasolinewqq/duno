@@ -217,39 +217,111 @@ function ensureWardrobeSeeded() {
   return st.wardrobeItems;
 }
 
-export function getItemImages(it) {
+export function getItemImages(it, charName = '') {
+  if (!it) return [];
+  const cn = String(charName || '').trim();
+  if (cn) {
+    const slot = it.charImgs && it.charImgs[cn];
+    if (slot && Array.isArray(slot.imgIds)) {
+      return [...new Set(slot.imgIds.filter(Boolean))];
+    }
+    return [];
+  }
   return normalizeOutfitImgIds(it).imgIds;
 }
 
-export function getItemActiveImageId(it) {
+export function getItemActiveImageId(it, charName = '') {
+  const cn = String(charName || '').trim();
+  if (cn) {
+    const imgs = getItemImages(it, cn);
+    const idx = Math.max(0, Math.min(imgs.length - 1, Number(it?.charImgs?.[cn]?.activeImgIdx) || 0));
+    return imgs[idx] || '';
+  }
   const norm = normalizeOutfitImgIds(it);
   return norm.imgIds[norm.activeImgIdx] || '';
 }
 
-export function attachImageToOutfit(itemId, imgId, makeActive = true) {
+export function isItemInCharCloset(it, charName = '', mvuApp = null) {
+  const cn = String(charName || '').trim();
+  if (!cn || !it) return false;
+  if (it.ownerChar && it.ownerChar === cn) return true;
+  if (it.charImgs && it.charImgs[cn] && Array.isArray(it.charImgs[cn].imgIds) && it.charImgs[cn].imgIds.length) return true;
+  const st = loadPhoneState();
+  const ownedIds = Array.isArray(st.charClosets?.[cn]) ? st.charClosets[cn] : [];
+  if (ownedIds.includes(it.id)) return true;
+  if (mvuApp && Array.isArray(mvuApp.衣柜) && mvuApp.衣柜.some(line => String(line).includes(it.title))) return true;
+  return false;
+}
+
+export function addItemToCharCloset(charName, itemId) {
+  const cn = String(charName || '').trim();
+  if (!cn || !itemId) return;
+  const st = loadPhoneState();
+  if (!st.charClosets || typeof st.charClosets !== 'object') st.charClosets = {};
+  if (!Array.isArray(st.charClosets[cn])) st.charClosets[cn] = [];
+  if (!st.charClosets[cn].includes(itemId)) {
+    st.charClosets[cn].unshift(itemId);
+    savePhoneState(st);
+  }
+}
+
+export function removeItemFromCharCloset(charName, itemId) {
+  const cn = String(charName || '').trim();
+  if (!cn || !itemId) return;
+  const st = loadPhoneState();
+  if (st.charClosets && Array.isArray(st.charClosets[cn])) {
+    st.charClosets[cn] = st.charClosets[cn].filter(id => id !== itemId);
+    savePhoneState(st);
+  }
+}
+
+export function attachImageToOutfit(itemId, imgId, makeActive = true, charName = '') {
   if (!itemId || !imgId) return;
   const st = loadPhoneState();
   const list = ensureWardrobeSeeded();
   const it = list.find(x => x.id === itemId);
   if (!it) return;
-  const imgs = normalizeOutfitImgIds(it).imgIds;
-  if (!imgs.includes(imgId)) imgs.push(imgId);
-  it.imgIds = imgs;
-  if (makeActive) {
-    it.activeImgIdx = imgs.indexOf(imgId);
-    it.imgId = imgId;
-  } else if (!it.imgId) {
-    it.imgId = imgs[0] || '';
+  const cn = String(charName || '').trim();
+  if (cn) {
+    if (!it.charImgs || typeof it.charImgs !== 'object') it.charImgs = {};
+    if (!it.charImgs[cn] || !Array.isArray(it.charImgs[cn].imgIds)) {
+      it.charImgs[cn] = { imgIds: [], activeImgIdx: 0 };
+    }
+    const imgs = it.charImgs[cn].imgIds;
+    if (!imgs.includes(imgId)) imgs.push(imgId);
+    if (makeActive) it.charImgs[cn].activeImgIdx = imgs.indexOf(imgId);
+    if (!st.charClosets || typeof st.charClosets !== 'object') st.charClosets = {};
+    if (!Array.isArray(st.charClosets[cn])) st.charClosets[cn] = [];
+    if (!st.charClosets[cn].includes(itemId)) st.charClosets[cn].unshift(itemId);
+  } else {
+    const imgs = normalizeOutfitImgIds(it).imgIds;
+    if (!imgs.includes(imgId)) imgs.push(imgId);
+    it.imgIds = imgs;
+    if (makeActive) {
+      it.activeImgIdx = imgs.indexOf(imgId);
+      it.imgId = imgId;
+    } else if (!it.imgId) {
+      it.imgId = imgs[0] || '';
+    }
   }
   st.wardrobeItems = list;
   savePhoneState(st);
 }
 
-export function switchOutfitImage(itemId, delta) {
+export function switchOutfitImage(itemId, delta, charName = '') {
   const st = loadPhoneState();
   const list = ensureWardrobeSeeded();
   const it = list.find(x => x.id === itemId);
   if (!it) return;
+  const cn = String(charName || '').trim();
+  if (cn && it.charImgs?.[cn]?.imgIds?.length > 1) {
+    const slot = it.charImgs[cn];
+    const cur = Math.max(0, Math.min(slot.imgIds.length - 1, Number(slot.activeImgIdx) || 0));
+    slot.activeImgIdx = (cur + delta + slot.imgIds.length) % slot.imgIds.length;
+    st.wardrobeItems = list;
+    savePhoneState(st);
+    return;
+  }
   const norm = normalizeOutfitImgIds(it);
   if (norm.imgIds.length <= 1) return;
   const nextIdx = (norm.activeImgIdx + delta + norm.imgIds.length) % norm.imgIds.length;
@@ -260,11 +332,23 @@ export function switchOutfitImage(itemId, delta) {
   savePhoneState(st);
 }
 
-export function setOutfitCoverImage(itemId) {
+export function setOutfitCoverImage(itemId, charName = '') {
   const st = loadPhoneState();
   const list = ensureWardrobeSeeded();
   const it = list.find(x => x.id === itemId);
   if (!it) return;
+  const cn = String(charName || '').trim();
+  if (cn && it.charImgs?.[cn]?.imgIds?.length) {
+    const slot = it.charImgs[cn];
+    const cur = Math.max(0, Math.min(slot.imgIds.length - 1, Number(slot.activeImgIdx) || 0));
+    const curId = slot.imgIds[cur];
+    if (!curId) return;
+    slot.imgIds = [curId, ...slot.imgIds.filter(x => x !== curId)];
+    slot.activeImgIdx = 0;
+    st.wardrobeItems = list;
+    savePhoneState(st);
+    return;
+  }
   const norm = normalizeOutfitImgIds(it);
   const curId = norm.imgIds[norm.activeImgIdx];
   if (!curId) return;
@@ -275,11 +359,21 @@ export function setOutfitCoverImage(itemId) {
   savePhoneState(st);
 }
 
-export function removeOutfitActiveImage(itemId) {
+export function removeOutfitActiveImage(itemId, charName = '') {
   const st = loadPhoneState();
   const list = ensureWardrobeSeeded();
   const it = list.find(x => x.id === itemId);
   if (!it) return;
+  const cn = String(charName || '').trim();
+  if (cn && it.charImgs?.[cn]?.imgIds?.length) {
+    const slot = it.charImgs[cn];
+    const cur = Math.max(0, Math.min(slot.imgIds.length - 1, Number(slot.activeImgIdx) || 0));
+    slot.imgIds.splice(cur, 1);
+    slot.activeImgIdx = Math.max(0, Math.min(slot.imgIds.length - 1, cur));
+    st.wardrobeItems = list;
+    savePhoneState(st);
+    return;
+  }
   const norm = normalizeOutfitImgIds(it);
   if (!norm.imgIds.length) return;
   norm.imgIds.splice(norm.activeImgIdx, 1);
@@ -687,9 +781,9 @@ export function inferItemSlot(it) {
   return 'outfit';
 }
 
-export function matchesWardrobeTriState(it, triMap = {}) {
+export function matchesWardrobeTriState(it, triMap = {}, charName = '') {
   const txt = `${it.title || ''} ${it.desc || ''} ${it.style || ''} ${it.zone || ''} ${it.category || ''} ${(it.tags || []).join(' ')}`;
-  const hasImg = getItemImages(it).length > 0;
+  const hasImg = getItemImages(it, charName).length > 0;
   const checks = {
     nsfw: it.zone === '藏品' || it.rating === 'R18' || it.style === '夜场私密' || /情趣|开档|开裆|高叉|露下胸|兔女郎|丁字裤|NSFW/.test(txt),
     sfw: it.zone === '日常' && it.rating !== 'R18' && it.style !== '夜场私密',
@@ -773,13 +867,16 @@ export function renderWardrobeApp(ui) {
   const mvuWardrobeArr = Array.isArray(mvuApp?.衣柜) ? mvuApp.衣柜 : [];
 
   const tab = ui.wardrobeTab || 'dress'; // 'dress' | 'mix' | 'manage' | 'edit'
+  const closetScope = ui.wardrobeClosetScope || 'all'; // 'char' | 'all'
   const filterStyle = ui.wardrobeStyle || '全部';
   const search = String(ui.wardrobeSearch || '').trim().toLowerCase();
   const triMap = ui.wardrobeTri || {};
+  const charClosetCount = targetName ? items.filter(it => isItemInCharCloset(it, targetName, mvuApp)).length : 0;
   const filteredItems = items.filter(it => {
+    if (closetScope === 'char' && targetName && !isItemInCharCloset(it, targetName, mvuApp)) return false;
     if (filterStyle !== '全部' && it.style !== filterStyle && it.zone !== filterStyle && it.category !== filterStyle) return false;
     if (search && !`${it.title} ${it.desc} ${(it.tags || []).join(' ')} ${it.category || ''}`.toLowerCase().includes(search)) return false;
-    if (!matchesWardrobeTriState(it, triMap)) return false;
+    if (!matchesWardrobeTriState(it, triMap, targetName)) return false;
     return true;
   });
   const limit = search ? filteredItems.length : (Number(ui.wardrobeLimit) || 40);
@@ -833,32 +930,36 @@ export function renderWardrobeApp(ui) {
     ['api', `API(${filterCharactersByBucket(allChars, 'api').length})`]
   ];
 
-  const renderOutfitImageBox = (it) => {
-    const imgs = getItemImages(it);
-    const activeIdx = Math.max(0, Math.min(imgs.length - 1, Number(it.activeImgIdx) || 0));
+  const renderOutfitImageBox = (it, forChar = '') => {
+    const cn = String(forChar || '').trim();
+    const imgs = getItemImages(it, cn);
+    const activeIdx = cn
+      ? Math.max(0, Math.min(imgs.length - 1, Number(it?.charImgs?.[cn]?.activeImgIdx) || 0))
+      : Math.max(0, Math.min(imgs.length - 1, Number(it.activeImgIdx) || 0));
     const curId = imgs[activeIdx] || '';
     const url = curId ? getCachedImageUrl(curId) : '';
+    const ownerTag = cn ? `【${esc(cn)}】专属穿戴图` : '通用图库';
     return `
       <div class="dp-kv" style="margin:6px 0 8px;padding:7px;background:#0a0c13">
         ${url ? `
           <div style="display:flex;align-items:center;gap:10px">
-            <img src="${url}" alt="${esc(it.title)}" style="width:74px;height:98px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.4);flex:0 0 auto;cursor:pointer" data-act="open-lightbox" data-gallery="wardrobe" data-outfit-id="${esc(it.id)}" data-img-id="${esc(curId)}">
+            <img src="${url}" alt="${esc(it.title)}" style="width:74px;height:98px;object-fit:cover;border-radius:10px;border:1px solid rgba(244,114,182,0.4);flex:0 0 auto;cursor:pointer" data-act="open-lightbox" data-gallery="wardrobe" data-char="${esc(cn)}" data-outfit-id="${esc(it.id)}" data-img-id="${esc(curId)}">
             <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:5px">
-              <div class="dp-sub" style="color:#fbcfe8;font-weight:700">服装配图 ${activeIdx + 1} / ${imgs.length}</div>
+              <div class="dp-sub" style="color:#fbcfe8;font-weight:700">${ownerTag} ${activeIdx + 1} / ${imgs.length}</div>
               <div class="dp-row" style="gap:4px">
-                ${imgs.length > 1 ? `<button class="dp-btn sm" data-act="wd-img-prev" data-id="${esc(it.id)}">◀ 上一张</button><button class="dp-btn sm" data-act="wd-img-next" data-id="${esc(it.id)}">下一张 ▶</button>` : ''}
-                ${imgs.length > 1 && activeIdx > 0 ? `<button class="dp-btn gold sm" data-act="wd-img-cover" data-id="${esc(it.id)}">设为封面</button>` : ''}
+                ${imgs.length > 1 ? `<button class="dp-btn sm" data-act="wd-img-prev" data-id="${esc(it.id)}" data-char="${esc(cn)}">◀ 上一张</button><button class="dp-btn sm" data-act="wd-img-next" data-id="${esc(it.id)}" data-char="${esc(cn)}">下一张 ▶</button>` : ''}
+                ${imgs.length > 1 && activeIdx > 0 ? `<button class="dp-btn gold sm" data-act="wd-img-cover" data-id="${esc(it.id)}" data-char="${esc(cn)}">设为封面</button>` : ''}
               </div>
               <div class="dp-row" style="gap:4px">
-                <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="wardrobe-item" data-id="${esc(it.id)}">${ico('vault')}从相册添图</button>
-                <button class="dp-btn danger sm" data-act="wd-img-del" data-id="${esc(it.id)}">${ico('trash')}移除此图</button>
+                <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="wardrobe-item" data-id="${esc(it.id)}" data-char="${esc(cn)}">${ico('vault')}相册添专属图</button>
+                <button class="dp-btn danger sm" data-act="wd-img-del" data-id="${esc(it.id)}" data-char="${esc(cn)}">${ico('trash')}移除此图</button>
               </div>
             </div>
           </div>
         ` : `
           <div class="dp-row" style="justify-content:space-between">
-            <span class="dp-sub">此服装暂无预览图（可点「NAI 生图预览」或从私密相册绑定）</span>
-            <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="wardrobe-item" data-id="${esc(it.id)}">${ico('vault')}从相册选图</button>
+            <span class="dp-sub">${cn ? `【${esc(cn)}】穿这套暂无专属图（各角色独立隔离，不会混用别人的试穿图）` : '此服装暂无预览图'}</span>
+            <button class="dp-btn sm" data-act="vault-pick" data-pick-mode="wardrobe-item" data-id="${esc(it.id)}" data-char="${esc(cn)}">${ico('vault')}从相册选图</button>
           </div>
         `}
       </div>
@@ -964,9 +1065,14 @@ export function renderWardrobeApp(ui) {
     ${tab === 'dress' ? `
       <div class="dp-card">
         <div class="dp-card-head" style="margin-bottom:6px">
-          <div class="dp-card-title">② 挑选衣柜套装为【${esc(targetName || '角色')}】更衣</div>
-          <span class="dp-sub">共 ${filteredItems.length}/${items.length} 套</span>
+          <div class="dp-card-title">② 【${esc(targetName || '角色')}】的独立衣柜与穿搭库</div>
+          <span class="dp-sub">当前显示 ${filteredItems.length}/${items.length} 套</span>
         </div>
+        <div class="dp-tabs" style="margin-bottom:8px">
+          <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">👗 仅看【${esc(targetName ? targetName.slice(-3) : '她')}】专属衣柜 (${charClosetCount})</button>
+          <button class="dp-tab ${closetScope === 'all' ? 'active' : ''}" data-act="wd-closet-scope" data-val="all">🛍 全部服装款式库 (${items.length})</button>
+        </div>
+        <div class="dp-sub" style="margin-bottom:7px;font-size:10.5px;color:#a7f3d0">✓ 独立隔离模式：每套服装的生图与绑定图均按<b>当前选中角色</b>单独保存，切到别的女孩时只看她自己的试穿图，绝不串图！</div>
         <div class="dp-chip-group" style="margin-bottom:6px">
           ${['全部', '都会系', '和风系', '古风系', '夜场私密', '藏品'].map(stName => `
             <button class="dp-chip ${filterStyle === stName ? 'active' : ''}" data-act="wd-style" data-val="${stName}">${stName}</button>
@@ -984,24 +1090,27 @@ export function renderWardrobeApp(ui) {
         <input class="dp-input" id="dp-wd-search" value="${esc(ui.wardrobeSearch || '')}" placeholder="搜索服装名/标签/分类（如：旗袍、漆皮、白丝、女仆）...">
       </div>
 
-      ${shownItems.map(it => {
+      ${shownItems.length === 0 ? `<div class="dp-empty">${closetScope === 'char' ? `【${esc(targetName)}】的专属衣柜里还没有收录套装<br>请切到「全部服装款式库」为她穿上、生图或点「收入专属衣柜」即可！` : '暂无符合筛选条件的服装'}</div>` : shownItems.map(it => {
         const canSplit = parseBracketParts(it.desc || '').length >= 2;
         const showPrompt = !!(ui.wdShowPromptMap && ui.wdShowPromptMap[it.id]);
         const fullPrompt = showPrompt ? composeOutfitNaiPrompt(targetChar, it, ui.wardrobePreviewWithDamage ? curDamage : 0) : '';
+        const inCharCloset = targetName ? isItemInCharCloset(it, targetName, mvuApp) : false;
         return `
         <div class="dp-card">
           <div class="dp-row" style="gap:5px;margin-bottom:4px">
             <span class="dp-badge rose">${esc(it.style || '都会系')}</span>
             <span class="dp-badge gold">${esc(it.zone || '日常')}</span>
             ${it.category ? `<span class="dp-badge cyan">${esc(it.category)}</span>` : ''}
+            ${inCharCloset ? `<span class="dp-badge emerald">✓ ${esc(targetName.slice(-2))}衣柜</span>` : ''}
             ${inferItemSlot(it) !== 'outfit' ? `<span class="dp-badge emerald">${esc(WARDROBE_SLOTS.find(s => s.key === inferItemSlot(it))?.label || '单品')}</span>` : ''}
           </div>
           <div class="dp-card-title">${esc(it.title)}</div>
           <div class="dp-sub" style="margin-top:2px">${esc(it.silkColor || '')}${esc(it.silkType || '')} · ${esc(it.glovesColor || '')}${esc(it.gloves || '')} · ${it.heelCm || 10}cm高跟</div>
-          ${renderOutfitImageBox(it)}
+          ${renderOutfitImageBox(it, targetName)}
           <div class="dp-body-txt" style="margin:6px 0 8px;font-size:12px">${esc(it.desc || '')}</div>
           <div class="dp-row" style="gap:5px">
             <button class="dp-btn emerald sm" data-act="wd-equip" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('wardrobe')}给${esc(targetName ? targetName.slice(-2) : '她')}穿上</button>
+            ${targetName ? `<button class="dp-btn sm" data-act="${inCharCloset ? 'wd-closet-remove' : 'wd-closet-add'}" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${inCharCloset ? '移出她衣柜' : '+收入她衣柜'}</button>` : ''}
             <button class="dp-btn primary sm" data-act="wd-preview-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('image')}生图预览</button>
             <button class="dp-btn gold sm" data-act="wd-multiview-item" data-id="${esc(it.id)}" data-name="${esc(targetName)}">多视角3图</button>
             ${canSplit ? `<button class="dp-btn sm" data-act="wd-split-parts" data-id="${esc(it.id)}">拆为单品</button>` : ''}
@@ -1117,7 +1226,7 @@ export function renderWardrobeApp(ui) {
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn emerald sm" data-act="wd-batch-nai">批量补全缺词 (${items.filter(x => !x.naiTags).length})</button>
           <button class="dp-btn gold sm" data-act="wd-retranslate-all">🔄 重译全部服装词 (${items.length})</button>
-          <button class="dp-btn primary sm" data-act="wd-batch-img" data-name="${esc(targetName)}">批量补全缺图 (最多8套 · 缺${items.filter(x => !getItemImages(x).length).length})</button>
+          <button class="dp-btn primary sm" data-act="wd-batch-img" data-name="${esc(targetName)}">为【${esc(targetName ? targetName.slice(-2) : '她')}】批量补全缺图 (最多8套 · 缺${items.filter(x => !getItemImages(x, targetName).length).length})</button>
         </div>
       </div>
 
@@ -1139,7 +1248,7 @@ export function renderWardrobeApp(ui) {
               <button class="dp-btn danger sm" data-act="wd-del-item" data-id="${esc(it.id)}">${ico('trash')}</button>
             </div>
           </div>
-          ${renderOutfitImageBox(it)}
+          ${renderOutfitImageBox(it, targetName)}
           <div class="dp-sub" style="margin-top:5px">${esc((it.desc || '').slice(0, 140))}</div>
           <div class="dp-sub" style="margin-top:4px;font-family:monospace;color:#bae6fd;font-size:10.5px">${esc(it.naiTags || '')}</div>
           ${showPrompt ? `
@@ -1252,6 +1361,7 @@ export async function equipOutfitToCharacter(targetName, itemId) {
   const items = ensureWardrobeSeeded();
   const it = items.find(x => x.id === itemId);
   if (!it) throw new Error('找不到该服装条目');
+  addItemToCharCloset(targetName, itemId);
 
   const ch = collectUnifiedCharacters().find(c => c.name === targetName);
   const nextPrompt = composeOutfitNaiPrompt(ch, it, 0);
@@ -1349,7 +1459,7 @@ export async function previewCustomNaiPrompt(targetName, rawPrompt, itemId = '')
   const prompt = applyRaceWeightsToPrompt(clean, `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`, ch?.name || '');
   const rec = await generateViaChatu8(prompt, { target: targetName || '穿搭定制', tag: '自定义提示词生图' });
   if (rec && rec.id) {
-    if (itemId) attachImageToOutfit(itemId, rec.id, true);
+    if (itemId) attachImageToOutfit(itemId, rec.id, true, targetName || '');
     if (targetName) saveCharacterMedia(targetName, rec.id, false);
   }
   return { rec, prompt };
@@ -1465,7 +1575,7 @@ export async function previewOutfitNai(targetName, itemId, includeDamage = false
   // generateViaChatu8 already saves into IndexedDB gallery and returns rec ({ id, dataUrl, ... })!
   const rec = await generateViaChatu8(prompt, { target: targetName || it.title, tag: `衣柜换装·${it.title}` });
   if (rec && rec.id) {
-    attachImageToOutfit(it.id, rec.id, true);
+    attachImageToOutfit(it.id, rec.id, true, targetName || '');
     if (targetName) saveCharacterMedia(targetName, rec.id, false);
   }
   return { rec, prompt };
@@ -1788,15 +1898,29 @@ export async function generateMultiViewImages(targetName, itemId = '', mode = 'm
   const labelTarget = targetName || it?.title || '多视角';
   const results = [];
   if (mode === 'turnaround') {
-    const prompt = applyPresetToPrompt(basePrompt, {
-      replaceAngle: true,
-      angleTags: TURNAROUND_SHEET_TAGS,
-      charName: ch?.name || '',
-      raceText: `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`
+    // Turnaround character sheet MUST NOT contain `solo`, single-pose tags, seductive posture, or scene backgrounds!
+    const cleanForSheet = basePrompt
+      .replace(/\b(solo|seductive posture|indoor lighting|looking at viewer|looking back over shoulder|dynamic angle|dutch angle|bedroom|classroom|night|neon|simple background|clean simple background|pov|cowboy shot|upper body|close-up|portrait|sitting|lying|kneeling|all fours|bent over|on back|on side)\b/gi, '')
+      .replace(/,\s*,+/g, ', ')
+      .replace(/^,\s*|,\s*$/g, '');
+    const turnaroundPrompt = applyPresetToPrompt(
+      `${TURNAROUND_SHEET_TAGS}, ${cleanForSheet}, same character, consistent design, standing straight, neutral pose, feet visible, head to toe, three views side by side (front view, side profile view, back view)`,
+      {
+        replaceAngle: false,
+        charName: ch?.name || '',
+        raceText: `${ch?.raceLabel || ''} ${ch?.faceHair || ''}`
+      }
+    );
+    // Ensure `solo` didn't sneak back in (in Danbooru/NAI `solo` suppresses multi-figure reference sheets!)
+    const finalTurnaround = turnaroundPrompt.replace(/\bsolo\b\s*,?\s*/gi, '').replace(/,\s*,+/g, ', ').replace(/^,\s*|,\s*$/g, '');
+    const rec = await generateViaChatu8(finalTurnaround, {
+      target: labelTarget,
+      tag: '三视图设定卡',
+      skipPrefix: true,
+      negative: 'single view, solo portrait, close-up, cropped, cut off, sitting, complex background, bedroom, dynamic pose, different characters'
     });
-    const rec = await generateViaChatu8(prompt, { target: labelTarget, tag: '三视图设定卡' });
     if (rec?.id) {
-      if (it) attachImageToOutfit(it.id, rec.id, true);
+      if (it) attachImageToOutfit(it.id, rec.id, true, targetName || '');
       if (targetName) saveCharacterMedia(targetName, rec.id, false);
       results.push(rec);
     }
@@ -1812,7 +1936,7 @@ export async function generateMultiViewImages(targetName, itemId = '', mode = 'm
     });
     const rec = await generateViaChatu8(prompt, { target: labelTarget, tag: `多视角·${shot.label}` });
     if (rec?.id) {
-      if (it) attachImageToOutfit(it.id, rec.id, shot.key === 'front');
+      if (it) attachImageToOutfit(it.id, rec.id, shot.key === 'front', targetName || '');
       if (targetName) saveCharacterMedia(targetName, rec.id, false);
       results.push(rec);
     }

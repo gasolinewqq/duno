@@ -481,9 +481,13 @@ export function renderClubsApp(ui) {
 
       ${activeClubObj.members.length === 0 ? `<div class="dp-empty">该社团暂无收录角色，点击上方「EJS 抽取女顾问老师 / 社团女成员」即可立刻生成并入库！</div>` : activeClubObj.members.map(m => {
         const hasImg = !!(m.avatarId && getCachedImageUrl(m.avatarId));
+        const mKey = `${activeClubObj.name}::${m.name}`;
+        const isExpanded = !!(ui.clubMemberExpanded && ui.clubMemberExpanded[mKey]);
+        const fullIntro = `${m.role || ''}${m.body ? ` · ${m.body}` : ''}`.trim();
+        const shortIntro = fullIntro.length > 26 ? `${fullIntro.slice(0, 26)}…` : fullIntro;
         return `
         <div class="dp-card">
-          <div class="dp-row" style="gap:10px;align-items:center">
+          <div class="dp-row" style="gap:10px;align-items:center;flex-wrap:nowrap">
             <div ${hasImg ? `style="cursor:pointer;flex:0 0 auto" data-act="open-lightbox" data-gallery="archive" data-char="${esc(m.name)}" data-img-id="${esc(m.avatarId)}"` : 'style="flex:0 0 auto"'}>
               ${avatarHtml(m.name, m.avatarId, 'lg')}
             </div>
@@ -493,8 +497,13 @@ export function renderClubsApp(ui) {
                 <span class="dp-badge cyan">${esc(m.rank)}</span>
                 ${m.isMvuLive ? `<span class="dp-badge emerald">MVU在册</span>` : ''}
               </div>
-              <div class="dp-card-title">${esc(m.name)}</div>
-              <div class="dp-sub">${esc(m.role)}${m.body ? ` · ${esc(m.body)}` : ''}</div>
+              <div class="dp-row" style="justify-content:space-between;align-items:center;gap:6px;flex-wrap:nowrap">
+                <div class="dp-card-title" style="flex:1;min-width:0">${esc(m.name)}</div>
+                ${fullIntro ? `<button class="dp-btn sm" style="padding:2px 7px;font-size:10px;flex:0 0 auto" data-act="club-toggle-member" data-key="${esc(mKey)}">${isExpanded ? '收起简介 ▲' : '展开简介 ▼'}</button>` : ''}
+              </div>
+              ${isExpanded
+                ? `<div class="dp-sub" style="margin-top:4px;line-height:1.55;color:var(--dp-text-1)">${esc(fullIntro)}</div>`
+                : (shortIntro ? `<div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">${esc(shortIntro)}</div>` : '')}
             </div>
           </div>
           <div class="dp-row" style="margin-top:8px">
@@ -508,25 +517,63 @@ export function renderClubsApp(ui) {
       }).join('')}
     ` : ''}
 
-    ${tab === 'create' ? `
-      <div class="dp-card accent">
-        <div class="dp-card-title" style="margin-bottom:4px">自定义创建专属社团（主社团 / 兴趣社团）</div>
-        <div class="dp-sub" style="margin-bottom:10px">创建后可在「我的社团」设为当前主社团或参加兴趣社团，并支持立即用 API 生成完整理念、待遇、平时/周末安排及可选活动！</div>
-        <div class="dp-field"><span class="dp-label">社团名称</span><input class="dp-input" id="dp-club-c-name" placeholder="如：白金丝袜品鉴研究部 / 星樱夜间温泉同好会"></div>
-        <div class="dp-grid-2">
-          <div class="dp-field">
-            <span class="dp-label">社团类别</span>
-            <select class="dp-select" id="dp-club-c-kind">
-              <option value="主要社团">主要社团（计入主社团名额）</option>
-              <option value="兴趣社团">兴趣社团（计入兴趣社团名额）</option>
-            </select>
-          </div>
-          <div class="dp-field"><span class="dp-label">所属派系 / 赞助背景</span><input class="dp-input" id="dp-club-c-faction" placeholder="如：主角直属私密社团"></div>
-        </div>
-        <div class="dp-field"><span class="dp-label">社团简介与核心特色</span><textarea class="dp-textarea" id="dp-club-c-desc" style="min-height:86px" placeholder="写明表面活动与暗面特色，后续可继续用 API 扩展生成多种具体活动与成员待遇"></textarea></div>
-        <button class="dp-btn emerald full" data-act="club-create-custom">${ico('plus')}创建社团并进入详情设定页</button>
+    ${tab === 'create' ? (() => {
+      const createMode = ui.clubCreateMode || 'ai4'; // 'ai4' | 'custom'
+      const aiMainCnt = Number.isFinite(Number(ui.clubAiMainCount)) ? Math.max(0, Math.min(4, Number(ui.clubAiMainCount))) : 2;
+      const aiIntCnt = 4 - aiMainCnt;
+      return `
+      <div class="dp-tabs" style="margin-bottom:10px">
+        <button class="dp-tab ${createMode === 'ai4' ? 'active' : ''}" data-act="club-create-mode" data-val="ai4">✨ API 一键制作 4 个社团</button>
+        <button class="dp-tab ${createMode === 'custom' ? 'active' : ''}" data-act="club-create-mode" data-val="custom">✍️ 自定设定 + API 扩写</button>
       </div>
-    ` : ''}
+
+      ${createMode === 'ai4' ? `
+        <div class="dp-card accent">
+          <div class="dp-card-title" style="margin-bottom:4px">API 一键原创制作 4 个全新社团</div>
+          <div class="dp-sub" style="margin-bottom:10px">自由指定「主要社团」与「兴趣社团」的数量配比（合计 4 个），API 会一次性为每个社团生成名称、派系、完整宗旨、平时/周末安排、成员待遇、独有潜规则与 3 个可直接参与的社团活动并入库！</div>
+          <div class="dp-field">
+            <span class="dp-label">选择 4 个社团的主社团 / 兴趣社团配比</span>
+            <div class="dp-chip-group">
+              ${[
+                [4, 0, '4 主社团 + 0 兴趣'],
+                [3, 1, '3 主社团 + 1 兴趣'],
+                [2, 2, '2 主社团 + 2 兴趣'],
+                [1, 3, '1 主社团 + 3 兴趣'],
+                [0, 4, '0 主社团 + 4 兴趣']
+              ].map(([mC, iC, lb]) => `<button type="button" class="dp-chip ${aiMainCnt === mC ? 'active' : ''}" data-act="club-ai-ratio" data-main="${mC}">${lb}</button>`).join('')}
+            </div>
+            <div class="dp-sub" style="margin-top:5px;color:#fde68a">当前配比：<b>${aiMainCnt} 个主要社团</b> + <b>${aiIntCnt} 个兴趣社团</b></div>
+          </div>
+          <div class="dp-field">
+            <span class="dp-label">可选风格偏好 / 主题方向（留空由 API 完全自由发挥）</span>
+            <textarea class="dp-textarea" id="dp-club-ai4-hint" style="min-height:76px" placeholder="例如：偏向高端名媛社交、魔导丝袜品鉴、隐秘温泉双修、暗频调教实验、格斗竞技与校外财阀赞助..."></textarea>
+          </div>
+          <button class="dp-btn primary full" data-act="club-ai-gen-4">${ico('spark')}API 一键生成 ${aiMainCnt} 主 + ${aiIntCnt} 兴趣（共 4 个完整社团）</button>
+        </div>
+      ` : `
+        <div class="dp-card accent">
+          <div class="dp-card-title" style="margin-bottom:4px">自定基础设定 + API 扩写制作专属社团</div>
+          <div class="dp-sub" style="margin-bottom:10px">填写你的社团脑洞与核心要求，可「直接创建」或「创建并立即调用 API 扩写」成完整理念、平时/周末安排、福利潜规则与可选活动！</div>
+          <div class="dp-field"><span class="dp-label">社团名称</span><input class="dp-input" id="dp-club-c-name" placeholder="如：白金丝袜品鉴研究部 / 星樱夜间温泉同好会"></div>
+          <div class="dp-grid-2">
+            <div class="dp-field">
+              <span class="dp-label">社团类别</span>
+              <select class="dp-select" id="dp-club-c-kind">
+                <option value="主要社团">主要社团（计入主社团名额）</option>
+                <option value="兴趣社团">兴趣社团（计入兴趣社团名额）</option>
+              </select>
+            </div>
+            <div class="dp-field"><span class="dp-label">所属派系 / 赞助背景</span><input class="dp-input" id="dp-club-c-faction" placeholder="如：主角直属私密社团"></div>
+          </div>
+          <div class="dp-field"><span class="dp-label">你的设定要点 / 表面活动与暗面特色</span><textarea class="dp-textarea" id="dp-club-c-desc" style="min-height:92px" placeholder="写明你想设定的宗旨、活动内容、着装要求或潜规则，点下方按钮由 API 自动扩写成完整深度社团设定"></textarea></div>
+          <div class="dp-grid-2">
+            <button class="dp-btn primary full" data-act="club-create-custom-expand">${ico('spark')}创建并 API 扩写完整设定</button>
+            <button class="dp-btn emerald full" data-act="club-create-custom">${ico('plus')}仅快速创建入库</button>
+          </div>
+        </div>
+      `}
+      `;
+    })() : ''}
   `;
 }
 
@@ -553,6 +600,67 @@ export function deleteCustomClub(name) {
   st.customClubs = (st.customClubs || []).filter(c => c.name !== name);
   if (st.clubLoreMap && st.clubLoreMap[name]) delete st.clubLoreMap[name];
   savePhoneState(st);
+}
+
+export async function apiGenerateFourCustomClubs(mainCount = 2, userHint = '') {
+  const mCnt = Math.max(0, Math.min(4, Number.isFinite(Number(mainCount)) ? Number(mainCount) : 2));
+  const iCnt = 4 - mCnt;
+  const existingNames = getAllClubDefs().map(c => c.name);
+  const sys = `你是《现代魔导学院》圣樱院社团与暗网学园企划总监！
+请一次性原创设计 **4 个风格截然不同、绝不与已有社团重名** 的全新社团，其中必须严格包含：
+- **${mCnt} 个「主要社团」**（具备正式学园地位、训练场馆、财阀赞助与对抗赛体系）
+- **${iCnt} 个「兴趣社团」**（轻快私密、福利浓厚、方便跨科系/跨学年/人妻顾问互动）
+
+【创作要求】
+1. 必须兼具明面体面设定与里·樱华暗面色气张力（油亮丝袜/长手套着装风尚、合宿福利、CAD 暗频互动、反差潜规则等）。
+2. 每个社团都必须给出完整的：社团名、类别（严格为 \`主要社团\` 或 \`兴趣社团\`）、派系赞助、核心简介、社团理念、平时安排、周末安排、成员待遇、独有潜规则，以及 3 个可直接参与的「活动列表」。
+3. 严禁与已有社团重名：${existingNames.join('、')}。
+4. 严格返回单个合法 JSON 对象：
+{"社团列表":[{"名称":"...","类别":"主要社团|兴趣社团","派系":"...","简介":"50~90字总览","社团理念":"...","平时安排":"...","周末安排":"...","成员待遇":"...","独有潜规则":"...","活动列表":[{"活动名":"...","时段":"日常|周末|深夜","地点":"...","内容详情":"...","收益":"..."}]}]}`;
+
+  const raw = await callDarknetLLM(
+    sys,
+    `需要严格生成 ${mCnt} 个主要社团 + ${iCnt} 个兴趣社团（共4个）。玩家偏好方向：${userHint || '自由发挥，覆盖多元高反差主题'}`,
+    { jsonMode: true, maxTokens: 4600 }
+  );
+  const parsed = extractJsonBlock(raw);
+  const arr = Array.isArray(parsed?.社团列表) ? parsed.社团列表 : (Array.isArray(parsed) ? parsed : []);
+  if (!arr.length) throw new Error('API 未能返回有效的 4 个社团 JSON');
+
+  const st = loadPhoneState();
+  if (!Array.isArray(st.customClubs)) st.customClubs = [];
+  if (!st.clubLoreMap || typeof st.clubLoreMap !== 'object') st.clubLoreMap = {};
+
+  const created = [];
+  for (let i = 0; i < Math.min(4, arr.length); i++) {
+    const x = arr[i];
+    if (!x) continue;
+    const nm = String(x.名称 || x.name || `圣樱院特设社团 #${i + 1}`).trim();
+    // Enforce exact requested main/interest distribution
+    const forcedKind = i < mCnt ? '主要社团' : '兴趣社团';
+    const clubObj = {
+      name: nm,
+      kind: forcedKind,
+      faction: String(x.派系 || '圣樱院特设赞助').trim(),
+      desc: String(x.简介 || x.社团理念 || 'API 原创设计的圣樱院专属社团。').trim()
+    };
+    const idx = st.customClubs.findIndex(c => c.name === nm);
+    if (idx >= 0) st.customClubs[idx] = clubObj;
+    else st.customClubs.unshift(clubObj);
+
+    st.clubLoreMap[nm] = {
+      ts: Date.now(),
+      社团理念: x.社团理念 || clubObj.desc,
+      平时安排: x.平时安排 || '放学后 16:30~18:30 例行部活与实战交流',
+      周末安排: x.周末安排 || '周六/周日午后秘会与主题合宿',
+      成员待遇: x.成员待遇 || '专属活动室、高定部服补贴与学分加成',
+      独有潜规则: x.独有潜规则 || '部内设有私密考核与特殊福利环节',
+      活动列表: Array.isArray(x.活动列表) ? x.活动列表 : []
+    };
+    created.push(clubObj);
+  }
+  savePhoneState(st);
+  return created;
 }
 
 export async function apiGenerateClubLore(clubName, userHint = '') {

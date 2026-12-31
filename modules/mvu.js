@@ -434,9 +434,22 @@ export async function removeMvuCharacter(name) {
 
 export function getRates(rep) {
   const r = Number(rep) || 0;
+  const repLevel = r >= 81 ? 4 : r >= 51 ? 3 : r >= 21 ? 2 : 1;
+  const repTitle = repLevel === 4 ? '绯红尊主 (Lv.4 顶配)' : repLevel === 3 ? '黑金执事 (Lv.3 7.5折)' : repLevel === 2 ? '白银掮客 (Lv.2 进阶)' : '青铜入幕 (Lv.1 基础)';
+  // Higher prestige unlocks 7.5折 (25% off) from Lv.3+, higher exchange rates, and higher weekly sell caps!
+  const shopDiscount = repLevel >= 3 ? 0.75 : 1;
+  const sellCapBonus = repLevel === 4 ? 5 : repLevel === 3 ? 3 : repLevel === 2 ? 1 : 0;
+  const sellPriceMult = repLevel === 4 ? 1.5 : repLevel === 3 ? 1.25 : repLevel === 2 ? 1.1 : 1;
+  const exBatchPts = repLevel === 4 ? 25 : repLevel === 3 ? 15 : repLevel === 2 ? 10 : 5;
   return {
-    rateOut: r >= 81 ? 30 : r >= 51 ? 25 : r >= 21 ? 20 : 15,
-    rateIn: r >= 51 ? 20 : 25,
+    repLevel,
+    repTitle,
+    shopDiscount,
+    sellCapBonus,
+    sellPriceMult,
+    exBatchPts,
+    rateOut: r >= 81 ? 40 : r >= 51 ? 30 : r >= 21 ? 22 : 15,
+    rateIn: r >= 81 ? 16 : r >= 51 ? 20 : r >= 21 ? 22 : 25,
     maxRankLv: r >= 81 ? 5 : r >= 51 ? 3 : r >= 21 ? 2 : 1,
     tokenName: r >= 81 ? '绯红密钥' : r >= 51 ? '黑金密钥' : r >= 21 ? '白银密钥' : '青铜密钥'
   };

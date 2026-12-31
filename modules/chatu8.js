@@ -152,9 +152,12 @@ export async function generateViaChatu8(prompt, meta = {}) {
   const targetName = String(meta.target || '').trim();
   const basePrompt = targetName ? ensureCrossoverTagInPrompt(prompt, targetName) : String(prompt || '').trim();
   const pref = String(cfg.imgPrefix || '').trim();
+  const skipPrefix = !!meta.skipPrefix;
   const hasPrefAlready = pref && basePrompt.toLowerCase().includes('very aesthetic') && basePrompt.toLowerCase().includes('masterpiece');
-  const fullPrompt = (!hasPrefAlready && pref ? pref + ' ' : '') + basePrompt;
-  const negPrompt = String(meta.negative || cfg.imgNegative || '').trim();
+  const fullPrompt = (!skipPrefix && !hasPrefAlready && pref ? pref + ' ' : '') + basePrompt;
+  const baseNeg = String(cfg.imgNegative || '').trim();
+  const extraNeg = String(meta.negative || '').trim();
+  const negPrompt = extraNeg && baseNeg ? `${baseNeg}, ${extraNeg}` : (extraNeg || baseNeg);
 
   const dataUrl = await new Promise((resolve, reject) => {
     let settled = false;

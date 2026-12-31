@@ -5,7 +5,7 @@ import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCh
 import { readMvuVars, writeMvuVars, removeMvuCharacter } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
 import { scanWorldbookCharacters, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
-import { callDarknetLLM } from './llm.js';
+import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
 let _wbCharListCache = [];
@@ -553,7 +553,11 @@ ${esc(ch.rawYaml)}
       </div>
       <div class="dp-row" style="margin-top:8px;gap:6px">
         <button class="dp-btn primary sm" data-act="archive-batch-gen-missing">批量补齐当前缺图 (最多8人 · 缺${missingImgCount})</button>
-        <button class="dp-btn emerald sm" data-act="archive-batch-fix-nai">一键补全同人/NAI4.5词条</button>
+        <button class="dp-btn gold sm" data-act="archive-batch-nai5-10">${ico('spark')}API 批量生成10人 N5 词条</button>
+        <button class="dp-btn emerald sm" data-act="archive-batch-fix-nai">本地补全同人/NAI词条</button>
+      </div>
+      <div class="dp-sub" style="margin-top:5px;font-size:10.5px;color:#cbd5e1">
+        提示：点「API 批量生成10人 N5 词条」会优先挑当前筛选列表里尚未升级 N5 的前 10 位角色，一次性调用 LLM 生成高精度 <b>NovelAI V4.5 / N5 混合自然语言+精准特征词</b> 并自动写入各角色生图框。
       </div>
     </div>
 
@@ -572,6 +576,7 @@ ${esc(ch.rawYaml)}
                   <span>${esc(ch.name)}</span>
                   ${ch.isMvuLive ? `<span class="dp-badge emerald">MVU在线</span>` : ''}
                   ${ch.isCrossover ? `<span class="dp-badge gold">同人原著</span>` : ''}
+                  ${ch.nai5ApiAt ? `<span class="dp-badge cyan">N5词</span>` : ''}
                   ${ch.isApiGenerated ? `<span class="dp-badge violet">API生成</span>` : ''}
                   ${ch.rank ? `<span class="dp-badge rose">${esc(ch.rank)}</span>` : ''}
                 </div>
@@ -932,6 +937,69 @@ export async function pushArchiveCharToMvu(name) {
     d.魔导士[name] = payload;
   });
   return ch;
+}
+
+export async function apiBatchGenerateNai5Tags(candidates = [], maxCount = 10) {
+  const st = loadPhoneState();
+  const list = Array.isArray(candidates) && candidates.length ? candidates : collectUnifiedCharacters();
+  const n5DoneSet = new Set(Object.entries(st.characterArchive || {}).filter(([, v]) => v && v.nai5ApiAt).map(([k]) => k));
+  const pending = list.filter(c => c && c.name && !n5DoneSet.has(c.name));
+  const batch = (pending.length ? pending : list.filter(c => c && c.name)).slice(0, Math.max(1, Math.min(10, Number(maxCount) || 10)));
+  if (!batch.length) throw new Error('当前列表没有可生成 N5 词条的角色');
+
+  const payload = batch.map((ch, idx) => ({
+    序号: idx + 1,
+    姓名: ch.name,
+    同人原著词: findCrossoverCharTag(ch.name) || '',
+    年龄: ch.age || '',
+    血统人种: ch.raceLabel || '',
+    身份职业: ch.role || '',
+    身材体型: ch.body || [ch.heightCm ? `${ch.heightCm}cm` : '', ch.bwh || '', ch.cup ? `${ch.cup}杯` : ''].filter(Boolean).join(' '),
+    五官肌发: ch.faceHair || '',
+    日常穿搭: ch.outfit || '',
+    性格气质: ch.personality || ''
+  }));
+
+  const sys = `你是 NovelAI Diffusion V4.5 / V5 (N5) 顶级角色生图提示词大师！
+请根据下面给出的【${batch.length} 位女性角色完整档案】，一次性为每一位角色编写极高质量的 **NAI V4.5 / N5 专用混合提示词（核心 Danbooru 精准特征词 + 简短自然语言空间/光影/神态/材质描述）**！
+
+【N5 提示词编写铁律】
+1. 全英文小写为主，词间一律用空格（严禁下划线 \`_\`），逗号分隔。
+2. 保留同人原著词：若输入给了 \`同人原著词\`，必须放在 \`1girl, solo,\` 之后最前排以锁死角色脸型与发色！
+3. 融合 NAI V4.5 / N5 最擅长的【自然语言短句 + 精准视觉标签】：
+   - 前段：\`1girl, solo, very aesthetic, masterpiece, no text,\` + 同人词(若有) + 发色/发型/发饰/瞳色/肤色(异域或非东亚人种带 \`1.35::...::\` 权重)；
+   - 中段：精准丰腴体态与服装结构（如 \`voluptuous curvy figure, huge breasts, wide hips, thick thighs\` + 她专属的日常/制服/丝袜/长手套/高跟细节）；
+   - 后段：用 1~2 句简练生动的英文自然语言描述她的气质神态、光影质感与构图氛围（例如 \`she stands gracefully in soft golden afternoon light casting delicate sheen across her sheer glossy pantyhose, looking at viewer with a proud yet subtly alluring gaze, detailed fabric texture, clean anime illustration\`）。
+4. 严禁输出任何多余解释，严格返回单个合法 JSON 对象，顺序与姓名必须与输入一一对应：
+{"结果":[{"姓名":"与输入完全一致","prompt":"完整英文N5提示词"}]}`;
+
+  const raw = await callDarknetLLM(sys, JSON.stringify(payload, null, 2), { jsonMode: true, maxTokens: 4800 });
+  const parsed = extractJsonBlock(raw);
+  const arr = Array.isArray(parsed?.结果) ? parsed.结果 : (Array.isArray(parsed?.results) ? parsed.results : (Array.isArray(parsed) ? parsed : []));
+  if (!arr.length) throw new Error('API 未能返回有效的批量 N5 提示词 JSON');
+
+  let updated = 0;
+  const updatedNames = [];
+  for (let i = 0; i < arr.length; i++) {
+    const row = arr[i];
+    if (!row) continue;
+    const rawName = String(row.姓名 || row.name || '').trim();
+    const matched = batch.find(c => c.name === rawName) || batch[i];
+    if (!matched) continue;
+    const rawPrompt = String(row.prompt || row.提示词 || row.naiPrompt || '').trim();
+    if (!rawPrompt) continue;
+    const weighted = applyRaceWeightsToPrompt(rawPrompt, `${matched.raceLabel || ''} ${matched.faceHair || ''}`, matched.name);
+    const finalPrompt = ensureCrossoverTagInPrompt(weighted, matched.name);
+    upsertCharacterArchive({
+      name: matched.name,
+      naiPrompt: finalPrompt,
+      nai5ApiAt: Date.now()
+    });
+    updated++;
+    updatedNames.push(matched.name);
+  }
+  if (!updated) throw new Error('解析到了返回结果，但未能匹配任何角色名');
+  return { updated, total: batch.length, names: updatedNames };
 }
 
 export async function removeArchiveCharFromMvu(name) {
