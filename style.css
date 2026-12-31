@@ -194,8 +194,8 @@
   flex: 0 0 auto;
 }
 .dp-icon-btn:active { background: var(--dp-rose-soft); color: #fff; border-color: var(--dp-line-hi); }
-.dp-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; }
-.dp-ico svg { width: 15px; height: 15px; display: block; }
+.dp-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; vertical-align: middle; }
+.dp-ico svg { width: 15px; height: 15px; display: block; shape-rendering: geometricPrecision; }
 
 /* Sub-App Bar */
 .dp-appbar {
@@ -280,16 +280,18 @@
 }
 .dp-app-icon {
   position: relative;
-  width: 54px;
-  height: 54px;
-  border-radius: 16px;
+  width: 56px;
+  height: 56px;
+  border-radius: 17px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 8px 18px rgba(0, 0, 0, 0.34);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
-.dp-app-tile:active .dp-app-icon { transform: scale(0.95); }
-.dp-app-icon .dp-ico svg { width: 24px; height: 24px; }
+.dp-app-tile:active .dp-app-icon { transform: scale(0.93); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 8px rgba(0, 0, 0, 0.32); }
+.dp-app-icon .dp-ico svg { width: 27px; height: 27px; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35)); }
 .dp-app-lbl { font-size: 11.5px; font-weight: 600; color: var(--dp-text-1); text-align: center; line-height: 1.25; }
 .dp-app-count {
   position: absolute;

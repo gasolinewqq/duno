@@ -959,11 +959,11 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}) {
               </div>
               <div class="dp-row" style="gap:4px">
                 <button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-stage" data-idx="${si}">${stageCollapsed ? '▶ 展开' : '▼ 折叠'}</button>
-                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（读取世界书规则+上下文+任务全部内容，每幕6~7条全新恶俗微链）并同步悬浮窗">➕ 本幕再续两幕</button>
-                ${stages.length > 1 && isExt ? `<button class="dp-btn danger sm" data-act="deduce-delete-stage" data-idx="${si}" title="删除这一条续写幕并同步悬浮窗">🗑 删除此幕</button>` : ''}
-                ${stages.length > batchCount && batchCount >= 2 ? `<button class="dp-btn danger sm" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">🗑 删此${batchCount}幕</button>` : ''}
+                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（读取世界书规则+上下文+任务全部内容，每幕6~7条全新恶俗微链）并同步悬浮窗">${ico('plus')}续写两幕</button>
+                ${stages.length > 1 ? `<button class="dp-btn danger sm" data-act="deduce-delete-stage" data-idx="${si}" title="删除这一幕并同步悬浮窗">${ico('trash')}删除</button>` : ''}
+                ${stages.length > batchCount && batchCount >= 2 ? `<button class="dp-btn danger sm" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
                 <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制</button>
-                <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入并进入正文">▶ 从此幕引导</button>
+                <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入并进入正文">▶ 引导</button>
               </div>
             </div>
             <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
@@ -2074,9 +2074,9 @@ export function renderGuideHudHtml(guide) {
 
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>
-          <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景并读取世界书规则/上下文/任务全部内容，原地加写两幕">➕ 再续两幕</button>
-          ${total > 1 && isExt ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-stage" data-idx="${idx}" title="删除当前这条续写幕">🗑 删本幕</button>` : ''}
-          ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">🗑 删此${batchCount}幕</button>` : ''}
+          <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景并读取世界书规则/上下文/任务全部内容，原地加写两幕">${ico('plus')}续两幕</button>
+          ${total > 1 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-stage" data-idx="${idx}" title="删除当前这一幕并同步手机细纲">${ico('trash')}删本幕</button>` : ''}
+          ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
           <span style="flex:1 1 auto"></span>
