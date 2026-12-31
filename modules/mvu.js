@@ -30,6 +30,21 @@ export function getLastMessageIndex() {
   return -1;
 }
 
+export function resolveTargetMvuMessageIndex(ctxInput = null) {
+  const ctx = ctxInput || getSTContext();
+  if (!ctx || !Array.isArray(ctx.chat) || ctx.chat.length === 0) return -1;
+  for (let i = ctx.chat.length - 1; i >= 0; i--) {
+    const m = ctx.chat[i];
+    const sid = m && (m.swipe_id || 0);
+    const v = m && Array.isArray(m.variables) ? m.variables[sid] : null;
+    if (v && v.stat_data && typeof v.stat_data === 'object') return i;
+  }
+  for (let i = ctx.chat.length - 1; i >= 0; i--) {
+    if (ctx.chat[i] && !ctx.chat[i].is_user) return i;
+  }
+  return ctx.chat.length - 1;
+}
+
 let _mvuCache = null;
 let _mvuCacheAt = 0;
 
@@ -43,10 +58,17 @@ export function readMvuVars(forceFresh = false) {
     return _mvuCache;
   }
   const th = getTH();
+  const ctx = getSTContext();
+  const targetIdx = resolveTargetMvuMessageIndex(ctx);
   let vars = null;
   try {
     if (th && typeof th.getVariables === 'function') {
-      vars = th.getVariables({ type: 'message', message_id: 'latest' });
+      if (targetIdx >= 0) {
+        vars = th.getVariables({ type: 'message', message_id: targetIdx });
+      }
+      if (!vars || !vars.stat_data) {
+        vars = th.getVariables({ type: 'message', message_id: 'latest' });
+      }
       if (!vars || !vars.stat_data) {
         const chatV = th.getVariables({ type: 'chat' });
         if (chatV && chatV.stat_data) vars = chatV;
@@ -54,7 +76,6 @@ export function readMvuVars(forceFresh = false) {
     }
   } catch {}
   if (!vars || !vars.stat_data) {
-    const ctx = getSTContext();
     if (ctx && Array.isArray(ctx.chat)) {
       for (let i = ctx.chat.length - 1; i >= 0; i--) {
         const m = ctx.chat[i];
@@ -109,37 +130,65 @@ export async function writeMvuVars(mutatorFn) {
   }
 
   const th = getTH();
+  const ctx = getSTContext();
+  const targetIdx = resolveTargetMvuMessageIndex(ctx);
   let wrote = false;
+
+  // 1. Write to TavernHelper message scope (explicit numeric index first, fallback to 'latest')
   try {
     if (th && typeof th.replaceVariables === 'function') {
-      await th.replaceVariables(vars, { type: 'message', message_id: 'latest' });
-      wrote = true;
+      if (targetIdx >= 0) {
+        await th.replaceVariables(vars, { type: 'message', message_id: targetIdx });
+        wrote = true;
+      } else {
+        await th.replaceVariables(vars, { type: 'message', message_id: 'latest' });
+        wrote = true;
+      }
     }
-  } catch (e) { console.warn('[DarkPhone] TH.replaceVariables error:', e); }
+  } catch (e) { console.warn('[DarkPhone] TH.replaceVariables(message) error:', e); }
 
-  // Direct fallback into ST latest chat message if TavernHelper is absent
-  const ctx = getSTContext();
-  if (!wrote && ctx && Array.isArray(ctx.chat) && ctx.chat.length > 0) {
-    const idx = ctx.chat.length - 1;
+  // 2. Also keep chat-level stat_data in sync if chat scope already holds stat_data
+  try {
+    if (th && typeof th.getVariables === 'function' && typeof th.replaceVariables === 'function') {
+      const chatV = th.getVariables({ type: 'chat' });
+      if (chatV && chatV.stat_data) {
+        await th.replaceVariables(vars, { type: 'chat' });
+      }
+    }
+  } catch {}
+
+  // 3. Always mirror into ST ctx.chat[targetIdx].variables and persist chat cleanly
+  if (ctx && Array.isArray(ctx.chat) && ctx.chat.length > 0) {
+    const idx = targetIdx >= 0 ? targetIdx : (ctx.chat.length - 1);
     const msg = ctx.chat[idx];
-    const sid = msg.swipe_id || 0;
-    if (!Array.isArray(msg.variables)) msg.variables = [];
-    msg.variables[sid] = safeClone(vars);
-    if (typeof ctx.saveChat === 'function') await ctx.saveChat();
-    wrote = true;
+    if (msg) {
+      const sid = msg.swipe_id || 0;
+      if (!Array.isArray(msg.variables)) msg.variables = [];
+      msg.variables[sid] = safeClone(vars);
+      wrote = true;
+      if (typeof ctx.saveChat === 'function') {
+        try { await ctx.saveChat(); } catch {}
+      }
+    }
   }
 
-  // Emit MVU refresh events + postMessage to statusbar iframes WITHOUT calling ctx.updateMessageBlock
-  // (ctx.updateMessageBlock re-renders raw ST message DOM and destroys TavernHelper's regex statusbar iframe!)
+  // 4. Emit MVU refresh events (both mag_variable_update_ended & mag_variable_updated) + push payload to statusbar iframes
   try {
-    if (window.eventEmit) window.eventEmit('mag_variable_update_ended', vars, prevSnap);
-    if (ctx && ctx.eventSource && typeof ctx.eventSource.emit === 'function') {
-      ctx.eventSource.emit('mag_variable_update_ended', vars, prevSnap);
-    }
+    const payloadMsg = { type: 'SAKURAIN_HUD_REFRESH', stat_data: safeClone(vars.stat_data), ts: Date.now() };
+    ['mag_variable_update_ended', 'mag_variable_updated'].forEach((evName) => {
+      try { if (window.eventEmit) window.eventEmit(evName, vars, prevSnap); } catch {}
+      try { if (th && typeof th.eventEmit === 'function') th.eventEmit(evName, vars, prevSnap); } catch {}
+      try { if (ctx && ctx.eventSource && typeof ctx.eventSource.emit === 'function') ctx.eventSource.emit(evName, vars, prevSnap); } catch {}
+    });
     if (typeof document !== 'undefined') {
-      document.querySelectorAll('iframe').forEach((ifr) => {
-        try { ifr.contentWindow?.postMessage({ type: 'SAKURAIN_HUD_REFRESH' }, '*'); } catch {}
-      });
+      const postToFrames = (doc) => {
+        if (!doc) return;
+        doc.querySelectorAll('iframe').forEach((ifr) => {
+          try { ifr.contentWindow?.postMessage(payloadMsg, '*'); } catch {}
+          try { if (ifr.contentDocument) postToFrames(ifr.contentDocument); } catch {}
+        });
+      };
+      postToFrames(document);
     }
     window.dispatchEvent(new CustomEvent('sakurain-darkphone-mvu-changed', { detail: vars.stat_data }));
   } catch {}
