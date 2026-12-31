@@ -574,6 +574,44 @@ export function renderChatApp(ui) {
   const friends = st.friends || [];
   const tab = ui.chatTab || 'chats'; // 'chats' | 'contacts' | 'add'
 
+  // Active WeChat Group conversation screen (from main-chat <darkmsg channel="群聊"> etc.)
+  if (ui.activeChatGroupId) {
+    const grp = (st.groups || []).find(g => g.id === ui.activeChatGroupId);
+    if (grp) {
+      const msgs = Array.isArray(grp.msgs) ? grp.msgs : [];
+      return `
+        <div class="dp-wc-wrap">
+          <div class="dp-wc-topbar">
+            <div class="dp-row" style="gap:8px;min-width:0">
+              <button class="dp-icon-btn" data-act="chat-close-group">${ico('back')}</button>
+              <div style="min-width:0">
+                <div class="dp-card-title" style="font-size:13.5px">${esc(grp.name || '暗网加密群聊')}</div>
+                <div class="dp-sub" style="font-size:10.5px">成员：${esc((grp.members || []).join('、') || '匿名成员')}</div>
+              </div>
+            </div>
+            <button class="dp-btn sm" data-act="chat-harvest-main">${ico('refresh')}收正文消息</button>
+          </div>
+          <div class="dp-wc-stream" id="dp-wc-stream">
+            ${msgs.length === 0 ? '<div class="dp-empty">群内暂无消息</div>' : msgs.map(m => {
+              const isMe = m.from === 'me' || m.role === 'user';
+              const sender = m.sender || m.from || '匿名';
+              const arc = (st.characterArchive && st.characterArchive[sender]) || {};
+              return `
+                <div class="dp-wc-msg ${isMe ? 'me' : ''}">
+                  ${avatarHtml(isMe ? '我' : sender, isMe ? cfg.userAvatarId : (arc.avatarId || ''), 'sm')}
+                  <div class="dp-wc-bubble">
+                    ${!isMe ? `<div style="font-size:10px;color:#fde68a;font-weight:700;margin-bottom:2px">${esc(sender)}</div>` : ''}
+                    ${m.text ? `<div>${esc(m.text)}</div>` : ''}
+                    ${m.action ? `<div style="font-size:10px;color:#f9a8d4;margin-top:3px">（${esc(m.action)}）</div>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+  }
+
   // Active 1-on-1 WeChat conversation screen (full flush layout!)
   if (ui.activeChatTarget) {
     const target = ui.activeChatTarget;
@@ -603,7 +641,7 @@ export function renderChatApp(ui) {
 
         <div class="dp-wc-stream" id="dp-wc-stream">
           ${msgs.length === 0 ? `<div class="dp-empty">你们已成为加密微信好友<br>可以发消息、发手机本地照片，或直接远程触发她的 CAD 暗频震动</div>` : msgs.map(m => {
-            const isMe = m.from === 'me';
+            const isMe = m.from === 'me' || m.role === 'user';
             const imgUrl = m.imgId ? getCachedImageUrl(m.imgId) : '';
             return `
               <div class="dp-wc-msg ${isMe ? 'me' : ''}">
@@ -654,12 +692,32 @@ export function renderChatApp(ui) {
       </div>
 
       ${tab === 'chats' ? `
-        ${friends.length === 0 ? `
+        <div class="dp-row" style="justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px">
+          <span class="dp-sub" style="font-size:11px">自动收取正文中的微信消息与 &lt;darkmsg&gt;</span>
+          <button class="dp-btn sm" data-act="chat-harvest-main">${ico('refresh')}收取正文微信</button>
+        </div>
+        ${friends.length === 0 && !(st.groups || []).length ? `
           <div class="dp-empty">
             你还没有添加任何微信好友<br>
             <button class="dp-btn primary sm" style="margin-top:10px" data-act="chat-tab" data-val="add">${ico('userPlus')}从 MVU / 小白X / 档案库选择添加好友</button>
           </div>` : `
           <div style="border-radius:14px;overflow:hidden;border:1px solid var(--dp-line)">
+            ${(st.groups || []).map(g => {
+              const hist = g.msgs || [];
+              const last = hist[hist.length - 1];
+              const preview = last ? `${last.sender || ''}：${last.text || ''}` : '加密群聊';
+              return `
+                <div class="dp-wc-list-row" data-act="chat-open-group" data-id="${esc(g.id)}">
+                  ${avatarHtml(g.name || '群', '')}
+                  <div class="dp-wc-meta">
+                    <div class="dp-wc-name">
+                      <span>【群】${esc(g.name || '暗网群聊')}</span>
+                      <span class="dp-badge violet" style="font-size:9.5px">${hist.length}条</span>
+                    </div>
+                    <div class="dp-wc-preview">${esc(preview)}</div>
+                  </div>
+                </div>`;
+            }).join('')}
             ${friends.map(f => {
               const arc = (st.characterArchive && st.characterArchive[f.name]) || {};
               const hist = st.chats[f.name] || [];

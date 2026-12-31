@@ -183,15 +183,156 @@ export function buildCharacterMemoryContext(targetName, maxChars = 1800) {
   return parts.join('\n\n').slice(0, maxChars);
 }
 
-/* --- Automatic <darkmsg> Harvester from Main Chat Messages --- */
-const DARKMSG_RE = /<darkmsg([^>]*)>([\s\S]*?)<\/darkmsg>/gi;
+/* --- Automatic <darkmsg> & Main-Chat WeChat Harvester --- */
+const DARKMSG_TAG_RE = /<(?:darkmsg|wechat|wx)\b([^>]*)>([\s\S]*?)<\/(?:darkmsg|wechat|wx)>/gi;
+const PLAYER_NAMES = new Set(['我', '主角', 'user', '{{user}}', '玩家', 'me', 'self', '你']);
 
 function parseAttrs(attrStr) {
   const out = {};
-  for (const m of String(attrStr || '').matchAll(/([a-zA-Z0-9_-]+)\s*=\s*"([^"]*)"/g)) {
-    out[m[1].toLowerCase()] = m[2].trim();
+  for (const m of String(attrStr || '').matchAll(/([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    out[m[1].toLowerCase()] = (m[2] ?? m[3] ?? '').trim();
   }
   return out;
+}
+
+function cleanWeChatPartner(raw) {
+  let n = String(raw || '')
+    .replace(/^[\s@【\[「『"“'（）()]+|[\s】\]」』"”'（）()]+$/g, '')
+    .replace(/^(?:给|向|对|发给|来自|收到)\s*/, '')
+    .replace(/\s*(?:的(?:暗网|加密)?微信|微信|发来|回复)$/, '')
+    .trim();
+  if (!n || n.length > 24 || /[\n\r<>，,。！？!?]/.test(n)) return '';
+  if (PLAYER_NAMES.has(n.toLowerCase())) return '';
+  return n;
+}
+
+function stripMainNoiseBlocks(raw) {
+  return String(raw || '')
+    .replace(/<status>[\s\S]*?<\/status>/gi, '')
+    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
+    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/<darkphone_sync>[\s\S]*?<\/darkphone_sync>/gi, '');
+}
+
+export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbackSender = '' } = {}) {
+  const cleaned = stripMainNoiseBlocks(rawText);
+  if (!cleaned.trim()) return [];
+  const results = [];
+
+  // 1. Explicit XML-style tags: <darkmsg>, <wechat>, <wx>
+  let remaining = cleaned.replace(DARKMSG_TAG_RE, (_full, attrRaw, bodyRaw) => {
+    const attrs = parseAttrs(attrRaw);
+    const body = String(bodyRaw || '').trim();
+    if (!body) return ' ';
+    const channel = attrs.channel || '私聊';
+    const group = attrs.group || '';
+    const time = attrs.time || '';
+    const tag = attrs.tag || '';
+    const rawFrom = String(attrs.from || attrs.sender || '').trim();
+    const rawTo = String(attrs.to || attrs.target || attrs.char || attrs.receiver || '').trim();
+    const isPlayerFrom = !!(
+      isUser
+      || attrs.dir === 'out'
+      || (rawFrom && PLAYER_NAMES.has(rawFrom.toLowerCase()))
+      || (!rawFrom && rawTo)
+    );
+    let partner = '';
+    if (group || channel.includes('群')) {
+      partner = cleanWeChatPartner(rawFrom) || String(fallbackSender || '').trim() || '匿名联系人';
+    } else if (isPlayerFrom) {
+      partner = cleanWeChatPartner(rawTo) || cleanWeChatPartner(attrs.name) || cleanWeChatPartner(rawFrom);
+    } else {
+      partner = cleanWeChatPartner(rawFrom) || cleanWeChatPartner(attrs.name) || cleanWeChatPartner(fallbackSender);
+    }
+    if (partner) {
+      results.push({ isMe: isPlayerFrom, partner, body, channel, group, time, tag });
+    }
+    return ' ';
+  });
+
+  // 2. Bracketed / explicit WeChat headers (both user & AI turns)
+  const bracketRes = [
+    {
+      re: /(?:^|\n)\s*\[(?:暗网|加密)?微信(?:消息|私聊|私信|发送|聊天)?\s*(?:->|→|：|:|·|｜|\|)\s*([^\]\n]{1,24})\]\s*[:：]?\s*(.+)/g,
+      dir: isUser ? 'me' : 'auto'
+    },
+    {
+      re: /(?:^|\n)\s*【(?:发给|致|对)?\s*([^】\n]{1,24}?)\s*(?:的)?(?:暗网|加密)?微信(?:消息|私信|私聊)?】\s*[:：]?\s*(.+)/g,
+      dir: 'me'
+    },
+    {
+      re: /(?:^|\n)\s*【(?:来自|收到)?\s*([^】\n]{1,24}?)\s*的(?:暗网|加密)?微信(?:消息|私信|私聊)?】\s*[:：]?\s*(.+)/g,
+      dir: 'ai'
+    },
+    {
+      re: /(?:^|\n)\s*【(?:暗网|加密)?微信(?:消息|私信|私聊|回复)?[·：:\s｜|_-]+([^】\n]{1,24})】\s*[:：]?\s*(.+)/g,
+      dir: isUser ? 'me' : 'ai'
+    },
+    {
+      re: /(?:^|\n)\s*(?:📱\s*)?(?:暗网|加密)?微信(?:消息|私信|私聊)?\s*[（(]\s*([^）)\n]{1,20})\s*[）)]\s*[:：]\s*(.+)/g,
+      dir: isUser ? 'me' : 'ai'
+    }
+  ];
+
+  for (const spec of bracketRes) {
+    remaining = remaining.replace(spec.re, (_full, rawWho, rawBody) => {
+      const body = String(rawBody || '').replace(/^[「『"“]|[」』"”]$/g, '').trim();
+      if (!body || /玩家通过暗网手机进行了私密通信/.test(body)) return ' ';
+      let who = String(rawWho || '').trim();
+      let isMe = spec.dir === 'me';
+      if (spec.dir === 'auto') {
+        const arrow = who.match(/^(.+?)\s*(?:->|→)\s*(.+)$/);
+        if (arrow) {
+          const lhs = arrow[1].trim();
+          const rhs = arrow[2].trim();
+          if (PLAYER_NAMES.has(lhs.toLowerCase())) { isMe = true; who = rhs; }
+          else { isMe = false; who = lhs; }
+        }
+      }
+      const partner = cleanWeChatPartner(who);
+      if (partner) {
+        results.push({ isMe, partner, body, channel: '私聊', group: '', time: '', tag: '' });
+      }
+      return ' ';
+    });
+  }
+
+  // 3. Natural-language WeChat sending syntax in user messages (supports inline & next-line quotes)
+  if (isUser) {
+    const userNaturalRes = [
+      /(?:^|[\n。！？])\s*(?:我|主角)?(?:打开(?:暗网)?(?:手机|微信)[，,、\s]*)?(?:给|向|对)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*发(?:送|了|条|一条|个)?(?:暗网|加密)?(?:微信|私信)(?:消息|说|道|问)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g,
+      /(?:^|[\n。！？])\s*(?:我|主角)?(?:打开(?:暗网)?(?:手机|微信)[，,、\s]*)?(?:给|向|对)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*发(?:送|了|条|一条|个)?(?:暗网|加密)?(?:微信|私信)(?:消息|说|道|问)?\s*[:：]\s*([^\n]{1,360})/g,
+      /(?:^|[\n。！？])\s*(?:我|主角)?发(?:暗网|加密)?微信给\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*(?:说|道|问)?\s*[:：]?\s*[\n\s]*[「『"“]?([^\n」』"”]{1,360})[」』"”]?/g
+    ];
+    for (const re of userNaturalRes) {
+      remaining = remaining.replace(re, (_full, rawWho, rawBody) => {
+        const partner = cleanWeChatPartner(rawWho);
+        const body = String(rawBody || '').replace(/^[「『"“]|[」』"”]$/g, '').trim();
+        if (partner && body) {
+          results.push({ isMe: true, partner, body, channel: '私聊', group: '', time: '', tag: '' });
+        }
+        return ' ';
+      });
+    }
+  } else {
+    // 4. Natural-language AI WeChat replies (strictly requires quoted message body to avoid narrative false positives)
+    const aiNaturalRes = [
+      /(?:^|[\n。！？])\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*(?:发来|回复|回|发来一条|回了一条)(?:了)?(?:暗网|加密)?微信(?:消息|说|道)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g,
+      /(?:收到|弹出)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*的(?:暗网|加密)?微信(?:消息)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g
+    ];
+    for (const re of aiNaturalRes) {
+      remaining = remaining.replace(re, (_full, rawWho, rawBody) => {
+        const partner = cleanWeChatPartner(rawWho);
+        const body = String(rawBody || '').trim();
+        if (partner && body) {
+          results.push({ isMe: false, partner, body, channel: '私聊', group: '', time: '', tag: '' });
+        }
+        return ' ';
+      });
+    }
+  }
+
+  return results;
 }
 
 export function harvestDarkmsgsFromChat() {
@@ -200,58 +341,90 @@ export function harvestDarkmsgsFromChat() {
 
   const st = loadPhoneState();
   if (!Array.isArray(st.harvestedMsgIds)) st.harvestedMsgIds = [];
+  if (!Array.isArray(st.friends)) st.friends = [];
+  if (!st.chats || typeof st.chats !== 'object') st.chats = {};
+  if (!Array.isArray(st.groups)) st.groups = [];
   if (typeof st.unreadChatCount !== 'number') st.unreadChatCount = 0;
   const seen = new Set(st.harvestedMsgIds);
 
   let added = 0;
-  const start = Math.max(0, ctx.chat.length - 12);
+  let incomingCount = 0;
+  const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const start = Math.max(0, ctx.chat.length - 30);
+
   for (let i = start; i < ctx.chat.length; i++) {
     const m = ctx.chat[i];
-    if (!m || m.is_user || !m.mes) continue;
-    const text = String(m.mes);
-    if (!text.includes('<darkmsg')) continue;
+    if (!m || !m.mes) continue;
+    const isUserMsg = !!m.is_user;
+    const items = extractWeChatMessagesFromText(String(m.mes), {
+      isUser: isUserMsg,
+      fallbackSender: m.name || ''
+    });
+    if (!items.length) continue;
 
     let matchIdx = 0;
-    for (const match of text.matchAll(DARKMSG_RE)) {
-      const attrs = parseAttrs(match[1]);
-      const body = String(match[2] || '').trim();
-      if (!body) continue;
-      const channel = attrs.channel || '私聊';
-      const from = attrs.from || m.name || '匿名联系人';
-      const group = attrs.group || '';
-      const time = attrs.time || '';
-      const tag = attrs.tag || '';
-      const fp = `${i}:${matchIdx++}:${from}:${body.slice(0, 32)}`;
+    for (const item of items) {
+      const fp = `${i}:${matchIdx++}:${item.isMe ? 'me' : item.partner}:${item.body.slice(0, 32)}`;
       if (seen.has(fp)) continue;
       seen.add(fp);
 
-      if (channel.includes('群') || group) {
-        const gName = group || '圣樱院加密暗群';
+      if ((item.channel && item.channel.includes('群')) || item.group) {
+        const gName = item.group || '圣樱院加密暗群';
         let grp = st.groups.find(g => g.name === gName);
         if (!grp) {
-          grp = { id: 'grp_main_' + Date.now() + '_' + added, name: gName, members: [from], stealth: false, msgs: [] };
+          grp = { id: 'grp_main_' + Date.now() + '_' + added, name: gName, members: [item.partner], stealth: false, msgs: [] };
           st.groups.push(grp);
         }
-        if (!grp.members.includes(from)) grp.members.push(from);
-        grp.msgs.push({ role: 'ai', sender: from, text: body, action: [time, tag, '来自正文同步'].filter(Boolean).join(' · ') });
+        if (!item.isMe && !grp.members.includes(item.partner)) grp.members.push(item.partner);
+        grp.msgs.push({
+          role: item.isMe ? 'user' : 'ai',
+          sender: item.isMe ? '我' : item.partner,
+          text: item.body,
+          action: [item.time, item.tag, '来自正文同步'].filter(Boolean).join(' · ')
+        });
+        if (!item.isMe) incomingCount++;
       } else {
-        if (!st.chats[from]) st.chats[from] = [];
-        st.chats[from].push({
-          role: 'ai',
-          sender: from,
-          text: body,
-          action: [time, tag, '来自正文消息'].filter(Boolean).join(' · '),
-          imgPrompt: tag && /自拍|照|图/.test(tag) ? `1girl, solo, anime selfie, ${from}, ${tag}, glossy stockings, dim bedroom` : '',
+        const partner = item.partner;
+        const existIdx = st.friends.findIndex(f => f && f.name === partner);
+        if (existIdx < 0) {
+          const arc = (st.characterArchive && st.characterArchive[partner]) || {};
+          st.friends.unshift({
+            name: partner,
+            remark: '',
+            source: arc.source || '正文消息',
+            avatarId: arc.avatarId || '',
+            role: arc.role || '',
+            rank: arc.rank || '',
+            pinned: false,
+            addedAt: Date.now()
+          });
+        } else if (existIdx > 0 && !st.friends[existIdx].pinned) {
+          const [moved] = st.friends.splice(existIdx, 1);
+          st.friends.unshift(moved);
+        }
+        if (!Array.isArray(st.chats[partner])) st.chats[partner] = [];
+        st.chats[partner].push({
+          from: item.isMe ? 'me' : partner,
+          sender: item.isMe ? '我' : partner,
+          role: item.isMe ? 'user' : 'ai',
+          text: item.body,
+          action: item.isMe ? '' : [item.time, item.tag].filter(Boolean).join(' · '),
+          time: item.time || nowStr,
+          via: 'main-chat',
+          imgPrompt: (!item.isMe && item.tag && /自拍|照|图/.test(item.tag))
+            ? `1girl, solo, anime selfie, ${partner}, ${item.tag}, glossy stockings, dim bedroom`
+            : '',
           imgUrl: ''
         });
+        if (!item.isMe) incomingCount++;
       }
       added++;
     }
   }
 
   if (added > 0) {
-    st.harvestedMsgIds = [...seen].slice(-200);
-    st.unreadChatCount = (st.unreadChatCount || 0) + added;
+    st.harvestedMsgIds = [...seen].slice(-300);
+    if (incomingCount > 0) st.unreadChatCount = (st.unreadChatCount || 0) + incomingCount;
     savePhoneState(st);
   }
   return added;

@@ -760,6 +760,7 @@ export function getDeduceConfig(stArg = null) {
   const st = stArg || loadPhoneState();
   const c = st.deduceConfig && typeof st.deduceConfig === 'object' ? st.deduceConfig : {};
   const fb = c.focusByMode && typeof c.focusByMode === 'object' ? c.focusByMode : {};
+  const eb = c.extendDirByMode && typeof c.extendDirByMode === 'object' ? c.extendDirByMode : {};
   return {
     mode: ['bounty', 'character', 'story'].includes(c.mode) ? c.mode : 'bounty',
     selectedChars: Array.isArray(c.selectedChars) ? c.selectedChars.filter(Boolean) : [],
@@ -769,6 +770,11 @@ export function getDeduceConfig(stArg = null) {
       bounty: String(fb.bounty || ''),
       character: String(fb.character || ''),
       story: String(fb.story || '')
+    },
+    extendDirByMode: {
+      bounty: String(eb.bounty || ''),
+      character: String(eb.character || ''),
+      story: String(eb.story || '')
     }
   };
 }
@@ -782,12 +788,19 @@ export function saveDeduceConfig(patch = {}) {
       if (patch.focusByMode[k] !== undefined) nextFocusByMode[k] = String(patch.focusByMode[k]);
     }
   }
+  const nextExtendDirByMode = { ...cur.extendDirByMode };
+  if (patch.extendDirByMode && typeof patch.extendDirByMode === 'object') {
+    for (const k of ['bounty', 'character', 'story']) {
+      if (patch.extendDirByMode[k] !== undefined) nextExtendDirByMode[k] = String(patch.extendDirByMode[k]);
+    }
+  }
   st.deduceConfig = {
     mode: ['bounty', 'character', 'story'].includes(patch.mode) ? patch.mode : cur.mode,
     selectedChars: Array.isArray(patch.selectedChars) ? [...new Set(patch.selectedChars.filter(Boolean))] : cur.selectedChars,
     supportChars: Array.isArray(patch.supportChars) ? [...new Set(patch.supportChars.filter(Boolean))] : cur.supportChars,
     storySeed: patch.storySeed !== undefined ? String(patch.storySeed) : cur.storySeed,
-    focusByMode: nextFocusByMode
+    focusByMode: nextFocusByMode,
+    extendDirByMode: nextExtendDirByMode
   };
   savePhoneState(st);
   return st.deduceConfig;
@@ -1134,6 +1147,10 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
   const guide = isThisModeGuideActive ? activeGuide : null;
   const guideActive = isThisModeGuideActive;
   const collapsedStages = (uiState.deduceCollapsedStagesByMode && uiState.deduceCollapsedStagesByMode[mode]) || uiState.deduceCollapsedStages || {};
+  const dCfg = getDeduceConfig(st);
+  const extendDirVal = (uiState.deduceExtendDirByMode && uiState.deduceExtendDirByMode[mode] !== undefined)
+    ? uiState.deduceExtendDirByMode[mode]
+    : (dCfg.extendDirByMode?.[mode] || '');
   return `
     <div class="dp-card-head" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
       <div style="min-width:0;flex:1 1 180px">
@@ -1186,6 +1203,10 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
     ${expanded.导演细纲 ? `<div class="dp-deduce-block" id="dp-deduce-expanded-txt"><b style="color:#fbcfe8">【全盘 120 帧 4K 导演总览】</b>\n${esc(expanded.导演细纲)}</div>` : ''}
 
     ${stages.length ? `
+      <div class="dp-kv" style="margin-top:10px;border-color:rgba(52,211,153,0.4);background:rgba(16,185,129,0.06)">
+        <div class="dp-label" style="color:#a7f3d0;margin-bottom:4px">${ico('edit')} 续写两幕补充方向（可选 · 点任意幕「续写两幕」时按此方向把握剧情）</div>
+        <textarea class="dp-textarea dp-autogrow-ta dp-deduce-extend-dir-input" data-mode="${mode}" rows="2" style="min-height:52px;max-height:220px;resize:vertical;overflow-y:auto;line-height:1.5;font-size:12px" placeholder="如：下一幕安排门外突然响起查岗脚步声、重点加入丝袜撕裂与足交挑逗、把情绪推向嘴硬哭腔求饶、不要切换场景...">${esc(extendDirVal)}</textarea>
+      </div>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:9px">
         ${stages.map((seg, si) => {
           const isCurrentGuide = guideActive && guide.currentIdx === si;
@@ -2138,7 +2159,7 @@ export function toggleDeduceGuidePreview() {
   return g;
 }
 
-export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg = null) {
+export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg = null, extraDirection = '') {
   const st = loadPhoneState();
   ensureDeduceModeBuckets(st);
   const activeGuide = st.deduceGuide && st.deduceGuide.active ? st.deduceGuide : null;
@@ -2172,7 +2193,11 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
 
   const cfg = loadConfig();
   const dCfg = getDeduceConfig(st);
-  const { payload } = buildDeduceContextPayload('原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）', targetMode);
+  const dirText = String(extraDirection || '').trim() || String(dCfg.extendDirByMode?.[targetMode] || '').trim();
+  const focusNote = dirText
+    ? `原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）｜玩家本轮补充方向：${dirText}`
+    : '原地再续两幕（保持原时间、原场景、原状态，绝不跳天！）';
+  const { payload } = buildDeduceContextPayload(focusNote, targetMode);
   const route = dState.routesData?.推演路线?.[dState.activeRouteIdx] || null;
   const ruleDigest = await loadDirectorRuleDigest();
 
@@ -2205,6 +2230,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
 
   const sys = [
     `你是《现代魔导学院》专职【原地加戏续写导演】！玩家对当前这一幕意犹未尽，要求你**保持原时间、原地点、原人物、原衣着与当前生理状态绝不跳转**，直接紧接当前幕末尾，结合世界书权威规则、人物条目、完整任务详情与全部正文上下文，就地扩写出 **2 个全新的续幕**！`,
+    dirText ? `=== 【玩家本轮指定续写补充方向（最高优先级 · 必须紧扣落实，同时严守零跳天）】===\n${dirText}` : '',
     ruleDigest ? `=== 以下为当前世界书原版权威编写规则（务必逐项落实）===\n${ruleDigest}` : '',
     charWorldbookDigest ? `=== 以下为涉及角色/委托相关的世界书条目摘录（严禁OOC，贴合原生性格与设定）===\n${charWorldbookDigest}` : '',
     `【绝对硬性铁律】`,
@@ -2220,6 +2246,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
 
   const userMsg = JSON.stringify({
     推演模式: payload.推演模式,
+    玩家指定续写补充方向: dirText || '（未额外指定，请结合当前情景自由推进加码）',
     当前时间场景锚点: sceneAnchor,
     当前这一幕完整详情: {
       幕名: curGuideStage?.stageName || curSeg?.阶段名 || '',
@@ -2480,6 +2507,8 @@ export function renderGuideHudHtml(guide) {
   const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
   const intObj = GUIDE_INTENSITIES[intKey];
   const injectedPreview = buildGuideStagePromptText(guide) || String(cur.anchorPrompt || cur.actionPrompt || '');
+  const dCfg = getDeduceConfig(st);
+  const guideExtendDir = String(dCfg.extendDirByMode?.[gMode] || '');
 
   if (guide.minimized) {
     return `
@@ -2530,6 +2559,10 @@ export function renderGuideHudHtml(guide) {
 
         <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(cur.anchorPrompt || cur.actionPrompt || '')}</textarea>
         <textarea id="dp-guide-cur-mission-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(guide.missionDetailText || '')}</textarea>
+
+        <div>
+          <textarea class="dp-textarea dp-guide-extend-input" id="dp-guide-extend-dir" data-mode="${gMode}" rows="2" placeholder="续两幕补充方向（可选，如：门外突然查岗 / 加重丝袜足交 / 逼出哭腔求饶…）">${esc(guideExtendDir)}</textarea>
+        </div>
 
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>

@@ -438,8 +438,13 @@ function normalizeState(raw) {
         bounty: String(r.deduceConfig.focusByMode.bounty || ''),
         character: String(r.deduceConfig.focusByMode.character || ''),
         story: String(r.deduceConfig.focusByMode.story || '')
+      } : { bounty: '', character: '', story: '' },
+      extendDirByMode: r.deduceConfig.extendDirByMode && typeof r.deduceConfig.extendDirByMode === 'object' ? {
+        bounty: String(r.deduceConfig.extendDirByMode.bounty || ''),
+        character: String(r.deduceConfig.extendDirByMode.character || ''),
+        story: String(r.deduceConfig.extendDirByMode.story || '')
       } : { bounty: '', character: '', story: '' }
-    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', focusByMode: { bounty: '', character: '', story: '' } },
+    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', focusByMode: { bounty: '', character: '', story: '' }, extendDirByMode: { bounty: '', character: '', story: '' } },
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],

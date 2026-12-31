@@ -128,6 +128,8 @@ const ui = {
   addFriendSearch: '',
   addFriendLimit: 60,
   activeChatTarget: '',
+  activeChatGroupId: '',
+  deduceExtendDirByMode: { bounty: '', character: '', story: '' },
   activeForumPostId: '',
   forumBoard: '全部',
   forumComposeOpen: false,
@@ -646,7 +648,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.5.1</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.5.2</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -772,6 +774,9 @@ async function renderScreen(opts = {}) {
   shell.style.display = ui.open ? 'flex' : 'none';
   syncMobileShellGeometry();
 
+  if (ui.open && ui.app === 'chat') {
+    try { harvestDarkmsgsFromChat(); } catch {}
+  }
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
   if (ui.open && ui.app === 'chat' && st.unreadChatCount > 0) {
@@ -818,7 +823,7 @@ async function renderScreen(opts = {}) {
   const isFlush = (ui.app === 'chat') || (ui.app === 'lorebook' && (ui.loreTab || 'ai') === 'ai');
   const appbar = document.getElementById('dp-appbar');
   if (appbar) {
-    if (ui.app === 'home' || (ui.app === 'chat' && ui.activeChatTarget)) {
+    if (ui.app === 'home' || (ui.app === 'chat' && (ui.activeChatTarget || ui.activeChatGroupId))) {
       appbar.style.display = 'none';
       appbar.innerHTML = '';
     } else {
@@ -1273,7 +1278,7 @@ async function handleAction(el) {
 
   if (act === 'close-phone') { ui.open = false; await renderScreen({ force: true }); renderGuideHud(); return; }
   if (act === 'toggle-wide') { const c = loadConfig(); c.wideMode = !c.wideMode; saveConfig(c); await renderScreen({ force: true }); return; }
-  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen({ force: true }); return; }
+  if (act === 'go-home') { ui.app = 'home'; ui.activeChatTarget = ''; ui.activeChatGroupId = ''; ui.archiveChar = ''; ui.archiveReturnApp = ''; await renderScreen({ force: true }); return; }
   if (act === 'open-app') {
     const reqApp = el.dataset.app || 'home';
     if (reqApp === 'bag') {
@@ -1282,7 +1287,7 @@ async function handleAction(el) {
     } else {
       ui.app = reqApp;
     }
-    if (ui.app !== 'chat') ui.activeChatTarget = '';
+    if (ui.app !== 'chat') { ui.activeChatTarget = ''; ui.activeChatGroupId = ''; }
     if (ui.app !== 'archive') { ui.archiveChar = ''; ui.archiveReturnApp = ''; }
     await renderScreen({ force: true });
     return;
@@ -2166,7 +2171,7 @@ async function handleAction(el) {
   }
 
   /* --- WeChat 1.3 Chat & Selective Add Friend --- */
-  if (act === 'chat-tab') { ui.chatTab = el.dataset.val; ui.activeChatTarget = ''; await renderScreen(); return; }
+  if (act === 'chat-tab') { ui.chatTab = el.dataset.val; ui.activeChatTarget = ''; ui.activeChatGroupId = ''; await renderScreen(); return; }
   if (act === 'chat-add-filter') { ui.addFriendSource = el.dataset.val; ui.addFriendLimit = 60; await renderScreen(); return; }
   if (act === 'chat-add-more') { ui.addFriendLimit = (Number(ui.addFriendLimit) || 60) + 60; await renderScreen(); return; }
   if (act === 'chat-quick-add') {
@@ -2197,11 +2202,26 @@ async function handleAction(el) {
     if (!nm) return;
     addWeChatFriend(nm);
     ui.app = 'chat';
+    ui.activeChatGroupId = '';
     ui.activeChatTarget = nm;
     await renderScreen();
     return;
   }
   if (act === 'chat-close-dm') { ui.activeChatTarget = ''; await renderScreen(); return; }
+  if (act === 'chat-open-group') {
+    ui.app = 'chat';
+    ui.activeChatTarget = '';
+    ui.activeChatGroupId = el.dataset.id || '';
+    await renderScreen();
+    return;
+  }
+  if (act === 'chat-close-group') { ui.activeChatGroupId = ''; await renderScreen(); return; }
+  if (act === 'chat-harvest-main') {
+    const added = harvestDarkmsgsFromChat();
+    showToast(added > 0 ? `已从正文收取 ${added} 条微信消息！` : '暂未在最近正文中发现新的微信消息');
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'chat-send-dm') {
     const target = el.dataset.target;
     const inp = document.getElementById('dp-chat-input');
@@ -2670,11 +2690,19 @@ async function handleAction(el) {
   if (act === 'deduce-extend-two' || act === 'deduce-guide-extend-two') {
     if (ui.busy) { showToast('当前有请求正在运算，请稍候…'); return; }
     const idxArg = act === 'deduce-extend-two' ? Number(el.dataset.idx) : null;
+    let extraDir = '';
+    if (act === 'deduce-guide-extend-two') {
+      extraDir = String(document.getElementById('dp-guide-extend-dir')?.value || '').trim();
+    } else {
+      const scope = typeof el.closest === 'function' ? el.closest('.dp-fs-blueprint-pane, #dp-screen') : null;
+      const box = scope ? scope.querySelector('.dp-deduce-extend-dir-input') : document.querySelector('.dp-deduce-extend-dir-input');
+      extraDir = String(box?.value || '').trim();
+    }
     ui.busy = true;
     ui.busyText = '正在原地加写两幕（每幕6~7条恶俗微链）…';
     showToast('⏳ 正在保持原时间、原场景原地续写两幕并同步悬浮窗…');
     try {
-      const res = await apiExtendDeduceStageTwoActs(Number.isFinite(idxArg) ? idxArg : null);
+      const res = await apiExtendDeduceStageTwoActs(Number.isFinite(idxArg) ? idxArg : null, null, extraDir);
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
@@ -3811,8 +3839,26 @@ function renderGuideHud() {
       if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
       handleAction(el);
     });
+    hud.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t && t.id === 'dp-guide-extend-dir') {
+        const gMode = t.dataset.mode || getDeduceConfig().mode;
+        const v = t.value || '';
+        if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+        ui.deduceExtendDirByMode[gMode] = v;
+        saveDeduceConfig({ extendDirByMode: { [gMode]: v } });
+        document.querySelectorAll(`.dp-deduce-extend-dir-input[data-mode="${gMode}"]`).forEach(el => {
+          if (el !== t && el.value !== v) el.value = v;
+        });
+      }
+    });
     document.body.appendChild(hud);
   }
+  const prevHudInput = hud.querySelector('#dp-guide-extend-dir');
+  const hadHudFocus = !!(prevHudInput && document.activeElement === prevHudInput);
+  const prevHudDraft = hadHudFocus ? prevHudInput.value : '';
+  const prevHudSelS = hadHudFocus ? prevHudInput.selectionStart : null;
+  const prevHudSelE = hadHudFocus ? prevHudInput.selectionEnd : null;
   ensureDarkPhoneStyles();
   hud.style.position = 'fixed';
   hud.style.display = 'block';
@@ -3821,6 +3867,16 @@ function renderGuideHud() {
   hud.style.pointerEvents = 'auto';
   hud.style.zIndex = '2147483500';
   hud.innerHTML = renderGuideHudHtml(guide);
+  if (hadHudFocus) {
+    const nextHudInput = hud.querySelector('#dp-guide-extend-dir');
+    if (nextHudInput) {
+      nextHudInput.value = prevHudDraft;
+      nextHudInput.focus({ preventScroll: true });
+      if (prevHudSelS != null) {
+        try { nextHudInput.setSelectionRange(prevHudSelS, prevHudSelE ?? prevHudSelS); } catch {}
+      }
+    }
+  }
   // Ensure HUD is always clamped inside visible viewport (default top-right like Story-Oracle #so-plan-float)
   if (hud.style.left && hud.style.left !== 'auto') {
     const curL = parseInt(hud.style.left, 10);
@@ -4265,6 +4321,19 @@ function mountDarkPhone() {
           // Auto-grow textarea vertically while still allowing manual drag-resize
           e.target.style.height = 'auto';
           e.target.style.height = Math.max(76, Math.min(360, e.target.scrollHeight + 4)) + 'px';
+        } else if (e.target.classList && e.target.classList.contains('dp-deduce-extend-dir-input')) {
+          const m = e.target.dataset.mode || getDeduceConfig().mode;
+          const v = e.target.value || '';
+          if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+          ui.deduceExtendDirByMode[m] = v;
+          saveDeduceConfig({ extendDirByMode: { [m]: v } });
+          const hudInp = document.getElementById('dp-guide-extend-dir');
+          if (hudInp && (hudInp.dataset.mode || m) === m && hudInp.value !== v) hudInp.value = v;
+          document.querySelectorAll(`.dp-deduce-extend-dir-input[data-mode="${m}"]`).forEach(el => {
+            if (el !== e.target && el.value !== v) el.value = v;
+          });
+          e.target.style.height = 'auto';
+          e.target.style.height = Math.max(52, Math.min(220, e.target.scrollHeight + 4)) + 'px';
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
@@ -4346,6 +4415,24 @@ function mountDarkPhone() {
           }
         });
 
+        fsOv.addEventListener('input', (e) => {
+          const t = e.target;
+          if (t && t.classList && t.classList.contains('dp-deduce-extend-dir-input')) {
+            const m = t.dataset.mode || getDeduceConfig().mode;
+            const v = t.value || '';
+            if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+            ui.deduceExtendDirByMode[m] = v;
+            saveDeduceConfig({ extendDirByMode: { [m]: v } });
+            const hudInp = document.getElementById('dp-guide-extend-dir');
+            if (hudInp && (hudInp.dataset.mode || m) === m && hudInp.value !== v) hudInp.value = v;
+            document.querySelectorAll(`.dp-deduce-extend-dir-input[data-mode="${m}"]`).forEach(el => {
+              if (el !== t && el.value !== v) el.value = v;
+            });
+            t.style.height = 'auto';
+            t.style.height = Math.max(52, Math.min(220, t.scrollHeight + 4)) + 'px';
+          }
+        });
+
         fsOv.addEventListener('keydown', (e) => {
           if (e.key === 'Escape') {
             if (ui.wbEditIdx >= 0) { ui.wbEditIdx = -1; renderFullscreenOverlay(); return; }
@@ -4414,14 +4501,17 @@ function mountDarkPhone() {
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
         ctx.eventSource.on('CHAT_CHANGED', () => { onChatEvent(); renderGuideHud(); });
+        ctx.eventSource.on('MESSAGE_SENT', onChatEvent);
+        ctx.eventSource.on('USER_MESSAGE_RENDERED', onChatEvent);
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
+        ctx.eventSource.on('GENERATION_ENDED', onChatEvent);
         ctx.eventSource.on('CHAT_COMPLETION_PROMPT_READY', onPromptSyncReady);
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.5.1] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.5.2] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

@@ -1631,6 +1631,24 @@
   background: rgba(251, 191, 36, 0.16);
   color: #fde68a;
 }
+.dp-guide-extend-input {
+  width: 100%;
+  min-height: 44px;
+  max-height: 110px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.42;
+  color: #f8fafc;
+  background: rgba(10, 12, 20, 0.84);
+  border: 1px solid rgba(52, 211, 153, 0.36);
+  resize: vertical;
+  outline: none;
+}
+.dp-guide-extend-input:focus {
+  border-color: rgba(52, 211, 153, 0.8);
+  box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.15);
+}
 
 /* System Deduction 3-Mode Switcher & Free Character Picker */
 .dp-mode-tabs {
