@@ -657,7 +657,10 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
     const m = src.match(re);
     return m ? m[1].trim() : def;
   };
-  const top = srcAp.上衣款式 || get(out, /上衣[:：]\s*([^·｜|\n]+)/, prevAp.上衣款式 || fbAp.上衣款式 || clipShort(out, 24, '学院标准制服'));
+  const SHOE_OR_ACC_RE = /(?:高跟|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋|潮鞋|丝袜|连裤袜|长筒袜|手套)$/;
+  let rawTop = srcAp.上衣款式 || get(out, /上衣[:：]\s*([^·｜|\n]+)/, prevAp.上衣款式 || '');
+  if (SHOE_OR_ACC_RE.test(String(rawTop || '').trim())) rawTop = '';
+  const top = rawTop || fbAp.上衣款式 || clipShort(out, 36, '学院半透制服');
   const silkFull = get(out, /丝袜[:：]\s*([^·｜|\n]+)/, '');
   const silkColM = (silkFull || out).match(/(珍珠白|油亮纯白|纯黑|漆黑|炭灰|灰紫|深灰|酒红|肉色|黑色|白色)/);
   const silkDenM = (silkFull || out).match(/(极薄透肉|油光透肉|半透微光|雾面哑光|天鹅绒|\d+D)/);
@@ -677,20 +680,34 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
   const temper = srcAp.面部气质 || get(fh, /气质[:：]\s*([^·｜|\n]+)/, prevAp.面部气质 || fbAp.面部气质 || '冷艳高贵');
   const memo = srcAp.记忆点 || get(fh, /记忆点\[([^\]]+)\]/, prevAp.记忆点 || fbAp.记忆点 || '眼角细微泪痣');
 
+  const cleanTop = clipShort(top, 42, '学院半透制服');
+  const cleanSilkType = srcAp.丝袜款型 || (silkTypeM ? silkTypeM[1] : (prevAp.丝袜款型 || fbAp.丝袜款型 || '油光连裤丝袜'));
+  const cleanSilkCol = srcAp.丝袜颜色 || (silkColM ? silkColM[1] : (prevAp.丝袜颜色 || fbAp.丝袜颜色 || '纯黑'));
+  const cleanSilkDen = srcAp.丝袜材质质感 || (silkDenM ? silkDenM[1] : (prevAp.丝袜材质质感 || fbAp.丝袜材质质感 || '极薄透肉'));
+  const cleanGloveType = clipShort(srcAp.手套款型 || gloveFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 20, prevAp.手套款型 || fbAp.手套款型 || '标准贴臂长手套');
+  const cleanGloveCol = srcAp.手套颜色 || (silkColM ? silkColM[1] : (prevAp.手套颜色 || fbAp.手套颜色 || '纯黑'));
+  const cleanShoeType = clipShort(srcAp.高跟款式 || shoeFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 20, prevAp.高跟款式 || fbAp.高跟款式 || '尖头细高跟');
+  const cleanHeelCm = Number.isFinite(Number(srcAp.高跟跟高cm)) ? Number(srcAp.高跟跟高cm) : (heelM ? Math.max(0, Math.min(20, Number(heelM[1]))) : (prevAp.高跟跟高cm ?? fbAp.高跟跟高cm ?? 10));
+  const cleanBra = clipShort(braFull, 24, '半透明蕾丝内裤');
+
+  const prevWb = Array.isArray(prevAp.衣柜) ? prevAp.衣柜.filter(Boolean) : [];
+  const hasRichWb = prevWb.some(x => String(x).includes('｜') || String(x).includes('|'));
+  const structuredDaily = `[日常] ${cleanTop}（建档常服）｜上装:${cleanTop}｜丝袜:${cleanSilkCol}${cleanSilkDen}${cleanSilkType}｜手套:${cleanGloveCol}${cleanGloveType}｜鞋履:${cleanShoeType}(${cleanHeelCm}cm)｜内裤:${cleanBra}`;
+
   const merged = {
-    上衣款式: clipShort(top, 28, '学院半透制服'),
-    丝袜款型: srcAp.丝袜款型 || (silkTypeM ? silkTypeM[1] : (prevAp.丝袜款型 || fbAp.丝袜款型 || '油光连裤丝袜')),
-    丝袜颜色: srcAp.丝袜颜色 || (silkColM ? silkColM[1] : (prevAp.丝袜颜色 || fbAp.丝袜颜色 || '纯黑')),
-    丝袜材质质感: srcAp.丝袜材质质感 || (silkDenM ? silkDenM[1] : (prevAp.丝袜材质质感 || fbAp.丝袜材质质感 || '极薄透肉')),
-    手套款型: clipShort(srcAp.手套款型 || gloveFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.手套款型 || fbAp.手套款型 || '标准贴臂长手套'),
-    手套颜色: srcAp.手套颜色 || (silkColM ? silkColM[1] : (prevAp.手套颜色 || fbAp.手套颜色 || '纯黑')),
-    高跟款式: clipShort(srcAp.高跟款式 || shoeFull.replace(/[（(][^）)]*[）)]/g, '').trim(), 18, prevAp.高跟款式 || fbAp.高跟款式 || '尖头细高跟'),
-    高跟跟高cm: Number.isFinite(Number(srcAp.高跟跟高cm)) ? Number(srcAp.高跟跟高cm) : (heelM ? Math.max(0, Math.min(20, Number(heelM[1]))) : (prevAp.高跟跟高cm ?? fbAp.高跟跟高cm ?? 10)),
-    内裤款式: clipShort(braFull, 22, '半透明蕾丝内裤'),
-    发型: clipShort(hairStyle, 22, '及腰长发'),
+    上衣款式: cleanTop,
+    丝袜款型: cleanSilkType,
+    丝袜颜色: cleanSilkCol,
+    丝袜材质质感: cleanSilkDen,
+    手套款型: cleanGloveType,
+    手套颜色: cleanGloveCol,
+    高跟款式: cleanShoeType,
+    高跟跟高cm: cleanHeelCm,
+    内裤款式: cleanBra,
+    发型: clipShort(hairStyle, 26, '及腰长发'),
     妆容: srcAp.妆容 || prevAp.妆容 || '精致冷艳淡妆',
     末次换装日: prevAp.末次换装日 ?? 1,
-    衣柜: Array.isArray(prevAp.衣柜) && prevAp.衣柜.length ? prevAp.衣柜 : [clipShort(top, 24, '日常制服')],
+    衣柜: hasRichWb ? prevWb : [structuredDaily],
     发色: clipShort(hairCol, 16, '乌黑'),
     发色工艺: clipShort(hairCraft, 16, '丝缎柔光'),
     眼型: clipShort(srcAp.眼型 || eyeParts[0] || prevAp.眼型 || fbAp.眼型 || '修长凤眼', 16, '修长凤眼'),
@@ -772,9 +789,9 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
     面具状态: prev.面具状态 || '完整',
     收编状态: prev.收编状态 || '未收编',
     容貌: clipShort(ch.faceHair || prev.容貌 || `${apObj.发色}${apObj.发型} · ${apObj.瞳色} · ${apObj.肤色}`, 90, '冷艳精致'),
-    衣着: clipShort(ch.outfit || prev.衣着 || `${apObj.上衣款式} · ${apObj.丝袜颜色}${apObj.丝袜款型}`, 70, '学院制服配丝袜长手套'),
-    名器形态: clipShort(`${mqiMain} / ${mqiOverlay}`, 28, mqiMain),
-    把柄: clipShort(ch.weakness || prev.把柄 || '无', 60, '无'),
+    衣着: clipShort(ch.outfit || prev.衣着 || `${apObj.上衣款式} · ${apObj.丝袜颜色}${apObj.丝袜款型}`, 110, '学院制服配丝袜长手套'),
+    名器形态: clipShort(`${mqiMain} / ${mqiOverlay}`, 32, mqiMain),
+    把柄: clipShort(ch.weakness || prev.把柄 || '无', 100, '无'),
     预约: prev.预约 || '无',
     堕落阶段: prev.堕落阶段 || '端庄伪装期',
     当前衣着状态: prev.当前衣着状态 || '整洁完好',
@@ -803,7 +820,7 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
       口腔名器: mqiOral,
       后庭名器: mqiAnal,
       臀部名器: mqiHip,
-      反差主打方向: prevPs.反差主打方向 || clipShort(ch.personalityObj?.反差主打方向 || ch.weakness || `${persParts.底色}×${persParts.色气点}`, 28, '端庄崩坏母猪反差')
+      反差主打方向: prevPs.反差主打方向 || clipShort(ch.personalityObj?.反差主打方向 || ch.weakness || `${persParts.底色}×${persParts.色气点}`, 120, '端庄崩坏母猪反差')
     },
     外观: apObj,
     血纹: (prev.血纹 && typeof prev.血纹 === 'object') ? prev.血纹 : {

@@ -559,14 +559,49 @@ export async function refreshParsedWorldbook(force = false) {
     const detMap = {};
     if (wiWear) {
       const tops = [];
-      for (const m of wiWear.matchAll(/^\s{2,6}([^\s\[\]:：—]{3,24})\s+\[(?:全境界|一阶|二阶|三阶|四阶)[^\]]*\](.*)$/gm)) {
+      const silks = [];
+      const glvs = [];
+      const shos = [];
+      const bras = [];
+      let wearSec = 'top';
+      const NOT_TOP_RE = /(?:高跟|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋|潮鞋|丝袜|连裤袜|长筒袜|过膝袜|网袜|夹趾袜|手套|乳贴)$/;
+      for (const rawLn of wiWear.split('\n')) {
+        const trimmed = rawLn.trim();
+        if (/^丝袜款型/.test(trimmed)) { wearSec = 'silk'; continue; }
+        if (/^丝袜材质质感/.test(trimmed)) { wearSec = 'silkMat'; continue; }
+        if (/^丝袜颜色|^丝袜细节工艺/.test(trimmed)) { wearSec = 'silkCol'; continue; }
+        if (/^手套款型/.test(trimmed)) { wearSec = 'glv'; continue; }
+        if (/^手套颜色/.test(trimmed)) { wearSec = 'glvCol'; continue; }
+        if (/^鞋履款式/.test(trimmed)) { wearSec = 'sho'; continue; }
+        if (/^鞋跟高度/.test(trimmed)) { wearSec = 'heel'; continue; }
+        if (/^蕾丝内裤款式/.test(trimmed)) { wearSec = 'bra'; continue; }
+        if (/^外搭外套|^轮换规则|^暴露铁律|^裆部层数锁定/.test(trimmed)) { wearSec = 'other'; continue; }
+        if (/扩展情趣胸饰与乳贴/.test(trimmed)) { wearSec = 'other'; continue; }
+
+        const m = rawLn.match(/^\s{2,6}([^\s\[\]:：—]{2,26})\s+\[(?:全境界|一阶|二阶|三阶|四阶)[^\]]*\](.*)$/);
+        if (!m) continue;
         const name = m[1].trim();
-        if (/^(丝袜|材质|颜色|手套|鞋跟|内裤|暴露铁律|轮换)/.test(name)) continue;
-        tops.push(name);
+        if (/^(丝袜|材质|颜色|手套|鞋跟|内裤|暴露铁律|轮换|平底|低跟|中跟|高跟10|超高12|极高14)/.test(name)) continue;
         const inlineDesc = String(m[2] || '').replace(/^[\s—\-:：|｜]+/, '').trim();
         if (inlineDesc && !detMap[name]) detMap[name] = inlineDesc;
+
+        if (wearSec === 'top') {
+          if (!NOT_TOP_RE.test(name)) tops.push(name);
+        } else if (wearSec === 'silk') {
+          silks.push(name);
+        } else if (wearSec === 'glv') {
+          glvs.push(name);
+        } else if (wearSec === 'sho') {
+          shos.push(name);
+        } else if (wearSec === 'bra') {
+          if (!/乳贴/.test(name)) bras.push(name);
+        }
       }
       if (tops.length >= 6) { pools.top = [...new Set(tops)]; parsedEntriesCount++; }
+      if (silks.length >= 5) pools.silk = [...new Set(silks)];
+      if (glvs.length >= 4) pools.glv = [...new Set(glvs)];
+      if (shos.length >= 6) pools.sho = [...new Set(shos)];
+      if (bras.length >= 4) pools.bra = [...new Set(bras)];
     }
     const wiExtDet = byName['世界观/抽签库_扩展服装详情']
       || Object.entries(byName).find(([k]) => /扩展服装详情/.test(k))?.[1]
