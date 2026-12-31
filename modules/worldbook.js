@@ -12,7 +12,7 @@ let _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
 let _cachedWbChars = { key: '', list: [] };
 
 export async function getWorldInfoApi() {
-  if (_wiMod) return _wiMod;
+  if (_wiMod !== null) return _wiMod;
   const candidates = ['/scripts/world-info.js', '../../../../world-info.js', '../../../world-info.js'];
   for (const path of candidates) {
     try {
@@ -25,6 +25,7 @@ export async function getWorldInfoApi() {
       console.warn('[DarkPhone] WorldInfo import attempt failed:', path, e?.message || e);
     }
   }
+  _wiMod = false;
   return false;
 }
 
