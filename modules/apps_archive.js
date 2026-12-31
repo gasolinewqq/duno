@@ -657,7 +657,7 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
     const m = src.match(re);
     return m ? m[1].trim() : def;
   };
-  const SHOE_OR_ACC_RE = /(?:高跟|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋|潮鞋|丝袜|连裤袜|长筒袜|手套)$/;
+  const SHOE_OR_ACC_RE = /(?:高跟|高跟鞋|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋|潮鞋|丝袜|连裤袜|长筒袜|过膝袜|网袜|手套|乳贴)$/;
   let rawTop = srcAp.上衣款式 || get(out, /上衣[:：]\s*([^·｜|\n]+)/, prevAp.上衣款式 || '');
   if (SHOE_OR_ACC_RE.test(String(rawTop || '').trim())) rawTop = '';
   const top = rawTop || fbAp.上衣款式 || clipShort(out, 36, '学院半透制服');
@@ -691,7 +691,7 @@ function parseAppearanceParts(ch, prevAp = {}, fbAp = {}) {
   const cleanBra = clipShort(braFull, 24, '半透明蕾丝内裤');
 
   const prevWb = Array.isArray(prevAp.衣柜) ? prevAp.衣柜.filter(Boolean) : [];
-  const hasRichWb = prevWb.some(x => String(x).includes('｜') || String(x).includes('|'));
+  const hasRichWb = prevWb.some(x => (String(x).includes('｜') || String(x).includes('|')) && !/上装:[^｜|]*(?:高跟|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋)/.test(String(x)));
   const structuredDaily = `[日常] ${cleanTop}（建档常服）｜上装:${cleanTop}｜丝袜:${cleanSilkCol}${cleanSilkDen}${cleanSilkType}｜手套:${cleanGloveCol}${cleanGloveType}｜鞋履:${cleanShoeType}(${cleanHeelCm}cm)｜内裤:${cleanBra}`;
 
   const merged = {
@@ -771,6 +771,19 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
     if (relM && relM[1] && relM[1] !== ch.name) relNet[relM[1].trim()] = clipShort(relM[2].trim(), 16, '关联');
   }
 
+  const cleanPrevVal = (v) => {
+    const s = String(v || '').trim();
+    if (!s || /[…\.]{1,3}$/.test(s)) return '';
+    return s;
+  };
+  const prevOutfitClean = (() => {
+    const s = cleanPrevVal(prev.衣着);
+    if (!s) return '';
+    const firstSeg = s.split(/[·｜|\n]/)[0].trim();
+    if (/(?:高跟|凉鞋|短靴|长靴|单鞋|乐福鞋|小皮鞋|木屐|草履|跑鞋|拖鞋|飞机鞋)$/.test(firstSeg)) return '';
+    return s;
+  })();
+
   return {
     ...prev,
     身份: roleMain,
@@ -788,10 +801,10 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
     宫颈结界: prev.宫颈结界 || '紧闭',
     面具状态: prev.面具状态 || '完整',
     收编状态: prev.收编状态 || '未收编',
-    容貌: clipShort(ch.faceHair || prev.容貌 || `${apObj.发色}${apObj.发型} · ${apObj.瞳色} · ${apObj.肤色}`, 90, '冷艳精致'),
-    衣着: clipShort(ch.outfit || prev.衣着 || `${apObj.上衣款式} · ${apObj.丝袜颜色}${apObj.丝袜款型}`, 110, '学院制服配丝袜长手套'),
+    容貌: clipShort(ch.faceHair || cleanPrevVal(prev.容貌) || `${apObj.发色}${apObj.发型} · ${apObj.瞳色} · ${apObj.肤色}`, 90, '冷艳精致'),
+    衣着: clipShort(ch.outfit || prevOutfitClean || `${apObj.上衣款式} · ${apObj.丝袜颜色}${apObj.丝袜款型}`, 110, '学院制服配丝袜长手套'),
     名器形态: clipShort(`${mqiMain} / ${mqiOverlay}`, 32, mqiMain),
-    把柄: clipShort(ch.weakness || prev.把柄 || '无', 100, '无'),
+    把柄: clipShort(ch.weakness || cleanPrevVal(prev.把柄) || '无', 100, '无'),
     预约: prev.预约 || '无',
     堕落阶段: prev.堕落阶段 || '端庄伪装期',
     当前衣着状态: prev.当前衣着状态 || '整洁完好',
@@ -820,7 +833,7 @@ export function buildCanonicalMvuMage(ch, prev = {}) {
       口腔名器: mqiOral,
       后庭名器: mqiAnal,
       臀部名器: mqiHip,
-      反差主打方向: prevPs.反差主打方向 || clipShort(ch.personalityObj?.反差主打方向 || ch.weakness || `${persParts.底色}×${persParts.色气点}`, 120, '端庄崩坏母猪反差')
+      反差主打方向: cleanPrevVal(prevPs.反差主打方向) || clipShort(ch.personalityObj?.反差主打方向 || ch.weakness || `${persParts.底色}×${persParts.色气点}`, 120, '端庄崩坏母猪反差')
     },
     外观: apObj,
     血纹: (prev.血纹 && typeof prev.血纹 === 'object') ? prev.血纹 : {
