@@ -252,7 +252,7 @@ export function renderRankingsApp(ui) {
                 </div>
               </div>
             ` : `
-              <div class="dp-sub" style="margin-top:6px;color:#94a3b8">🔒 堕落度 ${m.fall}% / 100%（需达到 100% 完全服从零羞耻后，方可派往暗网陪玩、情色兼职或陪睡创收）</div>
+              <div class="dp-sub" style="margin-top:6px;color:#94a3b8">${ico('lock')} 堕落度 ${m.fall}% / 100%（需达到 100% 完全服从零羞耻后，方可派往暗网陪玩、情色兼职或陪睡创收）</div>
             `}
           </div>`;
         }).join('')}
@@ -739,9 +739,9 @@ function collectActiveBountiesDetail(sd, st) {
 }
 
 export const DEDUCE_MODE_META = {
-  bounty: { id: 'bounty', label: '🎯 任务攻坚', desc: '围绕进行中暗网委托、相关人物与跨天多次性爱叠破25堕落' },
-  character: { id: 'character', label: '👥 自由人物线', desc: '脱离暗网委托限制，自选任意任务外角色推演专属多场×每场2~3幕剧情' },
-  story: { id: 'story', label: '🎬 自由剧情', desc: '自由输入任意脑洞事件（停电夜/温泉/社团暴走/修罗场等）导演多场戏码' }
+  bounty: { id: 'bounty', label: '任务攻坚', desc: '围绕进行中暗网委托、相关人物与跨天多次性爱叠破25堕落' },
+  character: { id: 'character', label: '自由人物线', desc: '脱离暗网委托限制，自选任意任务外角色推演专属多场×每场2~3幕剧情' },
+  story: { id: 'story', label: '自由剧情', desc: '自由输入任意脑洞事件（停电夜/温泉/社团暴走/修罗场等）导演多场戏码' }
 };
 
 export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——追问“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”';
@@ -1061,14 +1061,14 @@ export function renderDeduceChatMessagesHtml(chatHist, uiState = {}) {
           <span class="dp-chat-msg-role">${isUser ? '我' : '导演 AI 参谋'}${isPending ? ' · 正在推演修订…' : ''}${m.revised ? ' · ✔ 已同步更新细纲' : ''}</span>
           <div class="dp-chat-msg-actions">
             ${isUser && !isEditing ? `
-              <button class="dp-msg-act-btn" data-act="deduce-msg-edit" data-idx="${idx}" title="修改这段话并重新发送给导演AI">✏️ 修改重发</button>
+              <button class="dp-msg-act-btn" data-act="deduce-msg-edit" data-idx="${idx}" title="修改这段话并重新发送给导演AI">${ico('edit')}修改重发</button>
               <button class="dp-msg-act-btn" data-act="deduce-msg-resend" data-idx="${idx}" title="原样重发本条">↻ 重发</button>
             ` : ''}
             ${!isUser && !isPending ? `
-              <button class="dp-msg-act-btn" data-act="deduce-msg-copy" data-idx="${idx}" title="复制回复">📋 复制</button>
-              <button class="dp-msg-act-btn" data-act="deduce-msg-regen" data-idx="${idx}" title="重新生成导演回复与修订">🔄 重生成</button>
+              <button class="dp-msg-act-btn" data-act="deduce-msg-copy" data-idx="${idx}" title="复制回复">${ico('copy')}复制</button>
+              <button class="dp-msg-act-btn" data-act="deduce-msg-regen" data-idx="${idx}" title="重新生成导演回复与修订">${ico('refresh')}重生成</button>
             ` : ''}
-            ${!isPending ? `<button class="dp-msg-act-btn danger" data-act="deduce-msg-del" data-idx="${idx}" title="删除本条">🗑</button>` : ''}
+            ${!isPending ? `<button class="dp-msg-act-btn danger" data-act="deduce-msg-del" data-idx="${idx}" title="删除本条">${ico('trash')}</button>` : ''}
           </div>
         </div>
         ${isEditing ? `
@@ -1082,10 +1082,10 @@ export function renderDeduceChatMessagesHtml(chatHist, uiState = {}) {
         ` : `
           ${hasErr ? `
             <div class="dp-chat-err-box">
-              <div><b>⚠️ 导演请求失败：</b>${esc(m.error)}</div>
+              <div><b>${ico('alert')} 导演请求失败：</b>${esc(m.error)}</div>
               <div class="dp-row" style="margin-top:7px">
-                <button class="dp-btn primary sm" data-act="deduce-msg-regen" data-idx="${idx}">🔄 重试</button>
-                <button class="dp-btn sm" data-act="open-app" data-app="settings">⚙️ 检查API设置</button>
+                <button class="dp-btn primary sm" data-act="deduce-msg-regen" data-idx="${idx}">${ico('refresh')}重试</button>
+                <button class="dp-btn sm" data-act="open-app" data-app="settings">${ico('settings')}检查API设置</button>
               </div>
             </div>
           ` : `
@@ -1139,7 +1139,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
     <div class="dp-kv" style="margin-bottom:9px;border-color:rgba(244,114,182,0.48);background:linear-gradient(135deg,rgba(244,114,182,0.12),rgba(167,139,250,0.08))">
       <div style="display:flex;flex-direction:column;gap:7px">
         <div style="min-width:0">
-          <div style="font-weight:700;color:#fde68a;font-size:12px">🎬 正文分幕悬浮引导注入（${esc(modeMeta.label)} 独立轨）</div>
+          <div style="font-weight:700;color:#fde68a;font-size:12px">${ico('film')} 正文分幕悬浮引导注入（${esc(modeMeta.label)} 独立轨）</div>
           <div class="dp-sub" style="margin-top:2px">
             ${otherActiveGuide
               ? `当前悬浮窗正在跑 <b>${esc((DEDUCE_MODE_META[activeGuideMode] || {}).label || activeGuideMode)}</b>（第 ${(Number(otherActiveGuide.currentIdx) || 0) + 1}/${otherActiveGuide.stages?.length || 1} 幕）；切到本模式引导时，对方进度会自动挂起保存，随时可切回！`
@@ -1148,7 +1148,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
         </div>
         <div class="dp-row" style="gap:6px;width:100%">
           ${guideActive ? `
-            <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-show">📺 进入正文悬浮窗 (${(guide.currentIdx || 0) + 1}/${guide.stages?.length || 1}幕)</button>
+            <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-show">${ico('monitor')}进入正文悬浮窗 (${(guide.currentIdx || 0) + 1}/${guide.stages?.length || 1}幕)</button>
             <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 重启本轨</button>
             <button class="dp-btn danger sm" data-act="deduce-guide-stop">⏹ 停止</button>
           ` : (parkedGuide ? `
@@ -1163,13 +1163,13 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
 
     ${expanded.相关人物联动戏码 ? `
       <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(251,191,36,0.42)">
-        <b style="color:#fde68a">🎭 相关人物长线联动戏码：</b>
+        <b style="color:#fde68a">${ico('users')} 相关人物长线联动戏码：</b>
         <div style="white-space:pre-wrap;margin-top:4px;line-height:1.62">${esc(expanded.相关人物联动戏码)}</div>
       </div>` : ''}
 
     ${expanded.微链总控架构 ? `
       <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(192,132,252,0.45)">
-        <b style="color:#e9d5ff">🔗 微链 / 链中链总控架构：</b>
+        <b style="color:#e9d5ff">${ico('link')} 微链 / 链中链总控架构：</b>
         <div style="white-space:pre-wrap;margin-top:4px;line-height:1.62">${esc(expanded.微链总控架构)}</div>
       </div>` : ''}
 
@@ -1189,7 +1189,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1 1 160px">
                 <div style="font-weight:700;color:#fde68a;font-size:13px">${esc(seg.阶段名 || `第 ${si + 1} 幕`)}</div>
                 ${seg.预计回合 ? `<span class="dp-badge violet">${esc(seg.预计回合)}</span>` : ''}
-                ${isExt ? `<span class="dp-badge gold">✨ 续写幕</span>` : ''}
+                ${isExt ? `<span class="dp-badge gold">${ico('spark')}续写幕</span>` : ''}
                 ${isCurrentGuide ? `<span class="dp-badge emerald">● 引导注入中</span>` : ''}
               </div>
               <div class="dp-row" style="gap:4px">
@@ -1202,9 +1202,9 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
               </div>
             </div>
             <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
-            ${stageCollapsed ? (seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">🎯 ${esc(seg.推进目标与所需物品)}</div>` : '') : `
-              ${seg.场景锚点 ? `<div class="dp-sub" style="color:#93c5fd;margin-bottom:4px"><b>📍 场景时间锚点：</b>${esc(seg.场景锚点)}</div>` : ''}
-              ${seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:6px"><b>🎯 本幕目标与前置物品：</b>${esc(seg.推进目标与所需物品)}</div>` : ''}
+            ${stageCollapsed ? (seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">${ico('bounty')} ${esc(seg.推进目标与所需物品)}</div>` : '') : `
+              ${seg.场景锚点 ? `<div class="dp-sub" style="color:#93c5fd;margin-bottom:4px"><b>${ico('pin')} 场景时间锚点：</b>${esc(seg.场景锚点)}</div>` : ''}
+              ${seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:6px"><b>${ico('bounty')} 本幕目标与前置物品：</b>${esc(seg.推进目标与所需物品)}</div>` : ''}
               ${seg['120帧4K分拍细纲'] ? `
                 <div class="dp-deduce-block" style="margin-bottom:7px">
                   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px">
@@ -1219,7 +1219,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
                     <b style="color:#a7f3d0;font-size:11.5px">本幕输入词 · 行动指令版</b>
                     <div class="dp-row" style="gap:5px">
                       <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-seg-act-${si}">${ico('copy')}复制</button>
-                      <button class="dp-btn primary sm" data-act="fill-st-input" data-from-id="dp-seg-act-${si}">⚡ 填入酒馆输入框</button>
+                      <button class="dp-btn primary sm" data-act="fill-st-input" data-from-id="dp-seg-act-${si}">${ico('zap')}填入酒馆输入框</button>
                     </div>
                   </div>
                   <div id="dp-seg-act-${si}" style="white-space:pre-wrap;line-height:1.58;color:#ecfdf5;font-size:12px">${esc(seg.行动指令版)}</div>
@@ -1230,7 +1230,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
                     <b style="color:#bae6fd;font-size:11.5px">本幕输入词 · 导演锚定版（防抢跑锁节奏）</b>
                     <div class="dp-row" style="gap:5px">
                       <button class="dp-btn primary sm" data-act="copy-text" data-from-id="dp-seg-dir-${si}">${ico('copy')}复制</button>
-                      <button class="dp-btn gold sm" data-act="fill-st-input" data-from-id="dp-seg-dir-${si}">⚡ 填入酒馆输入框</button>
+                      <button class="dp-btn gold sm" data-act="fill-st-input" data-from-id="dp-seg-dir-${si}">${ico('zap')}填入酒馆输入框</button>
                     </div>
                   </div>
                   <div id="dp-seg-dir-${si}" style="white-space:pre-wrap;line-height:1.58;color:#e0f2fe;font-size:12px">${esc(seg.导演细纲锚定版)}</div>
@@ -1247,7 +1247,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
           <b style="color:#a7f3d0">下一轮输入词 · 行动指令版：</b>
           <div class="dp-row" style="gap:5px">
             <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-prompt-action">${ico('copy')}复制</button>
-            <button class="dp-btn primary sm" data-act="fill-st-input" data-from-id="dp-deduce-prompt-action">⚡ 填入酒馆</button>
+            <button class="dp-btn primary sm" data-act="fill-st-input" data-from-id="dp-deduce-prompt-action">${ico('zap')}填入酒馆</button>
           </div>
         </div>
         <div id="dp-deduce-prompt-action" style="white-space:pre-wrap;line-height:1.6;color:#ecfdf5">${esc(expanded.行动指令版)}</div>
@@ -1259,7 +1259,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
           <b style="color:#bae6fd">下一轮输入词 · 导演细纲锚定版：</b>
           <div class="dp-row" style="gap:5px">
             <button class="dp-btn primary sm" data-act="copy-text" data-from-id="dp-deduce-prompt-director">${ico('copy')}复制</button>
-            <button class="dp-btn gold sm" data-act="fill-st-input" data-from-id="dp-deduce-prompt-director">⚡ 填入酒馆</button>
+            <button class="dp-btn gold sm" data-act="fill-st-input" data-from-id="dp-deduce-prompt-director">${ico('zap')}填入酒馆</button>
           </div>
         </div>
         <div id="dp-deduce-prompt-director" style="white-space:pre-wrap;line-height:1.6;color:#e0f2fe">${esc(expanded.导演细纲锚定版)}</div>
@@ -1335,14 +1335,14 @@ export function renderDeduceApp(ui) {
       <div class="dp-sub" style="margin-bottom:6px;color:#cbd5e1">当前工作区：<b>${esc(modeMeta.label)}</b> — ${esc(modeMeta.desc)}</div>
 
       <div class="dp-kv" style="margin:6px 0;padding:6px 8px;display:flex;flex-direction:column;gap:4px;border-color:rgba(167,139,250,0.34)">
-        <div style="font-size:10.5px;color:#c4b5fd;font-weight:700">🗂 三轨独立槽位总览（切模式绝不覆盖其它模式已推好的路线与幕数）</div>
+        <div style="font-size:10.5px;color:#c4b5fd;font-weight:700">${ico('layers')} 三轨独立槽位总览（切模式绝不覆盖其它模式已推好的路线与幕数）</div>
         <div style="display:flex;flex-wrap:wrap;gap:5px">
           ${Object.values(DEDUCE_MODE_META).map(m => {
             const sum = modeSummaries[m.id];
             const isCur = curMode === m.id;
             return `
               <button type="button" class="dp-btn sm ${isCur ? 'primary' : ''}" style="font-size:10px;padding:3px 7px;flex:1 1 92px;justify-content:center" data-act="deduce-set-mode" data-val="${m.id}" title="${esc(sum.title || '点击进入该模式独立界面')}">
-                ${esc(m.label.split(' ')[0])} ${sum.stageCount > 0 ? `${sum.stageCount}幕` : (sum.routeCount > 0 ? `${sum.routeCount}路` : '未推')}${sum.isInjecting ? '🟢' : (sum.guideProgress ? '⏸' : '')}
+                ${esc(m.label.split(' ')[0])} ${sum.stageCount > 0 ? `${sum.stageCount}幕` : (sum.routeCount > 0 ? `${sum.routeCount}路` : '未推')}${sum.isInjecting ? ' · 活' : (sum.guideProgress ? ' · 驻' : '')}
               </button>
             `;
           }).join('')}
@@ -1394,7 +1394,7 @@ export function renderDeduceApp(ui) {
       </div>
       <div class="dp-row" style="gap:6px">
         <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演「${esc(modeMeta.label)}」4条路线</button>
-        <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce" title="进入当前模式占满屏幕的导演室全屏讨论工作台">🖥️ 全屏讨论</button>
+        <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce" title="进入当前模式占满屏幕的导演室全屏讨论工作台">${ico('monitor')}全屏讨论</button>
       </div>
     </div>
 
@@ -1403,7 +1403,7 @@ export function renderDeduceApp(ui) {
         <div class="dp-card-head" style="margin-bottom:8px">
           <div class="dp-card-title" style="color:#fde68a;flex:1 1 180px">${esc(modeMeta.label)} · 第1步多阶段选路（${routeList.length || 0} 条）</div>
           <div class="dp-row" style="gap:5px">
-            ${routeList.length ? `<button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-all-routes">${allRoutesCollapsed ? '📂 展开全部路线' : '📁 折叠全部路线'}</button>` : ''}
+            ${routeList.length ? `<button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-all-routes">${allRoutesCollapsed ? `${ico('folder')}展开全部路线` : `${ico('folder')}折叠全部路线`}</button>` : ''}
             <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-copy-buf">${ico('copy')}复制全部</button>
             ${routeList.length ? `<button class="dp-btn sm" data-act="deduce-save-mvu">写入MVU</button>` : ''}
           </div>
@@ -1436,10 +1436,10 @@ export function renderDeduceApp(ui) {
                   <button class="dp-btn ${activeRouteIdx === idx ? 'emerald' : 'primary'} sm" style="flex:1 1 140px" data-act="deduce-expand" data-idx="${idx}">${ico('flame')}${activeRouteIdx === idx && expanded ? '重展120帧细纲' : '第2步：展开120帧细纲'}</button>
                 </div>
               ` : `
-                ${rt.相关人物联动戏码 ? `<div class="dp-sub" style="color:#c4b5fd"><b>🎭 相关人物联动戏码：</b>${esc(rt.相关人物联动戏码)}</div>` : ''}
-                ${rt.堕落25突破路径 ? `<div class="dp-sub" style="color:#fda4af"><b>🔥 堕落25+突破路径：</b>${esc(rt.堕落25突破路径)}</div>` : ''}
-                ${rt.所需道具与获取途径 ? `<div class="dp-sub" style="color:#fde68a"><b>🎒 所需道具与获取：</b>${esc(rt.所需道具与获取途径)}</div>` : ''}
-                ${rt.切入时机 ? `<div class="dp-sub"><b>🚪 切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
+                ${rt.相关人物联动戏码 ? `<div class="dp-sub" style="color:#c4b5fd"><b>${ico('users')} 相关人物联动戏码：</b>${esc(rt.相关人物联动戏码)}</div>` : ''}
+                ${rt.堕落25突破路径 ? `<div class="dp-sub" style="color:#fda4af"><b>${ico('flame')} 堕落25+突破路径：</b>${esc(rt.堕落25突破路径)}</div>` : ''}
+                ${rt.所需道具与获取途径 ? `<div class="dp-sub" style="color:#fde68a"><b>${ico('bag')} 所需道具与获取：</b>${esc(rt.所需道具与获取途径)}</div>` : ''}
+                ${rt.切入时机 ? `<div class="dp-sub"><b>${ico('door')} 切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
                 ${Array.isArray(rt.阶段规划) && rt.阶段规划.length ? `
                   <div class="dp-stage-timeline">
                     ${rt.阶段规划.map((stItem, si) => `
@@ -1475,7 +1475,7 @@ export function renderDeduceApp(ui) {
           <div class="dp-row" style="justify-content:space-between;margin-bottom:8px;gap:6px">
             <div class="dp-card-title">第3步：导演室多轮讨论与改稿</div>
             <div class="dp-row" style="gap:5px">
-              <button class="dp-btn primary sm" data-act="open-fs-chat" data-mode="deduce">🖥️ 打开真·全屏讨论</button>
+              <button class="dp-btn primary sm" data-act="open-fs-chat" data-mode="deduce">${ico('monitor')}打开真·全屏讨论</button>
               ${chatHist.length ? `<button class="dp-btn sm" data-act="deduce-chat-clear">清空</button>` : ''}
             </div>
           </div>
@@ -1493,7 +1493,7 @@ export function renderDeduceApp(ui) {
             <div class="dp-wc-input-row">
               <textarea class="dp-textarea dp-resizable-ta" id="dp-deduce-chat-input" placeholder="向导演AI提改稿需求或自由讨论（上方横条可上下拉高，建议点上方「打开真·全屏讨论」体验更大视野）..." style="height:${compH}px;min-height:48px;max-height:360px;padding:8px 10px;flex:1"></textarea>
               <div style="display:flex;flex-direction:column;gap:5px;flex:0 0 auto">
-                ${ui.streaming ? `<button class="dp-btn danger sm" data-act="abort-stream">🛑 停止</button>` : `<button class="dp-btn primary sm" data-act="deduce-chat-send">${ico('send')}发送</button>`}
+                ${ui.streaming ? `<button class="dp-btn danger sm" data-act="abort-stream">${ico('stop')}停止</button>` : `<button class="dp-btn primary sm" data-act="deduce-chat-send">${ico('send')}发送</button>`}
               </div>
             </div>
           </div>
@@ -2486,18 +2486,18 @@ export function renderGuideHudHtml(guide) {
       <div class="dp-guide-head" id="dp-guide-drag-handle" title="按住此处拖动悬浮引导窗">
         <div style="min-width:0;flex:1">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
-            <span style="font-size:13px">🧭</span>
+            ${ico('compass')}
             <span class="dp-guide-pill-badge">${esc(gModeMeta.label)} · ${guide.paused ? '已暂停' : '引导中'}</span>
             <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
-            ${isExt ? `<span class="dp-badge gold" style="font-size:10px">✨ 续写</span>` : ''}
+            ${isExt ? `<span class="dp-badge gold" style="font-size:10px">${ico('spark')}续写</span>` : ''}
             <span style="font-weight:700;font-size:11.5px;color:#f8fafc;min-width:0;overflow-wrap:anywhere">${esc(cur.stageName || `第 ${idx + 1} 幕`)}</span>
           </div>
           <div class="dp-sub" style="margin-top:2px;font-size:10.5px;color:#fde68a;line-height:1.35">
-            📌 ${esc(guide.missionTitle || guide.title || '长线任务')}${cur.goal ? ` · 🎯 ${esc(cur.goal)}` : ''}
+            ${ico('pin')} ${esc(guide.missionTitle || guide.title || '长线任务')}${cur.goal ? ` · ${ico('bounty')} ${esc(cur.goal)}` : ''}
           </div>
         </div>
         <div style="display:flex;gap:4px;flex-shrink:0">
-          <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="guide-open-phone" title="打开暗网手机系统推演">📱</button>
+          <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="guide-open-phone" title="打开暗网手机系统推演">${ico('phone')}</button>
           <button class="dp-btn sm" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-toggle-min" title="收起成小胶囊">━</button>
         </div>
       </div>
@@ -2539,7 +2539,7 @@ export function renderGuideHudHtml(guide) {
               <span style="color:#5eead4;font-weight:700;font-size:10.5px">【当前注入 · 第 ${idx + 1} 幕（${esc(intObj.label)}）】</span>
               <div style="display:flex;gap:4px">
                 <button type="button" class="dp-guide-mini" data-act="copy-text" data-from-id="dp-guide-cur-anchor-copy">复制</button>
-                <button type="button" class="dp-guide-mini" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">⚡ 填框</button>
+                <button type="button" class="dp-guide-mini" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">${ico('zap')}填框</button>
               </div>
             </div>
             <div style="white-space:pre-wrap;font-size:10.8px;line-height:1.5;color:#e0f2fe">${esc(injectedPreview)}</div>

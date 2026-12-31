@@ -523,8 +523,8 @@ export function renderClubsApp(ui) {
       const aiIntCnt = 4 - aiMainCnt;
       return `
       <div class="dp-tabs" style="margin-bottom:10px">
-        <button class="dp-tab ${createMode === 'ai4' ? 'active' : ''}" data-act="club-create-mode" data-val="ai4">✨ API 一键制作 4 个社团</button>
-        <button class="dp-tab ${createMode === 'custom' ? 'active' : ''}" data-act="club-create-mode" data-val="custom">✍️ 自定设定 + API 扩写</button>
+        <button class="dp-tab ${createMode === 'ai4' ? 'active' : ''}" data-act="club-create-mode" data-val="ai4">${ico('spark')} API 一键制作 4 个社团</button>
+        <button class="dp-tab ${createMode === 'custom' ? 'active' : ''}" data-act="club-create-mode" data-val="custom">${ico('edit')} 自定设定 + API 扩写</button>
       </div>
 
       ${createMode === 'ai4' ? `

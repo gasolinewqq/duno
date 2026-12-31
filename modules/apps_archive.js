@@ -461,7 +461,7 @@ ${esc(ch.rawYaml)}
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
             <b style="color:#fde68a">NovelAI V4.5 (N5) 生图词（可直接修改）</b>
             <div class="dp-row" style="gap:5px">
-              <button class="dp-btn gold sm" data-act="archive-recalc-nai" data-name="${esc(ch.name)}">🔄 重算精确生图词</button>
+              <button class="dp-btn gold sm" data-act="archive-recalc-nai" data-name="${esc(ch.name)}">${ico('refresh')}重算精确生图词</button>
               <button class="dp-btn sm" data-act="archive-weight-nai" data-name="${esc(ch.name)}" data-race="${esc(`${ch.raceLabel || ''} ${ch.faceHair || ''}`)}">人种加权</button>
               <button class="dp-btn emerald sm" data-act="archive-save-nai" data-name="${esc(ch.name)}">保存词条</button>
               <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-char-nai-prompt">复制</button>

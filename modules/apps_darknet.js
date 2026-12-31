@@ -262,7 +262,7 @@ export function renderBountyApp(ui) {
             </div>
           </div>
           <div class="dp-sub">核心目标：<b style="color:#fdf2f8">${esc(t.目标 || '未知')}</b> · 委托人：${esc(t.委托人 || '匿名')} · 期限：${esc(t.期限 || '7天')} · 风险：${esc(t.风险 || '中')}</div>
-          ${t.附带商品奖励 ? `<div class="dp-sub" style="margin-top:4px;color:#a7f3d0">🎁 <b>高难附赠商品奖励：</b>${esc(t.附带商品奖励)}（交付验货自动入包）</div>` : ''}
+          ${t.附带商品奖励 ? `<div class="dp-sub" style="margin-top:4px;color:#a7f3d0">${ico('gift')} <b>高难附赠商品奖励：</b>${esc(t.附带商品奖励)}（交付验货自动入包）</div>` : ''}
 
           ${isExpanded ? `
             <div class="dp-shop-desc">${esc(t.要求 || '')}</div>
@@ -335,7 +335,7 @@ export function renderBountyApp(ui) {
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
                           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
-                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>
+                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? `${ico('refresh')}同步MVU` : '+ 填入MVU'}</button>
                           ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
                           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
                         </div>
@@ -353,7 +353,7 @@ export function renderBountyApp(ui) {
             <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(t.目标 || '')}">${ico('archive')}目标档案</button>
             ${t.目标 ? (() => {
               const tInMvu = !!(sd.魔导士 && sd.魔导士[t.目标]);
-              return `<button class="dp-btn ${tInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(t.目标)}">${tInMvu ? '🔄 同步目标MVU' : '+ 目标填入MVU'}</button>${tInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(t.目标)}">${ico('trash')}删MVU</button>` : ''}`;
+              return `<button class="dp-btn ${tInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(t.目标)}">${tInMvu ? `${ico('refresh')}同步目标MVU` : '+ 目标填入MVU'}</button>${tInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(t.目标)}">${ico('trash')}删MVU</button>` : ''}`;
             })() : ''}
             <button class="dp-btn sm" data-act="bounty-sync-to-st" data-title="${esc(title)}">${ico('send')}同步到酒馆框</button>
             <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(t.目标 || '')}">${ico('userPlus')}加好友</button>
@@ -805,7 +805,7 @@ export function renderIntelApp(ui) {
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
                           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
-                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>
+                          <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? `${ico('refresh')}同步MVU` : '+ 填入MVU'}</button>
                           ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
                           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(rName)}">${ico('userPlus')}加好友</button>
                         </div>
@@ -818,7 +818,7 @@ export function renderIntelApp(ui) {
           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(nm)}">${ico('archive')}档案库</button>
           ${(() => {
             const inMvu = !!(sd.魔导士 && sd.魔导士[nm]);
-            return `<button class="dp-btn ${inMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(nm)}">${inMvu ? '🔄 同步MVU' : '+ 填入MVU'}</button>${inMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(nm)}">${ico('trash')}删MVU</button>` : ''}`;
+            return `<button class="dp-btn ${inMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(nm)}">${inMvu ? `${ico('refresh')}同步MVU` : '+ 填入MVU'}</button>${inMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(nm)}">${ico('trash')}删MVU</button>` : ''}`;
           })()}
           <button class="dp-btn sm" data-act="intel-sync-to-st" data-name="${esc(nm)}">${ico('send')}同步到酒馆框</button>
           <button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(nm)}">${ico('userPlus')}加微信好友</button>

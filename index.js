@@ -1,6 +1,6 @@
-// Sakurain DarkPhone OS v3.5.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.5.1 — SillyTavern Native Extension Entry Point
 
-import { ico, esc } from './modules/icons.js';
+import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
 import {
   loadConfig, saveConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL,
@@ -577,8 +577,8 @@ function updateImageQueueBar() {
   }
   bar.classList.add('show');
   bar.innerHTML = `
-    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
-      🎨 智绘姬队列：正在生成【${esc(q.currentLabel)}】 · 排队 <b>${q.pending}</b> 张（本轮已完成 ${q.done}）
+    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-flex;align-items:center;gap:5px">
+      ${ico('palette')}智绘姬队列：正在生成【${esc(q.currentLabel)}】 · 排队 <b>${q.pending}</b> 张（本轮已完成 ${q.done}）
     </span>
     <button class="dp-btn danger sm" style="padding:2px 7px;font-size:10px;flex:0 0 auto" data-act="imgq-clear">清队列</button>
   `;
@@ -643,7 +643,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v2.9.5</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.5.1</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -672,7 +672,7 @@ function renderHomeDesktop() {
           if (a.id === 'archive' && archiveCount > 0) badge = `<span class="dp-app-count" style="background:#0284c7">${archiveCount}</span>`;
           return `
             <button class="dp-app-tile" data-act="open-app" data-app="${a.id}">
-              <div class="dp-app-icon ${a.tone}">${ico(a.icon)}${badge}</div>
+              <div class="dp-app-icon ${a.tone}">${appIco(a.icon)}${badge}</div>
               <span class="dp-app-lbl">${a.name}</span>
             </button>`;
         }).join('')}
@@ -822,7 +822,7 @@ async function renderScreen(opts = {}) {
       appbar.innerHTML = `
         <div class="dp-appbar-title">
           <button class="dp-icon-btn" data-act="go-home">${ico('back')}</button>
-          ${ico(meta ? meta.icon : 'spark')}<span>${meta ? meta.name : '暗网终端'}</span>
+          ${appIco(meta ? meta.icon : 'spark')}<span>${meta ? meta.name : '暗网终端'}</span>
         </div>
         <div class="dp-row" style="gap:5px">
           ${ui.busy ? `<button class="dp-btn danger sm" data-act="abort-api">${ico('stop')}停止</button>` : ''}
@@ -952,7 +952,7 @@ async function renderFullscreenOverlay() {
     ov.innerHTML = `
       <div class="dp-fs-header">
         <div class="dp-fs-title-wrap">
-          <div class="dp-fs-title">🎬 120帧4K 导演室 · 全屏讨论与改稿工作台</div>
+          <div class="dp-fs-title">${ico('film')} 120帧4K 导演室 · 全屏讨论与改稿工作台</div>
           <div class="dp-fs-sub">
             <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
             <span class="dp-badge emerald">空间：${esc(modeMeta.label)}</span>
@@ -964,12 +964,12 @@ async function renderFullscreenOverlay() {
         </div>
         <div class="dp-row" style="gap:6px;flex:0 0 auto">
           <div class="dp-fs-mobile-tabs">
-            <button class="dp-btn sm ${tab === 'chat' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="chat">💬 讨论 (${chatHist.length})</button>
-            <button class="dp-btn sm ${tab === 'blueprint' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="blueprint">📜 细纲/提示词</button>
+            <button class="dp-btn sm ${tab === 'chat' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="chat">${ico('chat')}讨论 (${chatHist.length})</button>
+            <button class="dp-btn sm ${tab === 'blueprint' ? 'primary' : ''}" data-act="fs-deduce-tab" data-val="blueprint">${ico('scroll')}细纲/提示词</button>
           </div>
           ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="deduce-chat-clear">清空讨论</button>` : ''}
-          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">⚙️</button>
-          <button class="dp-btn rose sm" data-act="close-fs-chat">✕ 退出全屏</button>
+          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">${ico('settings')}</button>
+          <button class="dp-btn rose sm" data-act="close-fs-chat">${ico('close')}退出全屏</button>
         </div>
       </div>
 
@@ -991,7 +991,7 @@ async function renderFullscreenOverlay() {
               <textarea class="dp-textarea dp-resizable-ta" id="dp-fs-chat-input" data-fs-mode="deduce" placeholder="和导演 AI 深度讨论节奏、接近方案、道具获取、微链/链中链细节或要求直接改稿（Ctrl+Enter 发送，向上拖动上方横条可拉高输入框）..." style="height:${compH}px;min-height:48px;max-height:480px;flex:1"></textarea>
               <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto">
                 ${ui.streaming
-                  ? `<button class="dp-btn danger" data-act="abort-stream">🛑 停止</button>`
+                  ? `<button class="dp-btn danger" data-act="abort-stream">${ico('stop')}停止</button>`
                   : `<button class="dp-btn primary" data-act="fs-chat-send">${ico('send')}发送</button>`}
               </div>
             </div>
@@ -1017,7 +1017,7 @@ async function renderFullscreenOverlay() {
     ov.innerHTML = `
       <div class="dp-fs-header">
         <div class="dp-fs-title-wrap">
-          <div class="dp-fs-title">📚 世界书 AI 架构师 · 真全屏工作台</div>
+          <div class="dp-fs-title">${ico('lorebook')} 世界书 AI 架构师 · 真全屏工作台</div>
           <div class="dp-fs-sub">
             <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
             <select class="dp-select" id="dp-fs-wb-select" style="padding:3px 8px;font-size:11.5px;width:auto;max-width:240px">
@@ -1031,8 +1031,8 @@ async function renderFullscreenOverlay() {
         <div class="dp-row" style="gap:6px;flex:0 0 auto">
           ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo">${ico('undo')}撤销(${undoCount})</button>` : ''}
           ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="wb-chat-clear">清空对话</button>` : ''}
-          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">⚙️</button>
-          <button class="dp-btn rose sm" data-act="close-fs-chat">✕ 退出全屏</button>
+          <button class="dp-btn sm" data-act="open-app-from-fs" data-app="settings" title="前往API设置">${ico('settings')}</button>
+          <button class="dp-btn rose sm" data-act="close-fs-chat">${ico('close')}退出全屏</button>
         </div>
       </div>
 
@@ -1054,7 +1054,7 @@ async function renderFullscreenOverlay() {
               <textarea class="dp-textarea dp-resizable-ta" id="dp-fs-chat-input" data-fs-mode="lorebook" placeholder="输入世界书提问或增改要求（支持 <LorebookEdit> 精准补丁与多轮追问；Ctrl+Enter 发送，向上拖动上方横条可拉高输入框）..." style="height:${compH}px;min-height:48px;max-height:480px;flex:1"></textarea>
               <div style="display:flex;flex-direction:column;gap:6px;flex:0 0 auto">
                 ${ui.streaming
-                  ? `<button class="dp-btn danger" data-act="abort-stream">🛑 停止</button>`
+                  ? `<button class="dp-btn danger" data-act="abort-stream">${ico('stop')}停止</button>`
                   : `<button class="dp-btn primary" data-act="fs-chat-send">${ico('send')}发送</button>`}
               </div>
             </div>
@@ -1818,7 +1818,7 @@ async function handleAction(el) {
     if (!filtered.length) { showToast('当前筛选范围内没有角色'); return; }
     await runBusy('正在调用 API 一次性批量生成 10 位角色的 NAI 5 自然语言词条...', async () => {
       const res = await apiBatchGenerateNai5Tags(filtered, 10);
-      showToast(`✅ 已为 ${res.updated}/${res.total} 位角色写入 N5 混合提示词：${res.names.slice(0, 4).join('、')}${res.names.length > 4 ? ' 等' : ''}！`, 4800);
+      showToast(`已为 ${res.updated}/${res.total} 位角色写入 N5 混合提示词：${res.names.slice(0, 4).join('、')}${res.names.length > 4 ? ' 等' : ''}！`, 4800);
     });
     return;
   }
@@ -1918,9 +1918,9 @@ async function handleAction(el) {
     await runBusy(`正在按母猪化立体 YAML 扩写【${nm}】并写入世界书...`, async () => {
       const res = await rewriteCharacterYamlAndSave(nm);
       if (res.wroteBook) {
-        showToast(`✅ 【${nm}】母猪化 YAML 已${res.writeMode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.wroteBook}》！`);
+        showToast(`【${nm}】母猪化 YAML 已${res.writeMode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.wroteBook}》！`);
       } else {
-        showToast(`⚠️ 【${nm}】YAML 已存入手机档案库，但写入世界书失败：${res.writeError || '未知原因'}`);
+        showToast(`【${nm}】YAML 已存入手机档案库，但写入世界书失败：${res.writeError || '未知原因'}`);
       }
     });
     return;
@@ -1929,7 +1929,7 @@ async function handleAction(el) {
     const nm = el.dataset.name;
     await runBusy(`正在把【${nm}】已有 YAML 写入/同步到世界书...`, async () => {
       const res = await pushExistingYamlToWorldbook(nm);
-      showToast(`✅ 【${nm}】YAML 已${res.mode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.bookName}》！`);
+      showToast(`【${nm}】YAML 已${res.mode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.bookName}》！`);
     });
     return;
   }
@@ -2561,7 +2561,7 @@ async function handleAction(el) {
       if (ui.open) await renderScreen({ force: true });
       showToast(`⇄ 已切轨至「${mMeta.label}」第 ${(Number(g.currentIdx) || 0) + 1}/${g.stages.length} 幕（原模式进度已挂起保留）`);
     } catch (e) {
-      showToast(`⚠️ ${e.message || e}`);
+      showToast(`${e.message || e}`);
     }
     return;
   }
@@ -2600,9 +2600,9 @@ async function handleAction(el) {
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
-      showToast(`✅ 已原地加写 ${res.added} 幕（每幕6~7条全新恶俗微链）并已同步悬浮窗！`);
+      showToast(`已原地加写 ${res.added} 幕（每幕6~7条全新恶俗微链）并已同步悬浮窗！`);
     } catch (e) {
-      showToast(`❌ 续写失败：${e.message || e}`);
+      showToast(`续写失败：${e.message || e}`);
     } finally {
       ui.busy = false;
       ui.busyText = '';
@@ -2616,9 +2616,9 @@ async function handleAction(el) {
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
-      showToast(`🗑 已删除路线「${res.removedName}」${res.clearedExpanded ? '及其展开分幕' : ''}${res.clearedGuide ? '（悬浮引导已同步关闭）' : ''}！`);
+      showToast(`已删除路线「${res.removedName}」${res.clearedExpanded ? '及其展开分幕' : ''}${res.clearedGuide ? '（悬浮引导已同步关闭）' : ''}！`);
     } catch (e) {
-      showToast(`⚠️ ${e.message || e}`);
+      showToast(`${e.message || e}`);
     }
     return;
   }
@@ -2632,9 +2632,9 @@ async function handleAction(el) {
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
-      showToast(`🗑 已删除 ${res.deletedCount} 幕续写并同步更新悬浮窗！`);
+      showToast(`已删除 ${res.deletedCount} 幕续写并同步更新悬浮窗！`);
     } catch (e) {
-      showToast(`⚠️ ${e.message || e}`);
+      showToast(`${e.message || e}`);
     }
     return;
   }
@@ -2723,9 +2723,9 @@ async function handleAction(el) {
     const res = advanceDeduceGuide(1);
     renderGuideHud();
     if (res.done) {
-      showToast('🏆 全部幕次已完成！已自动清空任务与导演注入槽并结束引导。');
+      showToast('全部幕次已完成！已自动清空任务与导演注入槽并结束引导。');
     } else if (res.guide) {
-      showToast(`✅ 已切至第 ${res.guide.currentIdx + 1}/${res.guide.stages.length} 幕（任务详情继续恒定注入）！`);
+      showToast(`已切至第 ${res.guide.currentIdx + 1}/${res.guide.stages.length} 幕（任务详情继续恒定注入）！`);
     }
     if (ui.open) await renderScreen({ force: true });
     return;
@@ -2862,7 +2862,7 @@ async function handleAction(el) {
       const list = await apiGenerateFourCustomClubs(mainCnt, hint);
       if (list.length) ui.activeClub = list[0].name;
       ui.clubTab = 'dir';
-      showToast(`✅ 已成功原创制作 ${list.length} 个社团：${list.map(c => c.name).join('、')}！`, 4600);
+      showToast(`已成功原创制作 ${list.length} 个社团：${list.map(c => c.name).join('、')}！`, 4600);
     });
     return;
   }
@@ -2877,7 +2877,7 @@ async function handleAction(el) {
     ui.clubTab = 'dir';
     await runBusy(`正在按你的设定由 API 扩写【${created.name}】完整理念、日程、待遇与可选活动...`, async () => {
       await apiGenerateClubLore(created.name, desc);
-      showToast(`✅ 自创社团【${created.name}】已创建并由 API 扩写完毕！`);
+      showToast(`自创社团【${created.name}】已创建并由 API 扩写完毕！`);
     });
     return;
   }
@@ -3342,8 +3342,8 @@ async function handleAction(el) {
   if (act === 'dp-repair-mvu-zod') {
     const res = await repairCurrentChatMvuZod();
     showToast(res.fixedCount > 0
-      ? `✅ 已修复第 #${res.targetIdx} 楼共 ${res.fixedCount} 处 MVU Zod 类型异常，下一轮正文变量将恢复正常更新！`
-      : `✅ 当前第 #${res.targetIdx} 楼 MVU 变量结构已完全合规，无需修复！`);
+      ? `已修复第 #${res.targetIdx} 楼共 ${res.fixedCount} 处 MVU Zod 类型异常，下一轮正文变量将恢复正常更新！`
+      : `当前第 #${res.targetIdx} 楼 MVU 变量结构已完全合规，无需修复！`);
     await renderScreen({ force: true });
     return;
   }
@@ -3814,7 +3814,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.5.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.5.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4330,7 +4330,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.5.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.5.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

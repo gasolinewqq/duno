@@ -58,14 +58,14 @@ export function renderLoreChatMessagesHtml(chatHist, editBook, uiState = {}) {
           <span class="dp-chat-msg-role">${isUser ? '我' : '世界书 AI 架构师'}${isPending ? ' · 正在生成…' : ''}</span>
           <div class="dp-chat-msg-actions">
             ${isUser && !isEditing ? `
-              <button class="dp-msg-act-btn" data-act="wb-msg-edit" data-idx="${idx}" title="修改内容并截断重发">✏️ 修改重发</button>
+              <button class="dp-msg-act-btn" data-act="wb-msg-edit" data-idx="${idx}" title="修改内容并截断重发">${ico('edit')}修改重发</button>
               <button class="dp-msg-act-btn" data-act="wb-msg-resend" data-idx="${idx}" title="直接重发本条">↻ 重发</button>
             ` : ''}
             ${!isUser && !isPending ? `
-              <button class="dp-msg-act-btn" data-act="wb-msg-copy" data-idx="${idx}" title="复制回复内容">📋 复制</button>
-              <button class="dp-msg-act-btn" data-act="wb-msg-regen" data-idx="${idx}" title="重新生成本条回复">🔄 重生成</button>
+              <button class="dp-msg-act-btn" data-act="wb-msg-copy" data-idx="${idx}" title="复制回复内容">${ico('copy')}复制</button>
+              <button class="dp-msg-act-btn" data-act="wb-msg-regen" data-idx="${idx}" title="重新生成本条回复">${ico('refresh')}重生成</button>
             ` : ''}
-            ${!isPending ? `<button class="dp-msg-act-btn danger" data-act="wb-msg-del" data-idx="${idx}" title="删除本条">🗑</button>` : ''}
+            ${!isPending ? `<button class="dp-msg-act-btn danger" data-act="wb-msg-del" data-idx="${idx}" title="删除本条">${ico('trash')}</button>` : ''}
           </div>
         </div>
         ${isEditing ? `
@@ -79,10 +79,10 @@ export function renderLoreChatMessagesHtml(chatHist, editBook, uiState = {}) {
         ` : `
           ${hasErr ? `
             <div class="dp-chat-err-box">
-              <div><b>⚠️ 请求未成功：</b>${esc(m.error)}</div>
+              <div><b>${ico('alert')} 请求未成功：</b>${esc(m.error)}</div>
               <div class="dp-row" style="margin-top:7px">
-                <button class="dp-btn primary sm" data-act="wb-msg-regen" data-idx="${idx}">🔄 重试</button>
-                <button class="dp-btn sm" data-act="open-app" data-app="settings">⚙️ 检查API设置</button>
+                <button class="dp-btn primary sm" data-act="wb-msg-regen" data-idx="${idx}">${ico('refresh')}重试</button>
+                <button class="dp-btn sm" data-act="open-app" data-app="settings">${ico('settings')}检查API设置</button>
               </div>
             </div>
           ` : `
@@ -136,7 +136,7 @@ export async function renderLorebookApp(ui) {
             <select class="dp-select" id="dp-wb-edit-select" style="flex:1;min-width:0;padding:6px 9px;font-size:12px">
               ${books.length === 0 ? `<option value="">未检测到酒馆世界书</option>` : books.map(b => `<option value="${esc(b)}" ${b === editBook ? 'selected' : ''}>目标：${esc(b)}</option>`).join('')}
             </select>
-            <button class="dp-btn primary sm" data-act="open-fs-chat" data-mode="lorebook" title="打开占满整个屏幕的真·全屏对话窗口">🖥️ 全屏对话</button>
+            <button class="dp-btn primary sm" data-act="open-fs-chat" data-mode="lorebook" title="打开占满整个屏幕的真·全屏对话窗口">${ico('monitor')}全屏对话</button>
             ${undoCount > 0 ? `<button class="dp-btn gold sm" data-act="wb-undo" title="撤销上次修改">${ico('undo')}(${undoCount})</button>` : ''}
           </div>
           <div class="dp-tabs" style="margin-bottom:0">
@@ -167,7 +167,7 @@ export async function renderLorebookApp(ui) {
           <div class="dp-wc-input-row">
             <textarea class="dp-textarea dp-resizable-ta" id="dp-wb-chat-input" placeholder="向世界书 AI 架构师提问或下达修改指令（Ctrl+Enter 或点发送，拖动上方横条可上下拉高）..." style="height:${compH}px;min-height:48px;max-height:420px;padding:8px 10px;flex:1"></textarea>
             <div style="display:flex;flex-direction:column;gap:5px;flex:0 0 auto">
-              ${ui.streaming ? `<button class="dp-btn danger sm" data-act="abort-stream">🛑 停止</button>` : `<button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>`}
+              ${ui.streaming ? `<button class="dp-btn danger sm" data-act="abort-stream">${ico('stop')}停止</button>` : `<button class="dp-btn primary sm" data-act="wb-chat-send">${ico('send')}发送</button>`}
               ${chatHist.length && !ui.streaming ? `<button class="dp-btn sm" data-act="wb-chat-clear" style="font-size:10.5px;padding:3px 8px">清空</button>` : ''}
             </div>
           </div>
@@ -702,7 +702,7 @@ export function renderSettingsApp(ui) {
       <div class="dp-card">
         <div class="dp-card-title" style="margin-bottom:6px">MVU Zod 存档变量急救（解除状态栏不更新）</div>
         <div class="dp-sub" style="margin-bottom:8px">自动扫描并修复旧版写入的 Zod 类型异常字段（如裸数字物品栏、数字末次换装日、文本丝袜破损阶段、对象型兴趣社团），修复后下一轮正文变量即恢复实时更新。</div>
-        <button class="dp-btn emerald sm" data-act="dp-repair-mvu-zod">🔧 一键修复当前存档 MVU 变量结构</button>
+        <button class="dp-btn emerald sm" data-act="dp-repair-mvu-zod">${ico('wrench')}一键修复当前存档 MVU 变量结构</button>
       </div>
 
       <div class="dp-card">

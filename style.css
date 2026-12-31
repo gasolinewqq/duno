@@ -194,8 +194,9 @@
   flex: 0 0 auto;
 }
 .dp-icon-btn:active { background: var(--dp-rose-soft); color: #fff; border-color: var(--dp-line-hi); }
-.dp-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; vertical-align: middle; }
-.dp-ico svg { width: 15px; height: 15px; display: block; shape-rendering: geometricPrecision; }
+.dp-ico { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex-shrink: 0; vertical-align: -0.14em; }
+.dp-ico svg { width: 14.5px; height: 14.5px; display: block; shape-rendering: geometricPrecision; }
+.dp-ico-app svg { width: 22px; height: 22px; }
 
 /* Sub-App Bar */
 .dp-appbar {
@@ -280,28 +281,49 @@
 }
 .dp-app-icon {
   position: relative;
-  width: 56px;
-  height: 56px;
-  border-radius: 17px;
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 8px 18px rgba(0, 0, 0, 0.34);
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 10px 22px rgba(0, 0, 0, 0.46);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
 }
-.dp-app-tile:active .dp-app-icon { transform: scale(0.93); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 3px 8px rgba(0, 0, 0, 0.32); }
-.dp-app-icon .dp-ico svg { width: 27px; height: 27px; filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.35)); }
-.dp-app-lbl { font-size: 11.5px; font-weight: 600; color: var(--dp-text-1); text-align: center; line-height: 1.25; }
+.dp-app-icon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.03) 38%, transparent 56%);
+  pointer-events: none;
+}
+.dp-app-tile:hover .dp-app-icon {
+  transform: translateY(-1.5px);
+  border-color: rgba(244, 114, 182, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 12px 24px rgba(0, 0, 0, 0.54);
+}
+.dp-app-tile:active .dp-app-icon { transform: scale(0.93); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 10px rgba(0, 0, 0, 0.36); }
+.dp-app-icon .dp-ico svg,
+.dp-app-icon .dp-ico-app svg { width: 33px; height: 33px; position: relative; z-index: 1; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45)); }
+.dp-app-lbl { font-size: 11.5px; font-weight: 600; color: var(--dp-text-1); text-align: center; line-height: 1.25; letter-spacing: 0.01em; }
 .dp-app-count {
   position: absolute;
   top: -5px;
   right: -5px;
+  z-index: 2;
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
   border-radius: 999px;
-  background: #f43f5e;
+  background: linear-gradient(135deg, #f43f5e, #be123c);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -310,12 +332,12 @@
   justify-content: center;
   border: 1.5px solid #0a0b10;
 }
-.dp-tone-rose { background: linear-gradient(145deg, #6b1636, #2d1431); color: #fbcfe8; }
-.dp-tone-violet { background: linear-gradient(145deg, #3e2576, #1d193d); color: #ddd6fe; }
-.dp-tone-gold { background: linear-gradient(145deg, #674315, #2b1d0d); color: #fde68a; }
-.dp-tone-cyan { background: linear-gradient(145deg, #124c6b, #112236); color: #bae6fd; }
-.dp-tone-pink { background: linear-gradient(145deg, #74184f, #31122c); color: #fbcfe8; }
-.dp-tone-emerald { background: linear-gradient(145deg, #125641, #0f2924); color: #a7f3d0; }
+.dp-tone-rose { background: radial-gradient(115% 115% at 18% 12%, #4a1530 0%, #1d1022 58%, #100c16 100%); color: #fbcfe8; border-color: rgba(244, 114, 182, 0.28); }
+.dp-tone-violet { background: radial-gradient(115% 115% at 18% 12%, #2f1f5e 0%, #16122d 58%, #0e0d1a 100%); color: #ddd6fe; border-color: rgba(167, 139, 250, 0.28); }
+.dp-tone-gold { background: radial-gradient(115% 115% at 18% 12%, #4b3113 0%, #1e1610 58%, #110e0c 100%); color: #fde68a; border-color: rgba(234, 182, 118, 0.3); }
+.dp-tone-cyan { background: radial-gradient(115% 115% at 18% 12%, #113a54 0%, #0f1b2b 58%, #0b111b 100%); color: #bae6fd; border-color: rgba(86, 204, 242, 0.28); }
+.dp-tone-pink { background: radial-gradient(115% 115% at 18% 12%, #52143a 0%, #201022 58%, #110b14 100%); color: #fbcfe8; border-color: rgba(244, 114, 182, 0.3); }
+.dp-tone-emerald { background: radial-gradient(115% 115% at 18% 12%, #114132 0%, #0e201c 58%, #0a1412 100%); color: #a7f3d0; border-color: rgba(52, 211, 153, 0.28); }
 
 /* Premium Surfaces & Cards */
 .dp-card {

@@ -856,7 +856,7 @@ export function renderForumApp(ui = {}) {
           <div class="dp-body-txt" style="font-size:13px;line-height:1.72;padding:10px;border-radius:10px;background:rgba(15,23,42,0.52);border:1px solid rgba(255,255,255,0.08)">${esc(p.正文 || '')}</div>
           <div class="dp-row" style="margin-top:9px;justify-content:space-between">
             <div class="dp-row" style="gap:6px">
-              <button class="dp-btn sm ${p._liked ? 'rose' : ''}" data-act="forum-like-post" data-id="${esc(p.id)}">👍 赞 ${p.点赞数 || 0}</button>
+              <button class="dp-btn sm ${p._liked ? 'rose' : ''}" data-act="forum-like-post" data-id="${esc(p.id)}">${ico('thumbUp')}赞 ${p.点赞数 || 0}</button>
               ${p.可转悬赏 ? `<button class="dp-btn gold sm" data-act="forum-to-bounty" data-idx="${idx}">转为悬赏委托</button>` : ''}
               ${p.关联人物 ? `<button class="dp-btn sm" data-act="chat-quick-add" data-name="${esc(p.关联人物)}">${ico('userPlus')}加好友</button>` : ''}
             </div>
@@ -882,7 +882,7 @@ export function renderForumApp(ui = {}) {
               ${fl.回复楼层 ? `<div class="dp-sub" style="font-size:10.5px;color:#93c5fd;margin-bottom:4px">↳ 回复 ${fl.回复楼层}L</div>` : ''}
               <div class="dp-body-txt" style="font-size:12.5px;line-height:1.6">${esc(fl.内容 || '')}</div>
               <div class="dp-row" style="margin-top:6px;gap:6px">
-                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="forum-like-floor" data-id="${esc(p.id)}" data-fidx="${fi}">👍 ${fl.赞 || 0}</button>
+                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="forum-like-floor" data-id="${esc(p.id)}" data-fidx="${fi}">${ico('thumbUp')}${fl.赞 || 0}</button>
                 <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="forum-quote-floor" data-floor="${fl.楼层号 || (fi + 2)}">引用回复</button>
               </div>
             </div>
@@ -958,7 +958,7 @@ export function renderForumApp(ui = {}) {
             <span class="dp-badge">${esc(p.发帖人 || '匿名')}</span>
             ${p.关联人物 ? `<span class="dp-badge gold">${esc(p.关联人物)}</span>` : ''}
           </div>
-          <span class="dp-badge cyan">${floors.length + 1}楼 · 👍${p.点赞数 || 0}</span>
+          <span class="dp-badge cyan">${floors.length + 1}楼 · ${ico('thumbUp')}${p.点赞数 || 0}</span>
         </div>
         <div class="dp-card-title" style="margin-bottom:5px">${esc(p.标题 || '无题')}</div>
         <div class="dp-body-txt" style="opacity:0.9">${esc(preview)}</div>
@@ -1089,7 +1089,7 @@ export async function renderVaultApp(ui = {}) {
   return `
     <div class="dp-tabs">
       <button class="dp-tab ${vTab === 'local' ? 'active' : ''}" data-act="vault-tab" data-tab="local">私密相册 (${imgs.length})</button>
-      <button class="dp-tab ${vTab === 'chatu8' ? 'active' : ''}" data-act="vault-tab" data-tab="chatu8">🎨 直连智绘姬图库</button>
+      <button class="dp-tab ${vTab === 'chatu8' ? 'active' : ''}" data-act="vault-tab" data-tab="chatu8">${ico('palette')}直连智绘姬图库</button>
     </div>
 
     ${vTab === 'local' ? `
@@ -1102,8 +1102,8 @@ export async function renderVaultApp(ui = {}) {
           <label class="dp-btn primary sm" style="cursor:pointer">${ico('upload')}导入照片<input type="file" accept="image/*" style="display:none" data-act="vault-upload-photo"></label>
         </div>
         <div class="dp-row" style="margin-top:8px;gap:6px">
-          <button class="dp-btn sm ${serverMode ? 'emerald' : ''}" data-act="vault-toggle-mode">${serverMode ? '✅ 优先存酒馆服务器（省浏览器空间）' : '💾 当前仅存浏览器本地（点此切服务器）'}</button>
-          ${stats.localCount > 0 ? `<button class="dp-btn gold sm" data-act="vault-migrate-server">☁ 将本地 ${stats.localCount} 张图转存酒馆服务器</button>` : ''}
+          <button class="dp-btn sm ${serverMode ? 'emerald' : ''}" data-act="vault-toggle-mode">${serverMode ? `${ico('server')}优先存酒馆服务器（省浏览器空间）` : `${ico('folder')}当前仅存浏览器本地（点此切服务器）`}</button>
+          ${stats.localCount > 0 ? `<button class="dp-btn gold sm" data-act="vault-migrate-server">${ico('cloud')}将本地 ${stats.localCount} 张图转存酒馆服务器</button>` : ''}
         </div>
         ${imgs.length ? `
           <div class="dp-row" style="margin-top:6px;gap:6px">
@@ -1111,7 +1111,7 @@ export async function renderVaultApp(ui = {}) {
             <button class="dp-btn danger sm" data-act="vault-clear">${ico('trash')}清空相册</button>
           </div>` : ''}
       </div>
-      ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在「🎨 直连智绘姬图库」直接调取智绘姬已生成图片</div>` : `
+      ${imgs.length === 0 ? `<div class="dp-empty">相册为空<br>可从手机导入照片，或在「${ico('palette')}直连智绘姬图库」直接调取智绘姬已生成图片</div>` : `
         <div class="dp-gallery-grid">
           ${shown.map((im, idx) => `
             <div class="dp-gallery-card">
@@ -1130,7 +1130,7 @@ export async function renderVaultApp(ui = {}) {
       <div class="dp-card accent">
         <div class="dp-card-head">
           <div>
-            <div class="dp-card-title">🎨 直连智绘姬 (Chatu8) 图库（当前展示 ${extImgs.length} 张）</div>
+            <div class="dp-card-title">${ico('palette')}直连智绘姬 (Chatu8) 图库（当前展示 ${extImgs.length} 张）</div>
             <div class="dp-sub">直接读取同源智绘姬 IndexedDB，不重复占双份存储空间；点击「收入相册」可按服务器模式零占用收藏。</div>
           </div>
           <button class="dp-btn sm" data-act="vault-ext-refresh">${ico('refresh')}刷新图库</button>

@@ -1011,7 +1011,7 @@ export function renderWardrobeApp(ui) {
             `}
             <div style="margin-top:4px;font-family:monospace;font-size:10px;color:#bae6fd"><b>内置角色锚点词：</b>${esc(targetChar.naiPrompt || '')}</div>
             <div class="dp-row" style="margin-top:6px;gap:5px">
-              <button class="dp-btn sm" data-act="wd-toggle-cur-prompt">${ui.wdShowCurPrompt ? '收起生图提示词' : '👁 显示当前穿搭完整生图词'}</button>
+              <button class="dp-btn sm" data-act="wd-toggle-cur-prompt">${ui.wdShowCurPrompt ? '收起生图提示词' : `${ico('eye')}显示当前穿搭完整生图词`}</button>
               <button class="dp-btn sm" data-act="copy-text" data-text="${esc(curOutfitPrompt)}">${ico('copy')}复制生图词</button>
             </div>
             ${ui.wdShowCurPrompt ? `
@@ -1069,8 +1069,8 @@ export function renderWardrobeApp(ui) {
           <span class="dp-sub">当前显示 ${filteredItems.length}/${items.length} 套</span>
         </div>
         <div class="dp-tabs" style="margin-bottom:8px">
-          <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">👗 仅看【${esc(targetName ? targetName.slice(-3) : '她')}】专属衣柜 (${charClosetCount})</button>
-          <button class="dp-tab ${closetScope === 'all' ? 'active' : ''}" data-act="wd-closet-scope" data-val="all">🛍 全部服装款式库 (${items.length})</button>
+          <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">${ico('wardrobe')} 仅看【${esc(targetName ? targetName.slice(-3) : '她')}】专属衣柜 (${charClosetCount})</button>
+          <button class="dp-tab ${closetScope === 'all' ? 'active' : ''}" data-act="wd-closet-scope" data-val="all">${ico('bag')} 全部服装款式库 (${items.length})</button>
         </div>
         <div class="dp-sub" style="margin-bottom:7px;font-size:10.5px;color:#a7f3d0">✓ 独立隔离模式：每套服装的生图与绑定图均按<b>当前选中角色</b>单独保存，切到别的女孩时只看她自己的试穿图，绝不串图！</div>
         <div class="dp-chip-group" style="margin-bottom:6px">
@@ -1114,7 +1114,7 @@ export function renderWardrobeApp(ui) {
             <button class="dp-btn primary sm" data-act="wd-preview-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('image')}生图预览</button>
             <button class="dp-btn gold sm" data-act="wd-multiview-item" data-id="${esc(it.id)}" data-name="${esc(targetName)}">多视角3图</button>
             ${canSplit ? `<button class="dp-btn sm" data-act="wd-split-parts" data-id="${esc(it.id)}">拆为单品</button>` : ''}
-            <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : '👁 显示词'}</button>
+            <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : `${ico('eye')}显示词`}</button>
             <button class="dp-btn sm" data-act="wd-copy-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('copy')}复制词</button>
           </div>
           ${showPrompt ? `
@@ -1225,7 +1225,7 @@ export function renderWardrobeApp(ui) {
         </div>
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn emerald sm" data-act="wd-batch-nai">批量补全缺词 (${items.filter(x => !x.naiTags).length})</button>
-          <button class="dp-btn gold sm" data-act="wd-retranslate-all">🔄 重译全部服装词 (${items.length})</button>
+          <button class="dp-btn gold sm" data-act="wd-retranslate-all">${ico('refresh')}重译全部服装词 (${items.length})</button>
           <button class="dp-btn primary sm" data-act="wd-batch-img" data-name="${esc(targetName)}">为【${esc(targetName ? targetName.slice(-2) : '她')}】批量补全缺图 (最多8套 · 缺${items.filter(x => !getItemImages(x, targetName).length).length})</button>
         </div>
       </div>
@@ -1243,7 +1243,7 @@ export function renderWardrobeApp(ui) {
             </div>
             <div class="dp-row" style="gap:5px;flex:0 0 auto">
               ${canSplit ? `<button class="dp-btn sm" data-act="wd-split-parts" data-id="${esc(it.id)}">拆分</button>` : ''}
-              <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : '👁 提示词'}</button>
+              <button class="dp-btn sm" data-act="wd-toggle-item-prompt" data-id="${esc(it.id)}">${showPrompt ? '收起词' : `${ico('eye')}提示词`}</button>
               <button class="dp-btn sm" data-act="wd-edit-item" data-id="${esc(it.id)}">编辑</button>
               <button class="dp-btn danger sm" data-act="wd-del-item" data-id="${esc(it.id)}">${ico('trash')}</button>
             </div>
@@ -1309,8 +1309,8 @@ export function renderWardrobeApp(ui) {
           <div class="dp-row" style="justify-content:space-between;margin-bottom:3px">
             <span class="dp-label" style="margin:0">NovelAI V4.5 (N5) 英文服装标签（含袜履/手套/高跟/内裤）</span>
             <div class="dp-row" style="gap:4px">
-              <button type="button" class="dp-btn gold sm" style="padding:2px 7px;font-size:10px" data-act="wd-draft-ai-retag">✨ AI精译描述</button>
-              <button type="button" class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="wd-draft-sync-nai">🔄 同步袜履/配件</button>
+              <button type="button" class="dp-btn gold sm" style="padding:2px 7px;font-size:10px" data-act="wd-draft-ai-retag">${ico('spark')}AI精译描述</button>
+              <button type="button" class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="wd-draft-sync-nai">${ico('refresh')}同步袜履/配件</button>
             </div>
           </div>
           <textarea class="dp-textarea" id="dp-wd-f-nai" style="min-height:68px;font-family:monospace;font-size:11px">${esc(fNai)}</textarea>
@@ -1320,7 +1320,7 @@ export function renderWardrobeApp(ui) {
         <div class="dp-kv" style="margin-top:8px;background:#0a0d16">
           <div class="dp-row" style="justify-content:space-between;margin-bottom:4px">
             <b style="color:#fbcfe8">保存前先看生图效果 / 完整提示词预览</b>
-            <button type="button" class="dp-btn sm" data-act="wd-draft-toggle-prompt">${ui.wdDraftShowPrompt ? '收起完整词' : '👁 显示完整生图词'}</button>
+            <button type="button" class="dp-btn sm" data-act="wd-draft-toggle-prompt">${ui.wdDraftShowPrompt ? '收起完整词' : `${ico('eye')}显示完整生图词`}</button>
           </div>
           <div class="dp-field" style="margin-bottom:6px">
             <span class="dp-label">试穿模特角色（决定人种/发色/身材锚点，可选）</span>
