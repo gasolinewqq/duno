@@ -12,15 +12,99 @@ let _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
 let _cachedWbChars = { key: '', list: [] };
 
 export async function getWorldInfoApi() {
-  if (_wiMod !== null) return _wiMod;
-  try {
-    const mod = await import('/scripts/world-info.js');
-    _wiMod = mod && typeof mod.loadWorldInfo === 'function' ? mod : false;
-  } catch (e) {
-    console.warn('[DarkPhone] Failed to import /scripts/world-info.js', e);
-    _wiMod = false;
+  if (_wiMod) return _wiMod;
+  const candidates = ['/scripts/world-info.js', '../../../../world-info.js', '../../../world-info.js'];
+  for (const path of candidates) {
+    try {
+      const mod = await import(path);
+      if (mod && typeof mod.loadWorldInfo === 'function') {
+        _wiMod = mod;
+        return _wiMod;
+      }
+    } catch (e) {
+      console.warn('[DarkPhone] WorldInfo import attempt failed:', path, e?.message || e);
+    }
   }
-  return _wiMod;
+  return false;
+}
+
+function getStHeadersSafe() {
+  try {
+    const ctx = window.SillyTavern && typeof window.SillyTavern.getContext === 'function' ? window.SillyTavern.getContext() : null;
+    if (ctx && typeof ctx.getRequestHeaders === 'function') return ctx.getRequestHeaders();
+  } catch {}
+  return { 'Content-Type': 'application/json' };
+}
+
+async function fetchWorldInfoJson(bookName) {
+  const res = await fetch('/api/worldinfo/get', {
+    method: 'POST',
+    headers: getStHeadersSafe(),
+    body: JSON.stringify({ name: bookName })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} 读取世界书失败`);
+  const data = await res.json();
+  if (!data || typeof data.entries !== 'object') throw new Error(`世界书《${bookName}》数据缺少 entries`);
+  return data;
+}
+
+async function saveWorldInfoJson(bookName, data) {
+  const mod = await getWorldInfoApi();
+  if (mod && typeof mod.saveWorldInfo === 'function') {
+    await mod.saveWorldInfo(bookName, data, true);
+    try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(bookName); } catch {}
+    return 'native';
+  }
+  // Tier 2: Direct SillyTavern backend API (/api/worldinfo/edit)
+  try {
+    const res = await fetch('/api/worldinfo/edit', {
+      method: 'POST',
+      headers: getStHeadersSafe(),
+      body: JSON.stringify({ name: bookName, data })
+    });
+    if (res.ok) return 'api';
+  } catch {}
+  // Tier 3: TavernHelper bridge (JS-Slash-Runner)
+  if (window.TavernHelper && typeof window.TavernHelper.replaceWorldbook === 'function') {
+    const arr = Object.values(data.entries || {}).filter(Boolean).map(e => ({
+      uid: Number(e.uid) || 0,
+      name: String(e.comment || ''),
+      comment: String(e.comment || ''),
+      enabled: !e.disable,
+      strategy: {
+        type: e.constant ? 'constant' : 'selective',
+        keys: Array.isArray(e.key) ? e.key : [],
+        keys_secondary: { logic: 'and_any', keys: Array.isArray(e.keysecondary) ? e.keysecondary : [] },
+        scan_depth: 'same_as_global'
+      },
+      content: String(e.content || ''),
+      position: { type: 'before_character_definition', order: Number(e.order) || 100 },
+      recursion: { prevent_incoming: !!e.preventRecursion, prevent_outgoing: !!e.excludeRecursion, delay_until: null }
+    }));
+    await window.TavernHelper.replaceWorldbook(bookName, arr);
+    return 'tavernHelper';
+  }
+  throw new Error('无法调用 SillyTavern 世界书保存接口（/scripts/world-info.js、/api/worldinfo/edit 与 TavernHelper 均不可用）');
+}
+
+export async function resolveTargetWriteBook(preferredBook = '') {
+  const cfg = loadConfig();
+  const books = await listWorldbooks();
+  const candidates = [preferredBook, cfg.editBook, cfg.selectedBook].filter(Boolean);
+  for (const c of candidates) {
+    if (!books.length || books.includes(c)) return c;
+  }
+  const active = await resolveActiveBookNames();
+  const picked = (active && active[0])
+    || books.find(n => /现代魔导学院|魔导/.test(n))
+    || books[0]
+    || '';
+  if (picked && cfg.editBook !== picked) {
+    cfg.editBook = picked;
+    cfg.selectedBook = picked;
+    saveConfig(cfg);
+  }
+  return picked;
 }
 
 export async function listWorldbooks() {
@@ -97,6 +181,10 @@ export async function loadBookData(bookName) {
       console.warn('[DarkPhone] loadWorldInfo failed:', bookName, e);
     }
   }
+  try {
+    const data = await fetchWorldInfoJson(bookName);
+    if (data && data.entries) return data;
+  } catch {}
   try {
     if (window.TavernHelper && typeof window.TavernHelper.getWorldbook === 'function') {
       const arr = await window.TavernHelper.getWorldbook(bookName);
@@ -1878,9 +1966,17 @@ function applyPatchToContent(source, anchor, replacement) {
 /* --- Native Worldbook Write Ops with Full Snapshot Undo --- */
 export async function applyWorldbookOps(bookName, ops) {
   const mod = await getWorldInfoApi();
-  if (!mod || typeof mod.saveWorldInfo !== 'function') throw new Error('当前环境无法调用 SillyTavern 世界书保存接口');
-  const data = await mod.loadWorldInfo(bookName);
-  if (!data || !data.entries) throw new Error(`无法加载世界书：${bookName}`);
+  let data = null;
+  if (mod && typeof mod.loadWorldInfo === 'function') {
+    try { data = await mod.loadWorldInfo(bookName); } catch {}
+  }
+  if (!data || !data.entries) {
+    try { data = await fetchWorldInfoJson(bookName); } catch {}
+  }
+  if (!data || !data.entries) {
+    data = await loadBookData(bookName);
+  }
+  if (!data || !data.entries) throw new Error(`无法加载世界书《${bookName}》，请先在酒馆确认该世界书存在`);
 
   const snapshot = safeClone(data);
   const logs = [];
@@ -1888,10 +1984,11 @@ export async function applyWorldbookOps(bookName, ops) {
   for (const op of ops) {
     const act = String(op.action || '').toLowerCase();
     if (act === 'create') {
-      const entry = typeof mod.createWorldInfoEntry === 'function'
+      const entry = (mod && typeof mod.createWorldInfoEntry === 'function')
         ? mod.createWorldInfoEntry(bookName, data)
         : (() => {
-            const nextUid = Math.max(0, ...Object.keys(data.entries).map(Number)) + 1;
+            const numericUids = Object.keys(data.entries).map(Number).filter(Number.isFinite);
+            const nextUid = (numericUids.length ? Math.max(0, ...numericUids) : 0) + 1;
             data.entries[nextUid] = { uid: nextUid, key: [], keysecondary: [], comment: '', content: '', constant: false, selective: true, order: 100, position: 0, disable: false };
             return data.entries[nextUid];
           })();
@@ -1945,14 +2042,13 @@ export async function applyWorldbookOps(bookName, ops) {
       const target = data.entries[op.uid];
       if (!target) { logs.push(`跳过：未找到 UID:${op.uid}`); continue; }
       const title = target.comment;
-      if (typeof mod.deleteWorldInfoEntry === 'function') await mod.deleteWorldInfoEntry(data, op.uid, { silent: true });
+      if (mod && typeof mod.deleteWorldInfoEntry === 'function') await mod.deleteWorldInfoEntry(data, op.uid, { silent: true });
       else delete data.entries[op.uid];
       logs.push(`删除条目 [${title}] (UID:${op.uid})`);
     }
   }
 
-  await mod.saveWorldInfo(bookName, data, true);
-  try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(bookName); } catch {}
+  await saveWorldInfoJson(bookName, data);
   _cachedParsed.book = '';
   _cachedWbChars.key = '';
 
@@ -1962,14 +2058,52 @@ export async function applyWorldbookOps(bookName, ops) {
   return logs;
 }
 
+export async function upsertWorldbookCharacterEntry(bookName, charName, yamlContent) {
+  const targetBook = await resolveTargetWriteBook(bookName);
+  if (!targetBook) throw new Error('未检测到可写入的世界书，请先在酒馆或【世界书工坊】挂载/选择一本世界书');
+  const data = await loadBookData(targetBook);
+  if (!data || !data.entries) throw new Error(`无法读取世界书《${targetBook}》`);
+
+  const targetComment = `角色/${charName}/基础信息`;
+  const altComment = `角色/${charName}`;
+  const entries = Object.values(data.entries).filter(Boolean);
+  const existing = entries.find(e => {
+    const cm = String(e.comment || '').split('\n')[0].trim();
+    if (cm === targetComment || cm === altComment) return true;
+    if (cm.startsWith(`角色/${charName}/`) && !cm.includes('关系')) return true;
+    return false;
+  });
+
+  if (existing) {
+    const oldKeys = Array.isArray(existing.key) ? existing.key : [];
+    const mergedKeys = [...new Set([charName, ...oldKeys].filter(Boolean))];
+    const logs = await applyWorldbookOps(targetBook, [{
+      action: 'replace',
+      uid: existing.uid,
+      comment: targetComment,
+      key: mergedKeys,
+      constant: false,
+      disable: false,
+      content: yamlContent
+    }]);
+    return { bookName: targetBook, mode: 'updated', uid: existing.uid, logs };
+  }
+
+  const logs = await applyWorldbookOps(targetBook, [{
+    action: 'create',
+    comment: targetComment,
+    key: [charName],
+    constant: false,
+    content: yamlContent
+  }]);
+  return { bookName: targetBook, mode: 'created', uid: null, logs };
+}
+
 export async function undoLastWorldbookOp() {
   const st = loadPhoneState();
   const last = st.loreUndoStack.pop();
   if (!last) throw new Error('没有可撤销的世界书修改记录');
-  const mod = await getWorldInfoApi();
-  if (!mod || typeof mod.saveWorldInfo !== 'function') throw new Error('无法调用世界书保存接口');
-  await mod.saveWorldInfo(last.bookName, last.snapshot, true);
-  try { if (typeof mod.reloadEditor === 'function') mod.reloadEditor(last.bookName); } catch {}
+  await saveWorldInfoJson(last.bookName, last.snapshot);
   savePhoneState(st);
   _cachedParsed.book = '';
   _cachedWbChars.key = '';

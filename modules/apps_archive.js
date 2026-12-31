@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
 import { readMvuVars, writeMvuVars, removeMvuCharacter } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
+import { scanWorldbookCharacters, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
 import { callDarknetLLM } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
@@ -450,7 +450,10 @@ export function renderArchiveApp(ui) {
 
         ${ch.rawYaml ? `
           <div class="dp-kv" style="margin-top:8px;max-height:240px;overflow-y:auto;white-space:pre-wrap;font-family:monospace;font-size:10.5px;color:#e2e8f0">
-            <div style="font-family:sans-serif;color:#fde68a;font-weight:700;margin-bottom:4px">完整立体 YAML 设定</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-family:sans-serif;margin-bottom:4px">
+              <span style="color:#fde68a;font-weight:700">完整立体 YAML 设定（${ch.rawYaml.length} 字）</span>
+              <button class="dp-btn emerald sm" data-act="archive-push-yaml-wb" data-name="${esc(ch.name)}" title="直接把下方已生成的 YAML 写入/更新到当前目标世界书">${ico('upload')}直接写入世界书</button>
+            </div>
 ${esc(ch.rawYaml)}
           </div>` : ''}
 
@@ -587,27 +590,78 @@ ${esc(ch.rawYaml)}
   `;
 }
 
+function buildCompactCharPromptFacts(ch) {
+  const facts = {
+    姓名: ch.name,
+    来源: Array.isArray(ch.sources) ? ch.sources.join(' / ') : (ch.source || ''),
+    年龄: ch.age || '',
+    关联关系: ch.relation || '',
+    魔导境界: ch.rank || '',
+    身份职业: ch.role || '',
+    战斗职业: ch.combatClass || '',
+    社会身份或副职: ch.socialJob || '',
+    出身家族: [ch.origin, ch.familyName].filter(Boolean).join(' · '),
+    血统人种: ch.raceLabel || '',
+    身材体型: ch.body || [ch.heightCm ? `${ch.heightCm}cm` : '', ch.bwh || '', ch.cup ? `${ch.cup}杯` : ''].filter(Boolean).join(' · '),
+    意志等级: ch.will || '',
+    性格特点: ch.personality || '',
+    五官肌发: ch.faceHair || '',
+    日常穿搭: ch.outfit || '',
+    五维名器: ch.meiki5d || '',
+    作息偶遇: ch.routine || '',
+    隐秘弱点: ch.weakness || '',
+    当前状态与好感: ch.mvuExtra || ch.favor || ''
+  };
+  if (ch.rawYaml) {
+    facts.已有设定参考摘录 = String(ch.rawYaml).slice(0, 1800);
+  }
+  return Object.fromEntries(Object.entries(facts).filter(([, v]) => String(v || '').trim() !== ''));
+}
+
+function cleanGeneratedYaml(rawText) {
+  let s = String(rawText || '').trim();
+  const fence = s.match(/^```(?:ya?ml)?\s*\r?\n([\s\S]*?)\r?\n?```$/i);
+  if (fence) s = fence[1].trim();
+  return s;
+}
+
 export async function rewriteCharacterYamlAndSave(name) {
   const list = collectUnifiedCharacters();
   const ch = list.find(x => x.name === name);
   if (!ch) throw new Error('未找到该角色档案');
   const cfg = loadConfig();
+  const compactFacts = buildCompactCharPromptFacts(ch);
   const raw = await callDarknetLLM(
     cfg.prompts.loreWriteChar,
-    `请保留下列已知角色事实，将其彻底按色情化/母猪化/极度反差重构并写为完整 YAML 设定：\n${JSON.stringify(ch, null, 2)}`,
-    { jsonMode: false, maxTokens: 3600 }
+    `请保留下列已知角色事实，将其彻底按色情化/母猪化/极度反差重构并写为完整 YAML 设定（只输出纯 YAML，不要加 markdown 代码块）：\n${JSON.stringify(compactFacts, null, 2)}`,
+    { jsonMode: false, maxTokens: Math.max(5200, Number(cfg.maxTokens) || 5200) }
   );
-  const yaml = String(raw || '').trim();
+  const yaml = cleanGeneratedYaml(raw);
+  if (!yaml) throw new Error('AI 未返回有效的 YAML 文本');
   upsertCharacterArchive({ name, rawYaml: yaml });
 
-  const book = cfg.editBook || cfg.selectedBook;
-  if (book) {
-    try {
-      await applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content: yaml }]);
-      return { yaml, wroteBook: book };
-    } catch {}
+  const targetBook = await resolveTargetWriteBook();
+  if (!targetBook) {
+    return { yaml, wroteBook: '', writeError: '未检测到可写入的世界书（请先在酒馆绑定世界书或在【世界书工坊】选定目标写入书）' };
   }
-  return { yaml, wroteBook: '' };
+  try {
+    const res = await upsertWorldbookCharacterEntry(targetBook, name, yaml);
+    await preloadWorldbookCharacters(true);
+    return { yaml, wroteBook: res.bookName, writeMode: res.mode, writeError: '' };
+  } catch (e) {
+    return { yaml, wroteBook: '', writeError: e?.message || String(e), bookAttempted: targetBook };
+  }
+}
+
+export async function pushExistingYamlToWorldbook(name) {
+  const list = collectUnifiedCharacters();
+  const ch = list.find(x => x.name === name);
+  const st = loadPhoneState();
+  const yaml = cleanGeneratedYaml(ch?.rawYaml || st.characterArchive?.[name]?.rawYaml || '');
+  if (!yaml) throw new Error('该角色还没有已生成的 YAML 设定，请先点击「母猪化YAML扩写写世界书」');
+  const res = await upsertWorldbookCharacterEntry('', name, yaml);
+  await preloadWorldbookCharacters(true);
+  return res;
 }
 
 export function saveCharacterMedia(name, imgId, asAvatar = false) {

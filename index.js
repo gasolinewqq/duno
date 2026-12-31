@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.6 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.7 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -29,7 +29,7 @@ import {
 } from './modules/apps_darknet.js';
 import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
-  preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushArchiveCharToMvu, removeArchiveCharFromMvu,
+  preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushExistingYamlToWorldbook, pushArchiveCharToMvu, removeArchiveCharFromMvu,
   matchesArchiveTriState, batchRefreshCharacterNaiPrompts
 } from './modules/apps_archive.js';
 import {
@@ -1872,9 +1872,21 @@ async function handleAction(el) {
   }
   if (act === 'archive-rewrite-yaml') {
     const nm = el.dataset.name;
-    await runBusy(`正在按母猪化立体 YAML 扩写【${nm}】...`, async () => {
+    await runBusy(`正在按母猪化立体 YAML 扩写【${nm}】并写入世界书...`, async () => {
       const res = await rewriteCharacterYamlAndSave(nm);
-      showToast(res.wroteBook ? `【${nm}】完整母猪化 YAML 已存入档案库并写入《${res.wroteBook}》！` : `【${nm}】完整母猪化 YAML 已存入档案库！`);
+      if (res.wroteBook) {
+        showToast(`✅ 【${nm}】母猪化 YAML 已${res.writeMode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.wroteBook}》！`);
+      } else {
+        showToast(`⚠️ 【${nm}】YAML 已存入手机档案库，但写入世界书失败：${res.writeError || '未知原因'}`);
+      }
+    });
+    return;
+  }
+  if (act === 'archive-push-yaml-wb') {
+    const nm = el.dataset.name;
+    await runBusy(`正在把【${nm}】已有 YAML 写入/同步到世界书...`, async () => {
+      const res = await pushExistingYamlToWorldbook(nm);
+      showToast(`✅ 【${nm}】YAML 已${res.mode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.bookName}》！`);
     });
     return;
   }
@@ -3617,7 +3629,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.6)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.7)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4126,7 +4138,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.6] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.7] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

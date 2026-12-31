@@ -6,7 +6,7 @@ import { avatarHtml } from './apps_archive.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
 
 export const MARKET_CATALOG = [
   { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
@@ -1290,12 +1290,15 @@ export async function writeIntelToWorldbook(name) {
   const info = sd.暗网情报库 && sd.暗网情报库[name];
   if (!info) throw new Error('未找到该情报档案');
   const cfg = loadConfig();
-  const book = cfg.editBook || cfg.selectedBook;
+  const book = await resolveTargetWriteBook();
   if (!book) throw new Error('请先在「世界书工坊」选定目标写入世界书');
-  const content = (info.YAML设定 && String(info.YAML设定).includes('Basic_Info'))
+  let content = (info.YAML设定 && String(info.YAML设定).includes('Basic_Info'))
     ? String(info.YAML设定).trim()
-    : String(await callDarknetLLM(cfg.prompts.loreWriteChar, `人物姓名：${name}\n完整情报：${JSON.stringify(info, null, 2)}`, { jsonMode: false, maxTokens: 3600 })).trim();
-  return applyWorldbookOps(book, [{ action: 'create', comment: `角色/${name}/基础信息`, key: [name], constant: false, content }]);
+    : String(await callDarknetLLM(cfg.prompts.loreWriteChar, `人物姓名：${name}\n完整情报：${JSON.stringify(info, null, 2)}`, { jsonMode: false, maxTokens: Math.max(5200, Number(cfg.maxTokens) || 5200) })).trim();
+  const fence = content.match(/^```(?:ya?ml)?\s*\r?\n([\s\S]*?)\r?\n?```$/i);
+  if (fence) content = fence[1].trim();
+  const res = await upsertWorldbookCharacterEntry(book, name, content);
+  return res.logs;
 }
 
 export async function generateIntelPortrait(name, customPrompt = '') {
