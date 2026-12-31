@@ -417,13 +417,28 @@ function normalizeState(raw) {
     wardrobeItems: Array.isArray(r.wardrobeItems) ? r.wardrobeItems : [],
     wardrobeMixSlots: r.wardrobeMixSlots && typeof r.wardrobeMixSlots === 'object' ? r.wardrobeMixSlots : {},
     deduceState: r.deduceState && typeof r.deduceState === 'object' ? r.deduceState : null,
+    deduceModeStates: (r.deduceModeStates && typeof r.deduceModeStates === 'object') ? {
+      bounty: r.deduceModeStates.bounty && typeof r.deduceModeStates.bounty === 'object' ? r.deduceModeStates.bounty : null,
+      character: r.deduceModeStates.character && typeof r.deduceModeStates.character === 'object' ? r.deduceModeStates.character : null,
+      story: r.deduceModeStates.story && typeof r.deduceModeStates.story === 'object' ? r.deduceModeStates.story : null
+    } : null,
     deduceGuide: r.deduceGuide && typeof r.deduceGuide === 'object' ? r.deduceGuide : null,
+    deduceModeGuides: (r.deduceModeGuides && typeof r.deduceModeGuides === 'object') ? {
+      bounty: r.deduceModeGuides.bounty && typeof r.deduceModeGuides.bounty === 'object' ? r.deduceModeGuides.bounty : null,
+      character: r.deduceModeGuides.character && typeof r.deduceModeGuides.character === 'object' ? r.deduceModeGuides.character : null,
+      story: r.deduceModeGuides.story && typeof r.deduceModeGuides.story === 'object' ? r.deduceModeGuides.story : null
+    } : null,
     deduceConfig: r.deduceConfig && typeof r.deduceConfig === 'object' ? {
       mode: ['bounty', 'character', 'story'].includes(r.deduceConfig.mode) ? r.deduceConfig.mode : 'bounty',
       selectedChars: Array.isArray(r.deduceConfig.selectedChars) ? r.deduceConfig.selectedChars : [],
       supportChars: Array.isArray(r.deduceConfig.supportChars) ? r.deduceConfig.supportChars : [],
-      storySeed: String(r.deduceConfig.storySeed || '')
-    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '' },
+      storySeed: String(r.deduceConfig.storySeed || ''),
+      focusByMode: r.deduceConfig.focusByMode && typeof r.deduceConfig.focusByMode === 'object' ? {
+        bounty: String(r.deduceConfig.focusByMode.bounty || ''),
+        character: String(r.deduceConfig.focusByMode.character || ''),
+        story: String(r.deduceConfig.focusByMode.story || '')
+      } : { bounty: '', character: '', story: '' }
+    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', focusByMode: { bounty: '', character: '', story: '' } },
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],

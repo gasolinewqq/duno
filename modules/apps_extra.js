@@ -640,25 +640,133 @@ export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性�
 export function getDeduceConfig(stArg = null) {
   const st = stArg || loadPhoneState();
   const c = st.deduceConfig && typeof st.deduceConfig === 'object' ? st.deduceConfig : {};
+  const fb = c.focusByMode && typeof c.focusByMode === 'object' ? c.focusByMode : {};
   return {
     mode: ['bounty', 'character', 'story'].includes(c.mode) ? c.mode : 'bounty',
     selectedChars: Array.isArray(c.selectedChars) ? c.selectedChars.filter(Boolean) : [],
     supportChars: Array.isArray(c.supportChars) ? c.supportChars.filter(Boolean) : [],
-    storySeed: String(c.storySeed || '')
+    storySeed: String(c.storySeed || ''),
+    focusByMode: {
+      bounty: String(fb.bounty || ''),
+      character: String(fb.character || ''),
+      story: String(fb.story || '')
+    }
   };
 }
 
 export function saveDeduceConfig(patch = {}) {
   const st = loadPhoneState();
   const cur = getDeduceConfig(st);
+  const nextFocusByMode = { ...cur.focusByMode };
+  if (patch.focusByMode && typeof patch.focusByMode === 'object') {
+    for (const k of ['bounty', 'character', 'story']) {
+      if (patch.focusByMode[k] !== undefined) nextFocusByMode[k] = String(patch.focusByMode[k]);
+    }
+  }
   st.deduceConfig = {
     mode: ['bounty', 'character', 'story'].includes(patch.mode) ? patch.mode : cur.mode,
     selectedChars: Array.isArray(patch.selectedChars) ? [...new Set(patch.selectedChars.filter(Boolean))] : cur.selectedChars,
     supportChars: Array.isArray(patch.supportChars) ? [...new Set(patch.supportChars.filter(Boolean))] : cur.supportChars,
-    storySeed: patch.storySeed !== undefined ? String(patch.storySeed) : cur.storySeed
+    storySeed: patch.storySeed !== undefined ? String(patch.storySeed) : cur.storySeed,
+    focusByMode: nextFocusByMode
   };
   savePhoneState(st);
   return st.deduceConfig;
+}
+
+function normalizeDeduceMode(modeArg, stArg = null) {
+  if (['bounty', 'character', 'story'].includes(modeArg)) return modeArg;
+  return getDeduceConfig(stArg).mode;
+}
+
+function ensureDeduceModeBuckets(st) {
+  if (!st.deduceModeStates || typeof st.deduceModeStates !== 'object') {
+    st.deduceModeStates = { bounty: null, character: null, story: null };
+    // Seamless migration: preserve existing single-slot deduceState under its originating mode (default bounty)
+    if (st.deduceState && typeof st.deduceState === 'object') {
+      const legacyMode = ['bounty', 'character', 'story'].includes(st.deduceState.mode)
+        ? st.deduceState.mode
+        : (['bounty', 'character', 'story'].includes(st.deduceConfig?.mode) ? st.deduceConfig.mode : 'bounty');
+      st.deduceModeStates[legacyMode] = { ...st.deduceState, mode: legacyMode };
+    }
+  }
+  if (!st.deduceModeGuides || typeof st.deduceModeGuides !== 'object') {
+    st.deduceModeGuides = { bounty: null, character: null, story: null };
+    if (st.deduceGuide && typeof st.deduceGuide === 'object') {
+      const legacyGuideMode = ['bounty', 'character', 'story'].includes(st.deduceGuide.mode)
+        ? st.deduceGuide.mode
+        : (['bounty', 'character', 'story'].includes(st.deduceConfig?.mode) ? st.deduceConfig.mode : 'bounty');
+      st.deduceModeGuides[legacyGuideMode] = { ...st.deduceGuide, mode: legacyGuideMode };
+    }
+  }
+}
+
+export function getDeduceModeState(stArg = null, modeArg = null) {
+  const st = stArg || loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const mode = normalizeDeduceMode(modeArg, st);
+  const cur = st.deduceModeStates[mode];
+  return (cur && typeof cur === 'object') ? cur : {};
+}
+
+export function setDeduceModeState(st, modeArg, nextState) {
+  ensureDeduceModeBuckets(st);
+  const mode = normalizeDeduceMode(modeArg, st);
+  const val = nextState ? { ...nextState, mode } : null;
+  st.deduceModeStates[mode] = val;
+  if (getDeduceConfig(st).mode === mode) {
+    st.deduceState = val;
+  }
+  return val;
+}
+
+export function getDeduceModeSummary(stArg = null, modeArg = 'bounty') {
+  const st = stArg || loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const mode = normalizeDeduceMode(modeArg, st);
+  const ds = st.deduceModeStates[mode] || null;
+  const g = st.deduceModeGuides[mode] || null;
+  const routeCount = Array.isArray(ds?.routesData?.推演路线) ? ds.routesData.推演路线.length : 0;
+  const stageCount = Array.isArray(ds?.expanded?.分段列表) ? ds.expanded.分段列表.length : (ds?.expanded ? 1 : 0);
+  const activeGuide = st.deduceGuide && st.deduceGuide.active ? st.deduceGuide : null;
+  const isInjecting = !!(activeGuide && normalizeDeduceMode(activeGuide.mode, st) === mode);
+  const savedGuide = (g && Array.isArray(g.stages) && g.stages.length) ? g : null;
+  return {
+    mode,
+    hasData: routeCount > 0 || stageCount > 0 || !!(ds && ds.rawText),
+    routeCount,
+    stageCount,
+    title: ds?.expanded?.细纲标题 || ds?.routesData?.推演路线?.[ds?.activeRouteIdx]?.路线名 || '',
+    isInjecting,
+    guideProgress: isInjecting
+      ? `${(Number(activeGuide.currentIdx) || 0) + 1}/${activeGuide.stages?.length || 1}幕`
+      : (savedGuide ? `${(Number(savedGuide.currentIdx) || 0) + 1}/${savedGuide.stages.length}幕(挂起)` : '')
+  };
+}
+
+export function switchActiveGuideToMode(modeArg) {
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const targetMode = normalizeDeduceMode(modeArg, st);
+  // Park currently running guide into its own mode slot first (so its currentIdx & stages are NEVER lost)
+  if (st.deduceGuide && st.deduceGuide.active) {
+    const curMode = normalizeDeduceMode(st.deduceGuide.mode, st);
+    st.deduceModeGuides[curMode] = { ...st.deduceGuide, mode: curMode, active: true };
+  }
+  const saved = st.deduceModeGuides[targetMode];
+  if (saved && Array.isArray(saved.stages) && saved.stages.length) {
+    st.deduceGuide = { ...saved, mode: targetMode, active: true, paused: false };
+    st.deduceModeGuides[targetMode] = { ...st.deduceGuide };
+    savePhoneState(st);
+    syncDeduceGuideInjection(st.deduceGuide);
+    return st.deduceGuide;
+  }
+  // If that mode has expanded blueprint but no parked guide yet, start from act 0
+  const ds = st.deduceModeStates[targetMode];
+  if (ds && ds.expanded) {
+    return startDeduceGuideFromExpanded(0, targetMode);
+  }
+  throw new Error(`「${(DEDUCE_MODE_META[targetMode] || {}).label || targetMode}」还没有已展开的细纲，请先展开该模式的幕数后再切换引导`);
 }
 
 function summarizeSelectedCharacters(names = [], sd = {}) {
@@ -697,7 +805,8 @@ export function buildDeduceContextPayload(extraFocus = '') {
   const lwbArcs = Array.isArray(lwb?.arcs) ? lwb.arcs.slice(0, 4) : [];
 
   const mvuRoutes = Array.isArray(sd.系统推演?.平行路线) ? sd.系统推演.平行路线 : [];
-  const prevDeduced = Array.isArray(st.deduceState?.routesData?.推演路线) ? st.deduceState.routesData.推演路线 : [];
+  const curModeState = getDeduceModeState(st, dCfg.mode);
+  const prevDeduced = Array.isArray(curModeState?.routesData?.推演路线) ? curModeState.routesData.推演路线 : [];
   const forbiddenRoutes = [
     ...mvuRoutes.map(rt => typeof rt === 'string'
       ? { 来源: 'MVU状态栏已有路线', 摘要: rt.slice(0, 140) }
@@ -889,18 +998,27 @@ function formatSingleStageCopyText(seg, si, title = '') {
   return lines.join('\n').trim();
 }
 
-export function renderExpandedBlueprintHtml(expanded, uiState = {}) {
-  if (!expanded) return `<div class="dp-empty">尚未展开细纲，请先在系统推演中选择一条战略路线并展开 120 帧 4K 导演细纲。</div>`;
+export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = null) {
+  if (!expanded) return `<div class="dp-empty">尚未展开细纲，请先在当前模式中选择一条战略路线并展开 120 帧 4K 导演细纲。</div>`;
   const stages = Array.isArray(expanded.分段列表) ? expanded.分段列表 : [];
   const st = loadPhoneState();
-  const guide = st.deduceGuide;
-  const guideActive = !!(guide && guide.active);
-  const collapsedStages = uiState.deduceCollapsedStages || {};
+  const mode = normalizeDeduceMode(modeArg, st);
+  const modeMeta = DEDUCE_MODE_META[mode] || DEDUCE_MODE_META.bounty;
+  const activeGuide = st.deduceGuide && st.deduceGuide.active ? st.deduceGuide : null;
+  const activeGuideMode = activeGuide ? normalizeDeduceMode(activeGuide.mode, st) : '';
+  const isThisModeGuideActive = !!(activeGuide && activeGuideMode === mode);
+  const parkedGuide = (!isThisModeGuideActive && st.deduceModeGuides?.[mode] && Array.isArray(st.deduceModeGuides[mode].stages) && st.deduceModeGuides[mode].stages.length)
+    ? st.deduceModeGuides[mode]
+    : null;
+  const otherActiveGuide = (activeGuide && activeGuideMode !== mode) ? activeGuide : null;
+  const guide = isThisModeGuideActive ? activeGuide : null;
+  const guideActive = isThisModeGuideActive;
+  const collapsedStages = (uiState.deduceCollapsedStagesByMode && uiState.deduceCollapsedStagesByMode[mode]) || uiState.deduceCollapsedStages || {};
   return `
     <div class="dp-card-head" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
       <div style="min-width:0;flex:1 1 180px">
         <div class="dp-card-title" style="color:#fbcfe8">${esc(expanded.细纲标题 || '120帧4K导演细纲')}</div>
-        <div class="dp-sub">已按《120帧性爱导演细纲编写指南》× 微链/链中链 拆解为 ${stages.length || 1} 幕跨天长线剧本</div>
+        <div class="dp-sub">专属空间：<b>${esc(modeMeta.label)}</b> · 已拆解为 ${stages.length || 1} 幕跨天长线剧本（与其它模式完全独立，互不覆盖）</div>
       </div>
       <div class="dp-row" style="gap:5px">
         <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-deduce-expanded-all">${ico('copy')}复制整套细纲</button>
@@ -911,17 +1029,24 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}) {
     <div class="dp-kv" style="margin-bottom:9px;border-color:rgba(244,114,182,0.48);background:linear-gradient(135deg,rgba(244,114,182,0.12),rgba(167,139,250,0.08))">
       <div style="display:flex;flex-direction:column;gap:7px">
         <div style="min-width:0">
-          <div style="font-weight:700;color:#fde68a;font-size:12px">🎬 正文分幕悬浮引导注入（双槽模式）</div>
-          <div class="dp-sub" style="margin-top:2px">开启后自动收起手机进入酒馆正文界面，弹出可拖动悬浮小窗，并向正文恒定注入<b>【任务详情与相关人物】</b> + <b>【当前第 N 幕导演锚定词】</b>！</div>
+          <div style="font-weight:700;color:#fde68a;font-size:12px">🎬 正文分幕悬浮引导注入（${esc(modeMeta.label)} 独立轨）</div>
+          <div class="dp-sub" style="margin-top:2px">
+            ${otherActiveGuide
+              ? `当前悬浮窗正在跑 <b>${esc((DEDUCE_MODE_META[activeGuideMode] || {}).label || activeGuideMode)}</b>（第 ${(Number(otherActiveGuide.currentIdx) || 0) + 1}/${otherActiveGuide.stages?.length || 1} 幕）；切到本模式引导时，对方进度会自动挂起保存，随时可切回！`
+              : `开启后自动收起手机进入酒馆正文界面，弹出可拖动悬浮小窗；切换其它模式推演时本轨幕数与进度永久保留！`}
+          </div>
         </div>
         <div class="dp-row" style="gap:6px;width:100%">
           ${guideActive ? `
             <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-show">📺 进入正文悬浮窗 (${(guide.currentIdx || 0) + 1}/${guide.stages?.length || 1}幕)</button>
-            <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 重启引导</button>
+            <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 重启本轨</button>
             <button class="dp-btn danger sm" data-act="deduce-guide-stop">⏹ 停止</button>
+          ` : (parkedGuide ? `
+            <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-switch-mode" data-val="${mode}">▶ 恢复本模式引导（续第 ${(Number(parkedGuide.currentIdx) || 0) + 1}/${parkedGuide.stages.length} 幕）</button>
+            <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 从第1幕重开</button>
           ` : `
-            <button class="dp-btn primary sm full" data-act="deduce-guide-start" data-idx="0">▶ 开启悬浮引导并进入正文（恒定任务+第1幕注入）</button>
-          `}
+            <button class="dp-btn primary sm full" data-act="deduce-guide-start" data-idx="0">▶ 启用「${esc(modeMeta.label)}」悬浮引导（自动挂起其它模式进度）</button>
+          `)}
         </div>
       </div>
     </div>
@@ -1037,26 +1162,35 @@ export function renderDeduceApp(ui) {
   const st = loadPhoneState();
   const cfg = loadConfig();
   const dCfg = getDeduceConfig(st);
+  const curMode = dCfg.mode;
   const ded = sd.系统推演 || {};
   const core = (sd.魔核 && sd.魔核.异界纯阳魔核) || {};
   const mvuRoutes = Array.isArray(ded.平行路线) ? ded.平行路线 : [];
-  const dState = st.deduceState || {};
-  const routesData = ui.deduceData || dState.routesData || null;
-  const adviceText = ui.deduceAdvice || dState.rawText || '';
+  const dState = getDeduceModeState(st, curMode);
+  const routesData = dState.routesData || null;
+  const adviceText = dState.rawText || '';
   const activeRouteIdx = Number.isInteger(dState.activeRouteIdx) ? dState.activeRouteIdx : -1;
   const expanded = dState.expanded || null;
   const chatHist = Array.isArray(dState.chatHistory) ? dState.chatHistory : [];
   const ctxCount = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const activeBounties = collectActiveBountiesDetail(sd, st);
   const compH = Math.max(48, Math.min(360, Number(ui.composerHeight || cfg.composerHeight) || 88));
-  const collapsedRoutes = ui.deduceCollapsedRoutes || {};
+  const collapsedRoutes = (ui.deduceCollapsedRoutesByMode && ui.deduceCollapsedRoutesByMode[curMode]) || {};
   const routeList = (routesData && Array.isArray(routesData.推演路线)) ? routesData.推演路线 : [];
   const allRoutesCollapsed = routeList.length > 0 && routeList.every((_, i) => !!collapsedRoutes[i]);
-  const modeMeta = DEDUCE_MODE_META[dCfg.mode] || DEDUCE_MODE_META.bounty;
+  const modeMeta = DEDUCE_MODE_META[curMode] || DEDUCE_MODE_META.bounty;
+  const modeSummaries = {
+    bounty: getDeduceModeSummary(st, 'bounty'),
+    character: getDeduceModeSummary(st, 'character'),
+    story: getDeduceModeSummary(st, 'story')
+  };
+  const focusVal = (ui.deduceFocusByMode && ui.deduceFocusByMode[curMode] !== undefined)
+    ? ui.deduceFocusByMode[curMode]
+    : (dCfg.focusByMode?.[curMode] || '');
 
   // Searchable character picker list for free modes
   const charQuery = String(ui.deduceCharSearch || '').trim().toLowerCase();
-  const allChars = (dCfg.mode !== 'bounty')
+  const allChars = (curMode !== 'bounty')
     ? collectUnifiedCharacters().filter(c => {
       if (!c || !c.name) return false;
       if (!charQuery) return true;
@@ -1068,18 +1202,42 @@ export function renderDeduceApp(ui) {
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div style="min-width:0;flex:1">
-          <div class="dp-card-title">系统推演 · 三模式参谋 × 120帧4K导演室</div>
-          <div class="dp-sub">已读正文最近 <b style="color:#bae6fd">${ctxCount} 条</b> + 小白X记忆 + 每次性交拆 <b>2~3幕</b> + 每幕 <b>6~7条恶俗微链</b> + 结尾留 <b>离去/继续</b> 选择。</div>
+          <div class="dp-card-title">系统推演 · 三轨独立导演室</div>
+          <div class="dp-sub">三个模式各自独立存档（路线/幕数/讨论/悬浮引导进度互不覆盖），随时来回切换！已读正文最近 <b style="color:#bae6fd">${ctxCount} 条</b>。</div>
         </div>
         <span class="dp-badge ${sd.学园?.危机程度 === '致命' || sd.学园?.危机程度 === '危险' ? 'danger' : 'emerald'}" style="flex:0 0 auto">${esc(sd.学园?.危机程度 || '安全')}</span>
       </div>
 
-      <div class="dp-mode-tabs" role="tablist" aria-label="系统推演模式">
-        ${Object.values(DEDUCE_MODE_META).map(m => `
-          <button type="button" class="dp-mode-tab ${dCfg.mode === m.id ? 'active' : ''}" data-act="deduce-set-mode" data-val="${m.id}">${esc(m.label)}</button>
-        `).join('')}
+      <div class="dp-mode-tabs" role="tablist" aria-label="系统推演三轨独立空间">
+        ${Object.values(DEDUCE_MODE_META).map(m => {
+          const sum = modeSummaries[m.id];
+          const badgeTxt = sum.isInjecting
+            ? `●引导 ${sum.guideProgress}`
+            : (sum.stageCount > 0 ? `${sum.stageCount}幕已存` : (sum.routeCount > 0 ? `${sum.routeCount}路` : '空'));
+          return `
+            <button type="button" class="dp-mode-tab ${curMode === m.id ? 'active' : ''}" data-act="deduce-set-mode" data-val="${m.id}" style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 4px">
+              <span>${esc(m.label)}</span>
+              <span style="font-size:9.5px;font-weight:600;opacity:${sum.hasData || sum.isInjecting ? '0.96' : '0.6'};color:${sum.isInjecting ? '#34d399' : (sum.stageCount > 0 ? '#fde68a' : 'inherit')}">${esc(badgeTxt)}</span>
+            </button>
+          `;
+        }).join('')}
       </div>
-      <div class="dp-sub" style="margin-bottom:6px;color:#cbd5e1">${esc(modeMeta.desc)}</div>
+      <div class="dp-sub" style="margin-bottom:6px;color:#cbd5e1">当前工作区：<b>${esc(modeMeta.label)}</b> — ${esc(modeMeta.desc)}</div>
+
+      <div class="dp-kv" style="margin:6px 0;padding:6px 8px;display:flex;flex-direction:column;gap:4px;border-color:rgba(167,139,250,0.34)">
+        <div style="font-size:10.5px;color:#c4b5fd;font-weight:700">🗂 三轨独立槽位总览（切模式绝不覆盖其它模式已推好的路线与幕数）</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">
+          ${Object.values(DEDUCE_MODE_META).map(m => {
+            const sum = modeSummaries[m.id];
+            const isCur = curMode === m.id;
+            return `
+              <button type="button" class="dp-btn sm ${isCur ? 'primary' : ''}" style="font-size:10px;padding:3px 7px;flex:1 1 92px;justify-content:center" data-act="deduce-set-mode" data-val="${m.id}" title="${esc(sum.title || '点击进入该模式独立界面')}">
+                ${esc(m.label.split(' ')[0])} ${sum.stageCount > 0 ? `${sum.stageCount}幕` : (sum.routeCount > 0 ? `${sum.routeCount}路` : '未推')}${sum.isInjecting ? '🟢' : (sum.guideProgress ? '⏸' : '')}
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
 
       ${dCfg.mode === 'bounty' ? `
         <div class="dp-kv" style="margin-top:6px">
@@ -1121,19 +1279,19 @@ export function renderDeduceApp(ui) {
       ` : ''}
 
       <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">可选补充方向（已内置：恶俗大脑重构 × 每次性交2~3幕 × 每幕6~7条微链 × 反千篇一律）</span>
-        <input class="dp-input" id="dp-deduce-focus" value="${esc(ui.deduceFocus || '')}" placeholder="如：重点写丝袜/校服破绽与嘴硬反差、不要套上一场姿势、加入突击查岗刺激">
+        <span class="dp-label">可选补充方向（仅作用于「${esc(modeMeta.label)}」）</span>
+        <input class="dp-input" id="dp-deduce-focus" value="${esc(focusVal)}" placeholder="如：重点写丝袜/校服破绽与嘴硬反差、不要套上一场姿势、加入突击查岗刺激">
       </div>
       <div class="dp-row" style="gap:6px">
-        <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演 4 条多场次路线</button>
-        <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce" title="直接进入占满屏幕的导演室全屏讨论工作台">🖥️ 全屏讨论</button>
+        <button class="dp-btn primary" style="flex:1 1 200px" data-act="deduce-analyze">${ico('compass')}第1步：推演「${esc(modeMeta.label)}」4条路线</button>
+        <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce" title="进入当前模式占满屏幕的导演室全屏讨论工作台">🖥️ 全屏讨论</button>
       </div>
     </div>
 
     ${(routesData || adviceText) ? `
       <div class="dp-card gold">
         <div class="dp-card-head" style="margin-bottom:8px">
-          <div class="dp-card-title" style="color:#fde68a;flex:1 1 180px">第1步：多阶段战略选路（${routeList.length || 0} 条平行路线）</div>
+          <div class="dp-card-title" style="color:#fde68a;flex:1 1 180px">${esc(modeMeta.label)} · 第1步多阶段选路（${routeList.length || 0} 条）</div>
           <div class="dp-row" style="gap:5px">
             ${routeList.length ? `<button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-all-routes">${allRoutesCollapsed ? '📂 展开全部路线' : '📁 折叠全部路线'}</button>` : ''}
             <button class="dp-btn emerald sm" data-act="copy-text" data-from-id="dp-deduce-copy-buf">${ico('copy')}复制全部</button>
@@ -1200,7 +1358,7 @@ export function renderDeduceApp(ui) {
 
     ${expanded ? `
       <div class="dp-card accent">
-        ${renderExpandedBlueprintHtml(expanded, ui)}
+        ${renderExpandedBlueprintHtml(expanded, ui, curMode)}
 
         <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--dp-line)">
           <div class="dp-row" style="justify-content:space-between;margin-bottom:8px;gap:6px">
@@ -1249,7 +1407,7 @@ export function renderDeduceApp(ui) {
 
 export async function apiAnalyzeDeduce(extraFocus = '') {
   const cfg = loadConfig();
-  const { payload } = buildDeduceContextPayload(extraFocus);
+  const { mode, payload } = buildDeduceContextPayload(extraFocus);
   const raw = await callDarknetLLM(
     cfg.prompts.deduce,
     JSON.stringify(payload),
@@ -1258,21 +1416,24 @@ export async function apiAnalyzeDeduce(extraFocus = '') {
   const parsed = extractJsonBlock(raw);
   const st = loadPhoneState();
   if (parsed && Array.isArray(parsed.推演路线)) {
-    st.deduceState = { routesData: parsed, rawText: formatDeduceMarkdown(parsed), activeRouteIdx: -1, expanded: null, chatHistory: [] };
+    const nextSlot = { mode, routesData: parsed, rawText: formatDeduceMarkdown(parsed), activeRouteIdx: -1, expanded: null, chatHistory: [] };
+    setDeduceModeState(st, mode, nextSlot);
     savePhoneState(st);
-    return { structured: parsed, markdown: st.deduceState.rawText };
+    return { mode, structured: parsed, markdown: nextSlot.rawText };
   }
   const md = String(raw || '').trim();
-  st.deduceState = { routesData: null, rawText: md, activeRouteIdx: -1, expanded: null, chatHistory: [] };
+  const nextSlot = { mode, routesData: null, rawText: md, activeRouteIdx: -1, expanded: null, chatHistory: [] };
+  setDeduceModeState(st, mode, nextSlot);
   savePhoneState(st);
-  return { structured: null, markdown: md };
+  return { mode, structured: null, markdown: md };
 }
 
-export async function apiExpandDeduceRoute(idx) {
+export async function apiExpandDeduceRoute(idx, modeArg = null) {
   const st = loadPhoneState();
-  const dState = st.deduceState || {};
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = { ...getDeduceModeState(st, mode) };
   const route = dState.routesData?.推演路线?.[idx];
-  if (!route) throw new Error('请先生成第 1 步的多阶段战略路线');
+  if (!route) throw new Error('请先生成当前模式第 1 步的多阶段战略路线');
   const cfg = loadConfig();
   const { payload } = buildDeduceContextPayload();
   const ruleDigest = await loadDirectorRuleDigest();
@@ -1288,24 +1449,30 @@ export async function apiExpandDeduceRoute(idx) {
   if (!parsed.导演细纲 && Array.isArray(parsed.分段列表)) {
     parsed.导演细纲 = parsed.分段列表.map(s => `${s.阶段名 || ''}：${s['120帧4K分拍细纲'] || ''}`).join('\n\n');
   }
+  dState.mode = mode;
   dState.activeRouteIdx = idx;
   dState.expanded = parsed;
   dState.chatHistory = parsed.编剧讨论回应 ? [{ role: 'assistant', text: parsed.编剧讨论回应, revised: true }] : [];
-  st.deduceState = dState;
-  savePhoneState(st);
+  const stSave = loadPhoneState();
+  setDeduceModeState(stSave, mode, dState);
+  savePhoneState(stSave);
   return dState;
 }
 
-async function runDeduceChatFromHistory(opts = {}) {
+async function runDeduceChatFromHistory(opts = {}, modeArg = null) {
   const cfg = loadConfig();
   const st = loadPhoneState();
-  const dState = st.deduceState || { routesData: null, rawText: '', activeRouteIdx: -1, expanded: null, chatHistory: [] };
+  const mode = normalizeDeduceMode(modeArg, st);
+  const curSlot = getDeduceModeState(st, mode);
+  const dState = Object.keys(curSlot).length
+    ? { ...curSlot, mode }
+    : { mode, routesData: null, rawText: '', activeRouteIdx: -1, expanded: null, chatHistory: [] };
   if (!Array.isArray(dState.chatHistory)) dState.chatHistory = [];
 
   const histSnapshot = dState.chatHistory.filter(m => !m.pending && !m.error);
   const assistantIdx = dState.chatHistory.length;
   dState.chatHistory.push({ role: 'assistant', text: '', pending: true });
-  st.deduceState = dState;
+  setDeduceModeState(st, mode, dState);
   savePhoneState(st);
   if (opts.onUpdate) opts.onUpdate({ assistantIdx, text: '', done: false });
 
@@ -1318,9 +1485,9 @@ async function runDeduceChatFromHistory(opts = {}) {
     const sys = [
       cfg.prompts.deduceExpand,
       ruleDigest ? `=== 当前世界书权威规则参考 ===\n${ruleDigest}` : '',
-      `【当前为导演室全屏多轮讨论与改稿模式 · 最高总纲铁律】
-0. 【绝对铁律 · 绝不温和 × 跨天多次性爱叠破25堕落】：你给出的任何讨论建议、微链方案和改写细纲，落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——一切围绕「不择手段提升好感 → 尽快推倒开操 → 通过好几天、好几次换花样的反复性爱开发把目标堕落值实打实推到 25 以上压碎羞耻心 → 顺利完成暗网任务」展开！注意堕落值不易上升，严禁急于求成强行一天一次就通关；同时绝对禁止温和、绝对禁止纯爱清水与软绵绵妥协！
-1. 玩家可能在与你探讨如何不择手段刷好感开操、如何用黑市道具/把柄/CAD暗频轰穿25堕落门槛、微链/链中链设计，或直接要求你修改当前的 120 帧 4K 分幕细纲与各幕提示词。
+      `【当前为导演室全屏多轮讨论与改稿模式（独立轨：${(DEDUCE_MODE_META[mode] || {}).label || mode}）· 最高总纲铁律】
+0. 【绝对铁律 · 绝不温和】：你给出的任何讨论建议、微链方案和改写细纲，落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构！${mode === 'bounty' ? '当前为任务攻坚模式：一切围绕不择手段提升好感 → 尽快推倒开操 → 跨天多次换花样性爱叠破 25+ 堕落完成委托。' : '当前为非委托自由模式：严禁硬绑暗网委托与堕落25验收线，纯粹围绕当前模式设定的人物或自由剧情推进！'}
+1. 玩家可能在与你探讨如何设计剧情、道具/把柄/CAD暗频、微链/链中链细节，或直接要求你修改当前的 120 帧 4K 分幕细纲与各幕提示词。
 2. 先用狠辣直白、有肉欲张力的简体中文直接回应玩家的想法，给出你的恶俗导演方案、微链建议或修改说明。
 3. **当玩家要求修改/重排/补全当前细纲或分幕提示词时**（或尚未展开细纲但玩家明确让你写一份完整分幕细纲时），在回复末尾附上一个 \`\`\`json\`\`\` 代码块，输出更新后的完整结构化细纲 JSON（含 \`细纲标题\`、\`微链总控架构\`、\`导演细纲\`、\`分段列表\`[每幕含 \`阶段名\`/\`预计回合\`/\`推进目标与所需物品\`/\`120帧4K分拍细纲\`/\`行动指令版\`/\`导演细纲锚定版\`]），系统会自动解析并即时刷新细纲面板！
 4. 如果玩家只是纯讨论构思、比较方案、还没定稿，直接自然对话即可，不必强行输出 JSON 块。`
@@ -1333,7 +1500,7 @@ async function runDeduceChatFromHistory(opts = {}) {
     }
 
     const tailCtx = [
-      `════ 当前导演室权威上下文快照（自动同步）════`,
+      `════ 当前导演室权威上下文快照（自动同步 · ${mode}）════`,
       `【最高铁律提醒】：${payload.推演最高总纲与任务铁律}`,
       route ? `当前选定战略路线：\n${JSON.stringify(route)}` : `当前已推演路线列表：\n${JSON.stringify(dState.routesData?.推演路线 || '暂无')}`,
       hasExpanded ? `当前细纲与分段列表：\n${JSON.stringify(dState.expanded)}` : '当前尚未展开细纲（可在玩家定稿后输出完整 JSON 细纲）',
@@ -1347,8 +1514,10 @@ async function runDeduceChatFromHistory(opts = {}) {
     let lastEmit = 0;
     const reply = await streamDarknetLLM(messages, { maxTokens: Math.max(4000, Number(cfg.maxTokens) || 4400) }, (_delta, full) => {
       const stLive = loadPhoneState();
-      if (stLive.deduceState?.chatHistory?.[assistantIdx]) {
-        stLive.deduceState.chatHistory[assistantIdx].text = full;
+      const liveSlot = getDeduceModeState(stLive, mode);
+      if (liveSlot?.chatHistory?.[assistantIdx]) {
+        liveSlot.chatHistory[assistantIdx].text = full;
+        setDeduceModeState(stLive, mode, liveSlot);
         savePhoneState(stLive);
       }
       const now = Date.now();
@@ -1363,30 +1532,32 @@ async function runDeduceChatFromHistory(opts = {}) {
     let displayText = reply;
 
     const stDone = loadPhoneState();
-    const dsDone = stDone.deduceState || dState;
+    const curDone = getDeduceModeState(stDone, mode);
+    const dsDone = Object.keys(curDone).length ? curDone : dState;
     if (parsed && (parsed.导演细纲 || Array.isArray(parsed.分段列表))) {
       if (!parsed.导演细纲 && Array.isArray(parsed.分段列表)) {
         parsed.导演细纲 = parsed.分段列表.map(s => `${s.阶段名 || ''}：${s['120帧4K分拍细纲'] || ''}`).join('\n\n');
       }
       dsDone.expanded = parsed;
       revised = true;
-      // Keep natural commentary visible while stripping raw duplicate JSON fence if natural prose exists
       const stripped = reply.replace(/```(?:json)?\s*[\s\S]*?```/gi, '').trim();
       displayText = stripped || parsed.编剧讨论回应 || '已按你的要求同步改写上方 120 帧 4K 分幕细纲与各幕输入词！';
     }
     if (dsDone.chatHistory[assistantIdx]) {
       dsDone.chatHistory[assistantIdx] = { role: 'assistant', text: displayText, revised };
     }
-    stDone.deduceState = dsDone;
+    setDeduceModeState(stDone, mode, dsDone);
     savePhoneState(stDone);
     if (opts.onUpdate) opts.onUpdate({ assistantIdx, text: displayText, revised, done: true });
     return { dState: dsDone, revised };
   } catch (err) {
     const errMsg = err?.message || String(err);
     const stErr = loadPhoneState();
-    if (stErr.deduceState?.chatHistory?.[assistantIdx]) {
-      const partial = stErr.deduceState.chatHistory[assistantIdx].text || '';
-      stErr.deduceState.chatHistory[assistantIdx] = { role: 'assistant', text: partial, error: errMsg };
+    const errSlot = getDeduceModeState(stErr, mode);
+    if (errSlot?.chatHistory?.[assistantIdx]) {
+      const partial = errSlot.chatHistory[assistantIdx].text || '';
+      errSlot.chatHistory[assistantIdx] = { role: 'assistant', text: partial, error: errMsg };
+      setDeduceModeState(stErr, mode, errSlot);
       savePhoneState(stErr);
     }
     if (opts.onUpdate) opts.onUpdate({ assistantIdx, error: errMsg, done: true });
@@ -1394,45 +1565,57 @@ async function runDeduceChatFromHistory(opts = {}) {
   }
 }
 
-export async function apiChatDeduce(userPrompt, opts = {}) {
+export async function apiChatDeduce(userPrompt, opts = {}, modeArg = null) {
   const txt = String(userPrompt || '').trim();
   if (!txt) return null;
   const st = loadPhoneState();
-  const dState = st.deduceState || { routesData: null, rawText: '', activeRouteIdx: -1, expanded: null, chatHistory: [] };
+  const mode = normalizeDeduceMode(modeArg, st);
+  const curSlot = getDeduceModeState(st, mode);
+  const dState = Object.keys(curSlot).length
+    ? { ...curSlot, mode }
+    : { mode, routesData: null, rawText: '', activeRouteIdx: -1, expanded: null, chatHistory: [] };
   if (!Array.isArray(dState.chatHistory)) dState.chatHistory = [];
   while (dState.chatHistory.length && dState.chatHistory[dState.chatHistory.length - 1].pending) {
     dState.chatHistory.pop();
   }
   dState.chatHistory.push({ role: 'user', text: txt });
-  st.deduceState = dState;
+  setDeduceModeState(st, mode, dState);
   savePhoneState(st);
-  return runDeduceChatFromHistory(opts);
+  return runDeduceChatFromHistory(opts, mode);
 }
 
-export async function editAndResendDeduceChat(idx, newText, opts = {}) {
+export async function editAndResendDeduceChat(idx, newText, opts = {}, modeArg = null) {
   const txt = String(newText || '').trim();
   if (!txt) throw new Error('修改内容不能为空');
   const st = loadPhoneState();
-  const hist = st.deduceState?.chatHistory;
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
+  const hist = dState?.chatHistory;
   if (!Array.isArray(hist) || !hist[idx] || hist[idx].role !== 'user') throw new Error('目标消息不存在');
   hist[idx] = { role: 'user', text: txt };
   hist.splice(idx + 1);
+  setDeduceModeState(st, mode, dState);
   savePhoneState(st);
-  return runDeduceChatFromHistory(opts);
+  return runDeduceChatFromHistory(opts, mode);
 }
 
-export async function resendDeduceChat(idx, opts = {}) {
+export async function resendDeduceChat(idx, opts = {}, modeArg = null) {
   const st = loadPhoneState();
-  const hist = st.deduceState?.chatHistory;
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
+  const hist = dState?.chatHistory;
   if (!Array.isArray(hist) || !hist[idx] || hist[idx].role !== 'user') throw new Error('目标消息不存在');
   hist.splice(idx + 1);
+  setDeduceModeState(st, mode, dState);
   savePhoneState(st);
-  return runDeduceChatFromHistory(opts);
+  return runDeduceChatFromHistory(opts, mode);
 }
 
-export async function regenDeduceChat(idx, opts = {}) {
+export async function regenDeduceChat(idx, opts = {}, modeArg = null) {
   const st = loadPhoneState();
-  const hist = st.deduceState?.chatHistory;
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
+  const hist = dState?.chatHistory;
   if (!Array.isArray(hist) || !hist[idx]) throw new Error('目标消息不存在');
   let userIdx = -1;
   for (let i = idx - 1; i >= 0; i--) {
@@ -1440,24 +1623,29 @@ export async function regenDeduceChat(idx, opts = {}) {
   }
   if (userIdx === -1) throw new Error('找不到对应的玩家提问消息');
   hist.splice(userIdx + 1);
+  setDeduceModeState(st, mode, dState);
   savePhoneState(st);
-  return runDeduceChatFromHistory(opts);
+  return runDeduceChatFromHistory(opts, mode);
 }
 
-export function deleteDeduceChatMsg(idx) {
+export function deleteDeduceChatMsg(idx, modeArg = null) {
   const st = loadPhoneState();
-  const hist = st.deduceState?.chatHistory;
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
+  const hist = dState?.chatHistory;
   if (Array.isArray(hist) && idx >= 0 && idx < hist.length) {
     hist.splice(idx, 1);
+    setDeduceModeState(st, mode, dState);
     savePhoneState(st);
   }
 }
 
-export async function saveDeduceToMvu() {
+export async function saveDeduceToMvu(modeArg = null) {
   const st = loadPhoneState();
-  const dState = st.deduceState || {};
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
   const routes = dState.routesData?.推演路线;
-  if (!Array.isArray(routes) || !routes.length) throw new Error('暂无可写入的战略路线');
+  if (!Array.isArray(routes) || !routes.length) throw new Error('当前模式暂无可写入的战略路线');
   await writeMvuVars((d) => {
     if (!d.系统推演 || typeof d.系统推演 !== 'object') d.系统推演 = {};
     if (dState.routesData.局势总评) d.系统推演.局势研判 = dState.routesData.局势总评;
@@ -1703,11 +1891,20 @@ export function getDeduceGuideFallbackBlock() {
   return [missionText, stageText].filter(Boolean).join('\n\n');
 }
 
-export function startDeduceGuideFromExpanded(startIdx = 0) {
+export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
   const st = loadPhoneState();
-  const dState = st.deduceState || {};
+  ensureDeduceModeBuckets(st);
+  const mode = normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, mode);
   const expanded = dState.expanded;
-  if (!expanded) throw new Error('请先展开 120 帧 4K 导演细纲后再开始引导');
+  if (!expanded) throw new Error('请先展开当前模式的 120 帧 4K 导演细纲后再开始引导');
+  // Park any currently running guide from another mode so its progress is never lost
+  if (st.deduceGuide && st.deduceGuide.active) {
+    const prevMode = normalizeDeduceMode(st.deduceGuide.mode, st);
+    if (prevMode !== mode) {
+      st.deduceModeGuides[prevMode] = { ...st.deduceGuide, mode: prevMode, active: true };
+    }
+  }
   const rawStages = Array.isArray(expanded.分段列表) && expanded.分段列表.length
     ? expanded.分段列表
     : [{
@@ -1729,10 +1926,14 @@ export function startDeduceGuideFromExpanded(startIdx = 0) {
   }));
   const route = (dState.routesData?.推演路线 || [])[dState.activeRouteIdx] || null;
   const sd = readMvuVars().stat_data;
+  const prevCfgMode = st.deduceConfig?.mode;
+  if (st.deduceConfig) st.deduceConfig.mode = mode;
   const { missionTitle, missionDetailText } = buildConstantMissionDetailBlock(route, expanded, sd, st);
+  if (st.deduceConfig && prevCfgMode) st.deduceConfig.mode = prevCfgMode;
   const clampedIdx = Math.max(0, Math.min(stages.length - 1, Number(startIdx) || 0));
 
-  st.deduceGuide = {
+  const newGuide = {
+    mode,
     active: true,
     paused: false,
     minimized: false,
@@ -1745,6 +1946,8 @@ export function startDeduceGuideFromExpanded(startIdx = 0) {
     currentIdx: clampedIdx,
     startedAt: Date.now()
   };
+  st.deduceGuide = newGuide;
+  st.deduceModeGuides[mode] = { ...newGuide };
   savePhoneState(st);
   syncDeduceGuideInjection(st.deduceGuide);
   return st.deduceGuide;
@@ -1752,18 +1955,23 @@ export function startDeduceGuideFromExpanded(startIdx = 0) {
 
 export function advanceDeduceGuide(delta = 1) {
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active || !Array.isArray(g.stages) || !g.stages.length) return { done: false, guide: null };
+  const gMode = normalizeDeduceMode(g.mode, st);
   const nextIdx = (Number(g.currentIdx) || 0) + delta;
   if (nextIdx >= g.stages.length) {
-    // Completed final act!
+    // Completed final act of this mode's guide!
     st.deduceGuide = null;
+    st.deduceModeGuides[gMode] = null;
     savePhoneState(st);
     syncDeduceGuideInjection(null);
     return { done: true, guide: null };
   }
+  g.mode = gMode;
   g.currentIdx = Math.max(0, Math.min(g.stages.length - 1, nextIdx));
   g.paused = false;
+  st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
   return { done: false, guide: g };
@@ -1771,9 +1979,13 @@ export function advanceDeduceGuide(delta = 1) {
 
 export function toggleDeduceGuidePause() {
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  g.mode = gMode;
   g.paused = !g.paused;
+  st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
   return g;
@@ -1781,42 +1993,58 @@ export function toggleDeduceGuidePause() {
 
 export function toggleDeduceGuideMin(forceOpen = null) {
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  g.mode = gMode;
   g.minimized = forceOpen !== null ? !forceOpen : !g.minimized;
+  st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   return g;
 }
 
 export function toggleDeduceGuidePreview() {
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  g.mode = gMode;
   g.expandedPreview = !g.expandedPreview;
+  st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   return g;
 }
 
-export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
+export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg = null) {
   const st = loadPhoneState();
-  const dState = st.deduceState || {};
-  const g = st.deduceGuide;
+  ensureDeduceModeBuckets(st);
+  const activeGuide = st.deduceGuide && st.deduceGuide.active ? st.deduceGuide : null;
+  const fromGuideHud = afterIdxInput === null && !modeArg && !!activeGuide;
+  const targetMode = fromGuideHud
+    ? normalizeDeduceMode(activeGuide.mode, st)
+    : normalizeDeduceMode(modeArg, st);
+  const dState = getDeduceModeState(st, targetMode);
+  const g = (activeGuide && normalizeDeduceMode(activeGuide.mode, st) === targetMode)
+    ? activeGuide
+    : (st.deduceModeGuides[targetMode] && Array.isArray(st.deduceModeGuides[targetMode].stages) ? st.deduceModeGuides[targetMode] : null);
   const expanded = dState.expanded;
-  const hasGuideStages = !!(g && g.active && Array.isArray(g.stages) && g.stages.length);
+  const hasGuideStages = !!(g && Array.isArray(g.stages) && g.stages.length);
   const segList = (expanded && Array.isArray(expanded.分段列表) && expanded.分段列表.length) ? expanded.分段列表 : null;
-  if (!segList && !hasGuideStages) throw new Error('当前没有可续写的幕次');
+  if (!segList && !hasGuideStages) throw new Error('当前模式没有可续写的幕次');
 
   const refIdxRaw = afterIdxInput !== null && Number.isFinite(Number(afterIdxInput))
     ? Number(afterIdxInput)
     : (hasGuideStages ? Number(g.currentIdx) || 0 : 0);
-  const refLen = hasGuideStages ? g.stages.length : segList.length;
+  const refLen = segList ? segList.length : g.stages.length;
   const refIdx = Math.max(0, Math.min(refLen - 1, refIdxRaw));
 
-  const curGuideStage = hasGuideStages ? g.stages[refIdx] : null;
+  const curGuideStage = hasGuideStages ? g.stages[Math.min(g.stages.length - 1, refIdx)] : null;
   const curSeg = segList ? (segList[Math.min(segList.length - 1, refIdx)] || {}) : null;
   const sceneAnchor = (curGuideStage?.sceneAnchor || curSeg?.场景锚点 || '').trim()
     || (curGuideStage?.stageName || curSeg?.阶段名 || '当前时间与场景');
-  const prevUsedDigest = (hasGuideStages ? g.stages : segList)
+  const prevUsedDigest = (segList || g.stages)
     .slice(Math.max(0, refIdx - 4), refIdx + 1)
     .map((s, i) => `【已演过·禁重复${i + 1}】${s.stageName || s.阶段名 || ''}：${String(s.outline || s['120帧4K分拍细纲'] || '')}`)
     .join('\n\n');
@@ -1930,29 +2158,53 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null) {
   }));
 
   const stNow = loadPhoneState();
-  if (stNow.deduceState?.expanded && Array.isArray(stNow.deduceState.expanded.分段列表)) {
-    const ins = Math.max(0, Math.min(stNow.deduceState.expanded.分段列表.length, refIdx + 1));
-    stNow.deduceState.expanded.分段列表.splice(ins, 0, ...normalizedSegs);
+  ensureDeduceModeBuckets(stNow);
+  const slotNow = getDeduceModeState(stNow, targetMode);
+  if (slotNow?.expanded && Array.isArray(slotNow.expanded.分段列表)) {
+    const ins = Math.max(0, Math.min(slotNow.expanded.分段列表.length, refIdx + 1));
+    slotNow.expanded.分段列表.splice(ins, 0, ...normalizedSegs);
+    setDeduceModeState(stNow, targetMode, slotNow);
   }
-  if (stNow.deduceGuide && stNow.deduceGuide.active && Array.isArray(stNow.deduceGuide.stages)) {
-    const insG = Math.max(0, Math.min(stNow.deduceGuide.stages.length, refIdx + 1));
-    stNow.deduceGuide.stages.splice(insG, 0, ...normalizedGuideStages);
-    stNow.deduceGuide.currentIdx = insG;
-    stNow.deduceGuide.paused = false;
+  const activeNow = stNow.deduceGuide && stNow.deduceGuide.active && normalizeDeduceMode(stNow.deduceGuide.mode, stNow) === targetMode
+    ? stNow.deduceGuide
+    : null;
+  if (activeNow && Array.isArray(activeNow.stages)) {
+    const insG = Math.max(0, Math.min(activeNow.stages.length, refIdx + 1));
+    activeNow.stages.splice(insG, 0, ...normalizedGuideStages);
+    activeNow.currentIdx = insG;
+    activeNow.paused = false;
+    stNow.deduceModeGuides[targetMode] = { ...activeNow };
+  } else if (stNow.deduceModeGuides[targetMode] && Array.isArray(stNow.deduceModeGuides[targetMode].stages)) {
+    const pg = stNow.deduceModeGuides[targetMode];
+    const insP = Math.max(0, Math.min(pg.stages.length, refIdx + 1));
+    pg.stages.splice(insP, 0, ...normalizedGuideStages);
   }
   savePhoneState(stNow);
-  if (stNow.deduceGuide && stNow.deduceGuide.active) {
-    syncDeduceGuideInjection(stNow.deduceGuide);
+  if (activeNow) {
+    syncDeduceGuideInjection(activeNow);
   }
   return { added: normalizedSegs.length, batchId, stages: normalizedSegs, guide: stNow.deduceGuide };
 }
 
-export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
+export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '', modeArg = null) {
   const st = loadPhoneState();
-  const expanded = st.deduceState?.expanded;
+  ensureDeduceModeBuckets(st);
+  const activeGuide = st.deduceGuide && st.deduceGuide.active ? st.deduceGuide : null;
+  const fromGuideHud = modeArg === 'ACTIVE_GUIDE' && !!activeGuide;
+  const targetMode = fromGuideHud
+    ? normalizeDeduceMode(activeGuide.mode, st)
+    : normalizeDeduceMode(modeArg === 'ACTIVE_GUIDE' ? null : modeArg, st);
+  const slot = getDeduceModeState(st, targetMode);
+  const expanded = slot?.expanded;
   const segList = (expanded && Array.isArray(expanded.分段列表)) ? expanded.分段列表 : null;
-  const g = st.deduceGuide && st.deduceGuide.active && Array.isArray(st.deduceGuide.stages) ? st.deduceGuide : null;
-  if (!segList && !g) throw new Error('当前没有可删除的幕次');
+  const gActive = (activeGuide && normalizeDeduceMode(activeGuide.mode, st) === targetMode && Array.isArray(activeGuide.stages))
+    ? activeGuide
+    : null;
+  const gParked = (!gActive && st.deduceModeGuides[targetMode] && Array.isArray(st.deduceModeGuides[targetMode].stages))
+    ? st.deduceModeGuides[targetMode]
+    : null;
+  const g = gActive || gParked;
+  if (!segList && !g) throw new Error('当前模式没有可删除的幕次');
 
   let deletedCount = 0;
   if (batchIdToDelete) {
@@ -1961,6 +2213,7 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
       if (rem.length === 0) throw new Error('至少需要保留 1 幕，无法全部删除');
       deletedCount = Math.max(deletedCount, segList.length - rem.length);
       expanded.分段列表 = rem;
+      setDeduceModeState(st, targetMode, slot);
     }
     if (g) {
       const prevIdx = Number(g.currentIdx) || 0;
@@ -1970,6 +2223,7 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
       deletedCount = Math.max(deletedCount, g.stages.length - remG.length);
       g.stages = remG;
       g.currentIdx = Math.max(0, Math.min(remG.length - 1, prevIdx - before));
+      st.deduceModeGuides[targetMode] = { ...g };
     }
   } else {
     const idx = Number.isFinite(Number(targetIdxInput))
@@ -1980,6 +2234,7 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
       if (idx >= 0 && idx < segList.length) {
         segList.splice(idx, 1);
         deletedCount = 1;
+        setDeduceModeState(st, targetMode, slot);
       }
     }
     if (g) {
@@ -1989,22 +2244,27 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '') {
         deletedCount = 1;
         if (idx < g.currentIdx) g.currentIdx = Math.max(0, g.currentIdx - 1);
         else g.currentIdx = Math.max(0, Math.min(g.stages.length - 1, g.currentIdx));
+        st.deduceModeGuides[targetMode] = { ...g };
       }
     }
   }
 
   if (deletedCount <= 0) throw new Error('未找到对应的续写幕');
   savePhoneState(st);
-  if (g) syncDeduceGuideInjection(g);
-  return { deletedCount, guide: g };
+  if (gActive) syncDeduceGuideInjection(gActive);
+  return { deletedCount, guide: gActive };
 }
 
 export function setDeduceGuideIntensity(intensity) {
   if (!GUIDE_INTENSITIES[intensity]) return null;
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  g.mode = gMode;
   g.intensity = intensity;
+  st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
   return g;
@@ -2012,6 +2272,11 @@ export function setDeduceGuideIntensity(intensity) {
 
 export function stopDeduceGuide() {
   const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  if (st.deduceGuide) {
+    const gMode = normalizeDeduceMode(st.deduceGuide.mode, st);
+    st.deduceModeGuides[gMode] = null;
+  }
   st.deduceGuide = null;
   savePhoneState(st);
   syncDeduceGuideInjection(null);
@@ -2019,6 +2284,17 @@ export function stopDeduceGuide() {
 
 export function renderGuideHudHtml(guide) {
   if (!guide || !guide.active || !Array.isArray(guide.stages) || !guide.stages.length) return '';
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const gMode = normalizeDeduceMode(guide.mode, st);
+  const gModeMeta = DEDUCE_MODE_META[gMode] || DEDUCE_MODE_META.bounty;
+  const otherSwitchable = ['bounty', 'character', 'story']
+    .filter(m => m !== gMode)
+    .map(m => {
+      const sum = getDeduceModeSummary(st, m);
+      return (sum.stageCount > 0 || sum.guideProgress) ? { id: m, meta: DEDUCE_MODE_META[m], sum } : null;
+    })
+    .filter(Boolean);
   const total = guide.stages.length;
   const idx = Math.max(0, Math.min(total - 1, Number(guide.currentIdx) || 0));
   const cur = guide.stages[idx] || {};
@@ -2034,7 +2310,7 @@ export function renderGuideHudHtml(guide) {
     return `
       <div class="dp-guide-pill" data-act="deduce-guide-toggle-min" title="点击展开剧情引导小窗">
         <span class="dp-guide-pill-dot ${guide.paused ? 'paused' : ''}"></span>
-        <span>🧭 引导 ${idx + 1}/${total}</span>
+        <span>${esc(gModeMeta.label.split(' ')[0])} ${idx + 1}/${total}</span>
         <span style="opacity:.82;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.stageName || '')}</span>
       </div>
     `;
@@ -2046,7 +2322,7 @@ export function renderGuideHudHtml(guide) {
         <div style="min-width:0;flex:1">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
             <span style="font-size:13px">🧭</span>
-            <span class="dp-guide-pill-badge">${guide.paused ? '已暂停' : '引导中'}</span>
+            <span class="dp-guide-pill-badge">${esc(gModeMeta.label)} · ${guide.paused ? '已暂停' : '引导中'}</span>
             <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
             ${isExt ? `<span class="dp-badge gold" style="font-size:10px">✨ 续写</span>` : ''}
             <span style="font-weight:700;font-size:11.5px;color:#f8fafc;min-width:0;overflow-wrap:anywhere">${esc(cur.stageName || `第 ${idx + 1} 幕`)}</span>
@@ -2062,6 +2338,14 @@ export function renderGuideHudHtml(guide) {
       </div>
 
       <div class="dp-guide-body">
+        ${otherSwitchable.length ? `
+          <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:5px">
+            <span style="font-size:10px;color:#a5b4fc">⇄ 切轨不丢进度：</span>
+            ${otherSwitchable.map(o => `
+              <button type="button" class="dp-guide-mini" style="font-size:10px;padding:2px 6px;border-color:rgba(167,139,250,0.45);color:#ddd6fe" data-act="deduce-guide-switch-mode" data-val="${o.id}" title="挂起当前轨并切换到该模式独立引导">${esc(o.meta.label)} ${esc(o.sum.guideProgress || `${o.sum.stageCount}幕`)}</button>
+            `).join('')}
+          </div>
+        ` : ''}
         <div class="dp-guide-int-row">
           ${Object.entries(GUIDE_INTENSITIES).map(([k, item]) => `
             <button type="button" class="dp-guide-int-btn ${intKey === k ? 'active' : ''}" data-act="deduce-guide-intensity" data-val="${k}">${esc(item.label)}</button>
@@ -2075,8 +2359,8 @@ export function renderGuideHudHtml(guide) {
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? '▾ 收起注入内容' : '▸ 查看注入内容'}</button>
           <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景并读取世界书规则/上下文/任务全部内容，原地加写两幕">${ico('plus')}续两幕</button>
-          ${total > 1 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-stage" data-idx="${idx}" title="删除当前这一幕并同步手机细纲">${ico('trash')}删本幕</button>` : ''}
-          ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
+          ${total > 1 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-guide-delete-stage" data-idx="${idx}" title="删除当前这一幕并同步本模式细纲">${ico('trash')}删本幕</button>` : ''}
+          ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-guide-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-prev" ${idx <= 0 ? 'disabled' : ''}>◀ 上幕</button>
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-pause">${guide.paused ? '▶ 恢复' : '⏸ 暂停'}</button>
           <span style="flex:1 1 auto"></span>

@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.4.10 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.4.11 — SillyTavern Native Extension Entry Point
 
 import { ico, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -49,6 +49,7 @@ import {
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage,
+  DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -144,9 +145,10 @@ const ui = {
   cadCharBucket: 'all',
   cadCharSearch: '',
   vaultPickCtx: null,
-  deduceAdvice: '',
-  deduceData: null,
   deduceFocus: '',
+  deduceFocusByMode: { bounty: '', character: '', story: '' },
+  deduceCollapsedRoutesByMode: { bounty: {}, character: {}, story: {} },
+  deduceCollapsedStagesByMode: { bounty: {}, character: {}, story: {} },
   deduceEditIdx: -1,
   wbEditIdx: -1,
   fsChatMode: '',      // '' | 'deduce' | 'lorebook'
@@ -933,7 +935,10 @@ async function renderFullscreenOverlay() {
   ov.classList.add('open');
 
   if (mode === 'deduce') {
-    const dState = st.deduceState || {};
+    const dCfg = getDeduceConfig(st);
+    const curMode = dCfg.mode;
+    const modeMeta = DEDUCE_MODE_META[curMode] || DEDUCE_MODE_META.bounty;
+    const dState = getDeduceModeState(st, curMode);
     const expanded = dState.expanded || null;
     const chatHist = Array.isArray(dState.chatHistory) ? dState.chatHistory : [];
     const tab = ui.fsDeduceTab || 'chat';
@@ -944,7 +949,11 @@ async function renderFullscreenOverlay() {
           <div class="dp-fs-title">🎬 120帧4K 导演室 · 全屏讨论与改稿工作台</div>
           <div class="dp-fs-sub">
             <span class="dp-badge ${apiBadge.cls}">${esc(apiBadge.label)}</span>
+            <span class="dp-badge emerald">空间：${esc(modeMeta.label)}</span>
             ${route ? `<span class="dp-badge violet">路线：${esc(String(route.路线名 || '').slice(0, 22))}</span>` : ''}
+            ${Object.values(DEDUCE_MODE_META).map(m => `
+              <button class="dp-btn sm ${curMode === m.id ? 'primary' : ''}" style="padding:1px 6px;font-size:10px" data-act="deduce-set-mode" data-val="${m.id}">${esc(m.label.split(' ')[0])}</button>
+            `).join('')}
           </div>
         </div>
         <div class="dp-row" style="gap:6px;flex:0 0 auto">
@@ -984,7 +993,7 @@ async function renderFullscreenOverlay() {
         </div>
 
         <div class="dp-fs-pane dp-fs-blueprint-pane" id="dp-fs-blueprint">
-          ${renderExpandedBlueprintHtml(expanded, ui)}
+          ${renderExpandedBlueprintHtml(expanded, ui, curMode)}
         </div>
       </div>
     `;
@@ -1082,7 +1091,8 @@ function refreshLiveChatUI(mode) {
       if (sFs) { sFs.innerHTML = html; sFs.scrollTop = sFs.scrollHeight; }
     }
   } else if (mode === 'deduce') {
-    const dState = st.deduceState || {};
+    const curMode = getDeduceConfig(st).mode;
+    const dState = getDeduceModeState(st, curMode);
     const html = renderDeduceChatMessagesHtml(dState.chatHistory || [], ui);
     const s1 = document.getElementById('dp-deduce-inline-stream');
     if (s1) { s1.innerHTML = html; s1.scrollTop = s1.scrollHeight; }
@@ -1090,7 +1100,7 @@ function refreshLiveChatUI(mode) {
       const sFs = document.getElementById('dp-fs-stream');
       if (sFs) { sFs.innerHTML = html; sFs.scrollTop = sFs.scrollHeight; }
       const bp = document.getElementById('dp-fs-blueprint');
-      if (bp && dState.expanded) bp.innerHTML = renderExpandedBlueprintHtml(dState.expanded, ui);
+      if (bp && dState.expanded) bp.innerHTML = renderExpandedBlueprintHtml(dState.expanded, ui, curMode);
     }
   }
 }
@@ -2382,27 +2392,34 @@ async function handleAction(el) {
     return;
   }
 
-  /* --- System Deduction (Multi-Stage Director Room) & Daily Check-in Ledger --- */
+  /* --- System Deduction (Multi-Stage Director Room — 3 Independent Mode Workspaces) --- */
   if (act === 'deduce-analyze') {
+    const curMode = getDeduceConfig().mode;
     const focusEl = document.getElementById('dp-deduce-focus');
-    const focusTxt = (focusEl?.value || ui.deduceFocus || '').trim();
+    const focusTxt = (focusEl?.value ?? ui.deduceFocusByMode?.[curMode] ?? '').trim();
     const seedEl = document.getElementById('dp-deduce-story-seed');
-    if (seedEl) saveDeduceConfig({ storySeed: seedEl.value || '' });
-    ui.deduceFocus = focusTxt;
-    await runBusy('第1步：导演 AI 正在读取多场次/自由模式上下文，推演 4 条互不重复的战略路线...', async () => {
-      const res = await apiAnalyzeDeduce(focusTxt);
-      ui.deduceData = res.structured;
-      ui.deduceAdvice = res.markdown;
-      showToast('已生成 4 条多阶段战略路线！任选一条展开「120帧4K微链细纲」');
+    saveDeduceConfig({
+      ...(seedEl ? { storySeed: seedEl.value || '' } : {}),
+      focusByMode: { [curMode]: focusTxt }
+    });
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+    ui.deduceFocusByMode[curMode] = focusTxt;
+    const mLabel = (DEDUCE_MODE_META[curMode] || {}).label || curMode;
+    await runBusy(`第1步：正在推演「${mLabel}」4 条互不重复的战略路线（其它模式存档不受影响）...`, async () => {
+      await apiAnalyzeDeduce(focusTxt);
+      if (ui.deduceCollapsedRoutesByMode) ui.deduceCollapsedRoutesByMode[curMode] = {};
+      showToast(`已生成「${mLabel}」4 条独立路线（其它模式已推路线/幕数完好保留）！`);
     });
     return;
   }
   if (act === 'deduce-expand') {
     const idx = Number(el.dataset.idx);
-    await runBusy('第2步：正在按《120帧性爱导演细纲编写指南》× 微链/链中链 拆解多幕细纲与各幕输入词...', async () => {
-      const dState = await apiExpandDeduceRoute(idx);
-      ui.deduceData = dState.routesData;
-      showToast('120帧4K分幕导演细纲与各幕专属输入词已生成！可点「打开真·全屏讨论」深度打磨');
+    const curMode = getDeduceConfig().mode;
+    const mLabel = (DEDUCE_MODE_META[curMode] || {}).label || curMode;
+    await runBusy(`第2步：正在为「${mLabel}」拆解 120帧4K 分幕细纲与各幕输入词...`, async () => {
+      await apiExpandDeduceRoute(idx, curMode);
+      if (ui.deduceCollapsedStagesByMode) ui.deduceCollapsedStagesByMode[curMode] = {};
+      showToast(`「${mLabel}」120帧4K 分幕导演细纲已独立保存！`);
     });
     return;
   }
@@ -2449,7 +2466,8 @@ async function handleAction(el) {
   }
   if (act === 'deduce-msg-copy') {
     const idx = Number(el.dataset.idx);
-    const txt = loadPhoneState().deduceState?.chatHistory?.[idx]?.text || '';
+    const st = loadPhoneState();
+    const txt = getDeduceModeState(st).chatHistory?.[idx]?.text || '';
     await handleAction({ dataset: { act: 'copy-text', text: txt } });
     return;
   }
@@ -2462,7 +2480,12 @@ async function handleAction(el) {
   }
   if (act === 'deduce-chat-clear') {
     const st = loadPhoneState();
-    if (st.deduceState) st.deduceState.chatHistory = [];
+    const curMode = getDeduceConfig(st).mode;
+    const slot = getDeduceModeState(st, curMode);
+    if (slot && Object.keys(slot).length) {
+      slot.chatHistory = [];
+      setDeduceModeState(st, curMode, slot);
+    }
     savePhoneState(st);
     ui.deduceEditIdx = -1;
     if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
@@ -2471,15 +2494,41 @@ async function handleAction(el) {
   }
   if (act === 'deduce-save-mvu') {
     await saveDeduceToMvu();
-    showToast('已把多阶段战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
+    showToast('已把当前模式的多阶段战略路线同步写入 MVU 状态栏「系统推演.平行路线」！');
     await renderScreen({ force: true });
     return;
   }
   if (act === 'deduce-set-mode') {
+    const prevMode = getDeduceConfig().mode;
+    const focusEl = document.getElementById('dp-deduce-focus');
+    const seedEl = document.getElementById('dp-deduce-story-seed');
     const mode = el.dataset.val || 'bounty';
-    saveDeduceConfig({ mode });
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+    if (focusEl) ui.deduceFocusByMode[prevMode] = focusEl.value || '';
+    saveDeduceConfig({
+      mode,
+      ...(seedEl ? { storySeed: seedEl.value || '' } : {}),
+      ...(focusEl ? { focusByMode: { [prevMode]: focusEl.value || '' } } : {})
+    });
+    ui.deduceEditIdx = -1;
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
     await renderScreen({ force: true });
-    showToast(mode === 'character' ? '已切换：👥 自由人物线（不绑暗网委托）' : (mode === 'story' ? '已切换：🎬 自由剧情导演模式' : '已切换：🎯 任务攻坚模式'));
+    const mMeta = DEDUCE_MODE_META[mode] || DEDUCE_MODE_META.bounty;
+    showToast(`已切入独立界面：${mMeta.label}（其它模式路线与幕数完好保留！）`);
+    return;
+  }
+  if (act === 'deduce-guide-switch-mode') {
+    const targetMode = el.dataset.val || 'bounty';
+    try {
+      const g = switchActiveGuideToMode(targetMode);
+      const mMeta = DEDUCE_MODE_META[targetMode] || DEDUCE_MODE_META.bounty;
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`⇄ 已切轨至「${mMeta.label}」第 ${(Number(g.currentIdx) || 0) + 1}/${g.stages.length} 幕（原模式进度已挂起保留）`);
+    } catch (e) {
+      showToast(`⚠️ ${e.message || e}`);
+    }
     return;
   }
   if (act === 'deduce-toggle-char') {
@@ -2527,11 +2576,13 @@ async function handleAction(el) {
     }
     return;
   }
-  if (act === 'deduce-delete-stage' || act === 'deduce-delete-batch') {
+  if (act === 'deduce-delete-stage' || act === 'deduce-delete-batch' || act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch') {
     try {
-      const res = act === 'deduce-delete-batch'
-        ? deleteDeduceStage(null, el.dataset.batch || '')
-        : deleteDeduceStage(Number(el.dataset.idx), '');
+      const fromGuide = act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch';
+      const isBatch = act === 'deduce-delete-batch' || act === 'deduce-guide-delete-batch';
+      const res = isBatch
+        ? deleteDeduceStage(null, el.dataset.batch || '', fromGuide ? 'ACTIVE_GUIDE' : null)
+        : deleteDeduceStage(Number(el.dataset.idx), '', fromGuide ? 'ACTIVE_GUIDE' : null);
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
@@ -2544,30 +2595,41 @@ async function handleAction(el) {
   if (act === 'deduce-toggle-route') {
     const idx = Number(el.dataset.idx);
     if (!Number.isFinite(idx)) return;
-    if (!ui.deduceCollapsedRoutes || typeof ui.deduceCollapsedRoutes !== 'object') ui.deduceCollapsedRoutes = {};
-    ui.deduceCollapsedRoutes[idx] = !ui.deduceCollapsedRoutes[idx];
+    const curMode = getDeduceConfig().mode;
+    if (!ui.deduceCollapsedRoutesByMode) ui.deduceCollapsedRoutesByMode = { bounty: {}, character: {}, story: {} };
+    if (!ui.deduceCollapsedRoutesByMode[curMode]) ui.deduceCollapsedRoutesByMode[curMode] = {};
+    ui.deduceCollapsedRoutesByMode[curMode][idx] = !ui.deduceCollapsedRoutesByMode[curMode][idx];
     await renderScreen({ force: true });
     return;
   }
   if (act === 'deduce-toggle-all-routes') {
     const st = loadPhoneState();
-    const list = (ui.deduceData || st.deduceState?.routesData)?.推演路线 || [];
-    if (!ui.deduceCollapsedRoutes || typeof ui.deduceCollapsedRoutes !== 'object') ui.deduceCollapsedRoutes = {};
-    const allCollapsed = list.length > 0 && list.every((_, i) => !!ui.deduceCollapsedRoutes[i]);
-    list.forEach((_, i) => { ui.deduceCollapsedRoutes[i] = !allCollapsed; });
+    const curMode = getDeduceConfig(st).mode;
+    const list = getDeduceModeState(st, curMode)?.routesData?.推演路线 || [];
+    if (!ui.deduceCollapsedRoutesByMode) ui.deduceCollapsedRoutesByMode = { bounty: {}, character: {}, story: {} };
+    if (!ui.deduceCollapsedRoutesByMode[curMode]) ui.deduceCollapsedRoutesByMode[curMode] = {};
+    const map = ui.deduceCollapsedRoutesByMode[curMode];
+    const allCollapsed = list.length > 0 && list.every((_, i) => !!map[i]);
+    list.forEach((_, i) => { map[i] = !allCollapsed; });
     await renderScreen({ force: true });
     return;
   }
   if (act === 'deduce-toggle-stage') {
     const idx = Number(el.dataset.idx);
     if (!Number.isFinite(idx)) return;
-    if (!ui.deduceCollapsedStages || typeof ui.deduceCollapsedStages !== 'object') ui.deduceCollapsedStages = {};
-    ui.deduceCollapsedStages[idx] = !ui.deduceCollapsedStages[idx];
+    const curMode = getDeduceConfig().mode;
+    if (!ui.deduceCollapsedStagesByMode) ui.deduceCollapsedStagesByMode = { bounty: {}, character: {}, story: {} };
+    if (!ui.deduceCollapsedStagesByMode[curMode]) ui.deduceCollapsedStagesByMode[curMode] = {};
+    ui.deduceCollapsedStagesByMode[curMode][idx] = !ui.deduceCollapsedStagesByMode[curMode][idx];
     if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
     else await renderScreen({ force: true });
     return;
   }
   if (act === 'guide-open-phone') {
+    const st = loadPhoneState();
+    if (st.deduceGuide?.mode && ['bounty', 'character', 'story'].includes(st.deduceGuide.mode)) {
+      saveDeduceConfig({ mode: st.deduceGuide.mode });
+    }
     ui.open = true;
     ui.app = 'deduce';
     await renderScreen({ force: true });
@@ -3634,7 +3696,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.4.10)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.4.11)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -3990,7 +4052,11 @@ function mountDarkPhone() {
         } else if (e.target.id === 'dp-deduce-story-seed') {
           saveDeduceConfig({ storySeed: e.target.value || '' });
         } else if (e.target.id === 'dp-deduce-focus') {
-          ui.deduceFocus = e.target.value || '';
+          const curMode = getDeduceConfig().mode;
+          const v = e.target.value || '';
+          if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+          ui.deduceFocusByMode[curMode] = v;
+          saveDeduceConfig({ focusByMode: { [curMode]: v } });
         } else if (e.target.id === 'dp-archive-search') {
           ui.archiveSearch = e.target.value;
           clearTimeout(window.__dpSearchT);
@@ -4143,7 +4209,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.4.10] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.4.11] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
