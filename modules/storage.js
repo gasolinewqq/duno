@@ -528,6 +528,8 @@ function normalizeState(raw) {
       intelTargetKey: String(r.deduceConfig.intelTargetKey || ''),
       intelFirstTarget: String(r.deduceConfig.intelFirstTarget || ''),
       intelStrategies: Array.isArray(r.deduceConfig.intelStrategies) ? r.deduceConfig.intelStrategies.filter(Boolean) : [],
+      intelEntryAngles: Array.isArray(r.deduceConfig.intelEntryAngles) ? r.deduceConfig.intelEntryAngles.filter(Boolean) : [],
+      intelSceneVectors: Array.isArray(r.deduceConfig.intelSceneVectors) ? r.deduceConfig.intelSceneVectors.filter(Boolean) : [],
       focusByMode: r.deduceConfig.focusByMode && typeof r.deduceConfig.focusByMode === 'object' ? {
         bounty: String(r.deduceConfig.focusByMode.bounty || ''),
         intel: String(r.deduceConfig.focusByMode.intel || ''),
@@ -540,7 +542,7 @@ function normalizeState(raw) {
         character: String(r.deduceConfig.extendDirByMode.character || ''),
         story: String(r.deduceConfig.extendDirByMode.story || '')
       } : { bounty: '', intel: '', character: '', story: '' }
-    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', intelTargetKey: '', intelFirstTarget: '', intelStrategies: [], focusByMode: { bounty: '', intel: '', character: '', story: '' }, extendDirByMode: { bounty: '', intel: '', character: '', story: '' } },
+    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', intelTargetKey: '', intelFirstTarget: '', intelStrategies: [], intelEntryAngles: [], intelSceneVectors: [], focusByMode: { bounty: '', intel: '', character: '', story: '' }, extendDirByMode: { bounty: '', intel: '', character: '', story: '' } },
     intelCampaigns: r.intelCampaigns && typeof r.intelCampaigns === 'object' ? r.intelCampaigns : {},
     intelClaimedRewards: r.intelClaimedRewards && typeof r.intelClaimedRewards === 'object' ? r.intelClaimedRewards : {},
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],

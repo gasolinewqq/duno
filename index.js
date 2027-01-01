@@ -3036,6 +3036,26 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'intel-toggle-entry') {
+    const eid = el.dataset.val || '';
+    if (!eid) return;
+    const dc = getDeduceConfig();
+    const set = new Set(dc.intelEntryAngles || []);
+    if (set.has(eid)) set.delete(eid); else set.add(eid);
+    saveDeduceConfig({ intelEntryAngles: [...set] });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-toggle-scene') {
+    const cid = el.dataset.val || '';
+    if (!cid) return;
+    const dc = getDeduceConfig();
+    const set = new Set(dc.intelSceneVectors || []);
+    if (set.has(cid)) set.delete(cid); else set.add(cid);
+    saveDeduceConfig({ intelSceneVectors: [...set] });
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'intel-gen-sandtable') {
     const key = el.dataset.key || document.getElementById('dp-intel-deduce-sel')?.value || getDeduceConfig().intelTargetKey || '';
     const focusEl = document.getElementById('dp-deduce-focus');

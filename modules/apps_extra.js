@@ -825,63 +825,125 @@ export const DEDUCE_MODE_META = {
   story: { id: 'story', label: '自由剧情', desc: '自由输入任意脑洞事件（停电夜/温泉/社团暴走/修罗场等）导演多场戏码' }
 };
 
+export const INTEL_ENTRY_ANGLES = [
+  {
+    id: 'leverage_blackmail',
+    label: '🕵️ 暗网把柄·定点狙击',
+    summary: '深挖情报暴露的违禁私密、家族丑闻、暗账或私密副业，以无法辩驳的致命证据迫使其私下低头谈判。',
+    promptRule: '【首攻切入·暗网把柄狙击】主角不打草惊蛇，先用情报中精准的私密证据/违禁记录/财务或名誉把柄做冷酷试探，制造“你的一切我都一清二楚”的窒息信息差，逼她私下赴约并交出第一层让步。'
+  },
+  {
+    id: 'emotional_rescue',
+    label: '💞 精准解围·情感渗透',
+    summary: '在目标遭遇尴尬危机、职场排挤、家族冷落或孤独失意时精准雪中送炭，以唯一懂她的倾听者姿态击穿心防。',
+    promptRule: '【首攻切入·精准解围与情感渗透】主角提前利用情报预判她的困境，恰到好处地帮她摆平棘手麻烦或温柔接住她的脆弱，让高傲或压抑的她卸下防备、产生隐秘依赖与亏欠感，再由温存顺势滑向越界。'
+  },
+  {
+    id: 'magic_training',
+    label: '⚡ 魔导特训·共振越界',
+    summary: '借魔导实战对练、魔核过载排毒、魔力共鸣疗愈、CAD调校实测等专业名义制造正当肢体接触与魔力失控。',
+    promptRule: '【首攻切入·魔导特训与共振越界】紧扣《现代魔导学院》世界观，以魔核淤积疏导、实战拆招贴身压制、暗频共振校准或CAD调校测试为冠冕堂皇的借口，让她在“这是正规魔导训练/疗愈”的自我催眠下身体率先失守。'
+  },
+  {
+    id: 'power_exchange',
+    label: '💼 利益筹码·资源置换',
+    summary: '以高阶魔导资源、暗网稀缺秘宝、关键晋升/学分/项目/家族订单或庇护权作冷酷筹码，诱其主动签下肉偿交易。',
+    promptRule: '【首攻切入·利益筹码与资源置换】精准命中她最急需的现实诉求（晋升、魔导晋阶材料、家族资金链、考核名额或庇护），把肉体服侍包装成冷静理性的等价交换，让她在“只交易一次换来大前程”的侥幸中一步步滑向深渊。'
+  },
+  {
+    id: 'trap_intoxicate',
+    label: '🍷 密室设局·失控既成',
+    summary: '借酒局、温泉、停电、更衣室、特调催情香薰/饮品与意外偶遇制造不可逆既成事实，再借羞耻留证彻底收口。',
+    promptRule: '【首攻切入·密室设局与失控既成】精心设计看似巧合的封闭空间（停电夜、温泉包间、微醺酒局、更衣室反锁），辅以暗网微剂量催情香薰或特调饮品放大她骨子里的性压抑，在半推半就间铸成不可逆的既成事实并留下私密把柄。'
+  },
+  {
+    id: 'public_edge',
+    label: '👁️ 边缘羞耻·公开处刑',
+    summary: '借校内值勤、人前查岗、隐秘遥控情趣玩具、丝袜/内衣破绽在社死边缘驯服高傲自尊，放大身份反差快感。',
+    promptRule: '【首攻切入·边缘羞耻与公开处刑】精准拿捏她在公共场合维护端庄体面的人设软肋，借隐蔽丝袜破绽、桌下暗中调戏、微型CAD遥控玩具或近在咫尺的熟人脚步声，逼她在“绝不能被人发现”的极度紧张中乖乖顺从。'
+  }
+];
+
 export const INTEL_STRATEGY_STYLES = [
   {
     id: 'provoke_envy',
     label: '🔥 挑拨离间·嫉妒内耗',
     actorTag: '女→女谋略',
-    summary: '已沦陷女方故意炫宠、造谣栽赃、挑动嫉妒与猜忌，撕裂姐妹/母女/上下级防线，逼迫另一女方自投罗网。',
-    promptRule: '【女对女·挑拨对抗】由已攻陷/被拿捏的女方主动在另一女方面前暗暗炫耀宠爱、泄露伪造醋意或制造信任裂痕，让未沦陷女方在嫉妒、不甘或急于证实自己价值的心理驱动下主动靠拢主角。'
+    summary: '已沦陷女方故意炫宠、暗暗造谣栽赃、挑动嫉妒与猜忌，撕裂姐妹/母女/上下级防线，逼迫另一女方自投罗网。',
+    promptRule: '【女对女·挑拨离间与雌竞嫉妒】由已突破女方在另一女方面前似无意实故意地炫耀被主角独宠的痕迹、放出半真半假的偏心流言或暗中挑拨她们原有的微妙心结，令未沦陷女方在嫉妒、不甘或急于证明自己魅力的心态驱动下主动靠拢甚至争宠献身。'
   },
   {
     id: 'sweet_con',
     label: '🍯 花言巧语·哄骗欺诈',
     actorTag: '女→女谋略',
     summary: '已沦陷女方借亲密信任编织温柔谎言（如“只有他能平事/私密疗愈”），哄骗亲友亲手交出把柄或步入密室。',
-    promptRule: '【女对女·花言巧语哄骗】由已沦陷女方利用闺蜜/姐妹/师生信任，用看似贴心的谎言一步步把目标哄进私密场所、劝她换上撩人丝袜或喝下特调饮品，实则全程充当主角的温柔内应。'
+    promptRule: '【女对女·花言巧语温柔欺诈】由已突破女方充分消费闺蜜/姐妹/母女/师生之间的深厚信任，用最贴心无害的口吻编织“只有他能悄悄帮你摆平”“这只是私密美容/换装试穿”的谎言，步步哄骗目标走进密室、换上撩人丝袜或喝下特调饮品。'
   },
   {
     id: 'malice_drag',
-    label: '⛓️ 恶意拉下水·亲手诱捕',
+    label: '⛓️ 恶意拉下水·下药诱捕',
     actorTag: '女→女谋略',
     summary: '彻底坏掉的共犯女方抱着“我也脏了凭什么你还清高”的恶意，亲自茶水下药、锁门断退路甚至按住反抗的亲友递给主角。',
-    promptRule: '【女对女·恶意拉下水与物理诱捕】已堕落女方怀着扭曲报复与同化快感，主动策划茶水下催情药、借更衣/泡澡反锁房间、甚至亲自按住挣扎的姐妹/晚辈交到主角胯下，边嘲弄边强迫她一起沉沦。'
+    promptRule: '【女对女·恶意拉下水与物理诱捕】堕落值较高的共犯女方怀着“凭什么只有我被操成母猪、你还能装清高”的阴暗报复与同化快感，主动策划茶水下催情药、借更衣/泡澡反锁房间、甚至亲自按住挣扎的姐妹/亲友交到主角胯下，边低声嘲弄边强迫她一起堕落。'
   },
   {
     id: 'twisted_care',
     label: '🕯️ 扭曲善意·“为你好”同化',
     actorTag: '女→女谋略',
     summary: '被驯服成极品母猪的女方真心觉得“被主角彻底开发才是极乐救赎”，带着温柔执念亲手宽衣安抚、拉亲友共堕。',
-    promptRule: '【女对女·扭曲善意诱捕】被彻底洗脑开发的女方发自内心认为被主角调教成肉便器是至高幸福，带着温柔姐姐/母性般的执念一边安抚亲友、一边亲手帮主角解开她的衣扣与丝袜，引导她品味高潮。'
+    promptRule: '【女对女·扭曲善意“为你好”同化】被深度开发驯化的女方发自内心认为沦为主角的母猪肉便器是至高幸福，怀着温柔的姐姐/母性执念轻声哄慰亲友“别怕，忍过这一下就会舒服到飞起来”，亲手帮主角解开她的衣扣、扒开丝袜并十指相扣引导她品味高潮。'
   },
   {
     id: 'ritual_scam',
-    label: '🔮 伪魔导秘仪·校方密检骗局',
+    label: '🔮 伪魔导秘仪·校方密检双簧',
     actorTag: '女→女谋略',
     summary: '已沦陷女方借自身师长/高阶/医护/前辈权威，与主角唱双簧伪造“魔核净化/校方高阶体检/祛咒秘仪”骗局。',
-    promptRule: '【女对女·伪秘仪/密检双簧】已驯服女方动用自身职权、前辈资历或医护身份，一本正经地配合主角编造“纯阳魔核调谐仪式”“学园机密体质检测”“祛除暗频污染疗程”，迫使另一女方在羞耻顺从中接受全面开发。'
+    promptRule: '【女对女·伪魔导秘仪/密检双簧】已驯服女方动用自身职权、前辈资历或医护权威，一本正经地配合主角唱双簧，编造“纯阳魔核调谐秘仪”“学园机密敏感度体检”“暗频污染深度排毒疗程”，让目标在半信半疑与不敢违抗权威的羞耻顺从中接受全面开发。'
   },
   {
     id: 'matchmaker_push',
     label: '💘 拉郎配·顺水推舟助攻',
     actorTag: '女→女谋略',
     summary: '已沦陷女方假意撮合红线、安排独处酒局/补习/温泉，暗中递眼色、备催情香薰与透肉战袍把亲友打包送上床。',
-    promptRule: '【女对女·拉郎配顺水推舟】已沦陷女方表面热心牵线搭桥，精心安排主角与目标女方的独处契机、借口离开反锁房门、提前给目标准备催情精油与开档丝袜，全程神助攻促成越界。'
+    promptRule: '【女对女·拉郎配顺水推舟神助攻】已沦陷女方表面热心替主角和目标牵线搭桥，精心安排看似自然的独处契机（私密补习/深夜酒局/双人温泉），临走前找借口反锁房门、提前替目标准备易撕超薄丝袜与催情香薰，暗中给主角递眼色促成越界。'
   },
   {
     id: 'moral_bind',
-    label: '🎭 情感勒索·代偿替罪',
+    label: '🎭 情感勒索·替罪代偿苦肉计',
     actorTag: '女→女谋略',
     summary: '已沦陷女方哭诉闯祸/把柄泄露/债务危机，用姐妹情、母女恩、师生义恳求目标“替我陪他一次”击穿高傲防线。',
-    promptRule: '【女对女·感情牌与道德绑架】已沦陷女方在主角授意下上演苦肉计，哭诉自己有致命把柄落在主角手里，哀求重情重义的另一女方“替我求情/陪我一起侍奉他一次”，用愧疚与羁绊瓦解她的贞洁防线。'
+    promptRule: '【女对女·情感勒索与替罪代偿】已沦陷女方在主角授意下上演逼真苦肉计，红着眼眶哭诉自己有致命私密把柄落在主角手里、快要身败名裂，哀求重情重义的另一女方“看在姐妹/母女/师生情分上替我求求情、哪怕只陪他一次”，用愧疚与保护欲精准击碎她的贞洁防线。'
   },
   {
     id: 'wall_n_compare',
     label: '🪞 一墙之隔隐奸·对比处刑',
     actorTag: '女→女谋略',
     summary: '借隔音玻璃、试衣帘、屏风或现场双人服侍示范，让未沦陷女方在近在咫尺的浪叫刺激与名器攀比中彻底崩解。',
-    promptRule: '【女对女·一墙之隔隐奸与对比处刑】已沦陷女方故意在仅隔一帘/一门/一屏风处当面承欢发骚，或被拉来与目标并排对比丝袜美腿与名器紧致度，令未沦陷女方在极度羞耻、听觉视觉轰炸与雌竞攀比中溃不成军。'
+    promptRule: '【女对女·一墙之隔隐奸与对比处刑】已沦陷女方故意在仅隔一帘/一门/单向玻璃处当面承欢发骚，或被主角拉来与目标并排对比丝袜美腿、腰臀肉浪与名器紧致咬合力，令未沦陷女方在听觉视觉双重轰炸与强烈的雌竞羞耻攀比中心理防线全面溃败。'
+  },
+  {
+    id: 'hierarchy_press',
+    label: '👑 伦理职权·上位者规训',
+    actorTag: '女→女谋略',
+    summary: '由身居高位的已沦陷母亲/姐姐/导师/会长/上司，直接动用伦理孝道、家规或职权压迫命令晚辈/下属服从越界指令。',
+    promptRule: '【女对女·上下级/长辈权威规训】当先被拿捏的是母亲、长姐、导师、会长或女上司时，她直接动用不容置疑的长辈威严、家族规矩或考评大权，以“这是必须服从的家族礼仪/社团考核/实习任务”强压晚辈/下属当场宽衣、换装或共同侍奉主角。'
+  },
+  {
+    id: 'secret_film_bind',
+    label: '📹 偷拍留证·共犯连坐绑架',
+    actorTag: '女→女谋略',
+    summary: '已沦陷女方暗中偷拍另一女方换衣、私密失态或初次越界铁证，借“我们已是一条船上的共犯”彻底锁死反抗退路。',
+    promptRule: '【女对女·偷拍留证与共犯连坐】由已沦陷女方利用贴身共处优势（更衣/共浴/醉酒）暗中拍下目标私密照或失态视频交给主角，事后故意露出同样不堪的自己拉她结成秘密同盟——“照片都在他手里，我们只能一起乖乖讨好他”，彻底断绝报警或反抗念头。'
   }
+];
+
+export const INTEL_SCENE_VECTORS = [
+  { id: 'campus_club', label: '🏫 学园日常·社团/学生会/实训', promptRule: '优先锚定圣樱院学生会室、社团活动室、更衣室、空教室、午休天台或魔导实战训练场等校园日常切口。' },
+  { id: 'family_home', label: '🏡 家族宅邸·居家留宿/私密茶会', promptRule: '优先锚定目标的家族洋馆、私人卧室、居家浴室、深夜厨房或家庭茶会，放大“家人在隔壁”的伦理背德张力。' },
+  { id: 'medical_lab', label: '🩺 医务室/魔导实验室·密检调校', promptRule: '优先锚定学院保健室、高阶魔导实验室、CAD调校隔间或私密体检诊室，借专业仪器与体检流程顺理成章越界。' },
+  { id: 'night_social', label: '🍸 银座会所/校外酒局/暗网密宴', promptRule: '优先锚定港区高层会所、银座私密包厢、名媛酒会或暗网地下沙龙，借酒精微醺与礼服丝袜破绽推进。' },
+  { id: 'trip_onsen', label: '♨️ 温泉合宿/校外研学/停电夜宿', promptRule: '优先锚定温泉旅馆混浴/包汤、社团合宿夜、暴雨停电孤馆或校外研学双人套房，制造天然封闭共处环境。' },
+  { id: 'crisis_event', label: '⚠️ 突发事件·丑闻/考核危机/查岗撞破', promptRule: '优先锚定暗网泄密危机、重要魔导考核前夜、突击风纪查岗或另一位女方突然敲门查岗的极限时间压迫事件。' }
 ];
 
 export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——追问“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”所有女性皆为超绝丰腴极品母猪、极度渴望性交与欲求不满却又反差感满满；性爱里无一例外露出母猪脸（翻白眼、吐舌流涎、潮红失神），同时受自身性格影响表现形式有所区别；性交时必须表现得急不可耐、挂着母猪脸、像极品母猪般彻底沉迷和喜欢！';
@@ -900,6 +962,8 @@ export function getDeduceConfig(stArg = null) {
     intelTargetKey: String(c.intelTargetKey || ''),
     intelFirstTarget: String(c.intelFirstTarget || ''),
     intelStrategies: Array.isArray(c.intelStrategies) ? c.intelStrategies.filter(Boolean) : [],
+    intelEntryAngles: Array.isArray(c.intelEntryAngles) ? c.intelEntryAngles.filter(Boolean) : [],
+    intelSceneVectors: Array.isArray(c.intelSceneVectors) ? c.intelSceneVectors.filter(Boolean) : [],
     focusByMode: {
       bounty: String(fb.bounty || ''),
       intel: String(fb.intel || ''),
@@ -938,6 +1002,8 @@ export function saveDeduceConfig(patch = {}) {
     intelTargetKey: patch.intelTargetKey !== undefined ? String(patch.intelTargetKey) : cur.intelTargetKey,
     intelFirstTarget: patch.intelFirstTarget !== undefined ? String(patch.intelFirstTarget) : cur.intelFirstTarget,
     intelStrategies: Array.isArray(patch.intelStrategies) ? [...new Set(patch.intelStrategies.filter(Boolean))] : cur.intelStrategies,
+    intelEntryAngles: Array.isArray(patch.intelEntryAngles) ? [...new Set(patch.intelEntryAngles.filter(Boolean))] : cur.intelEntryAngles,
+    intelSceneVectors: Array.isArray(patch.intelSceneVectors) ? [...new Set(patch.intelSceneVectors.filter(Boolean))] : cur.intelSceneVectors,
     focusByMode: nextFocusByMode,
     extendDirByMode: nextExtendDirByMode
   };
@@ -1276,6 +1342,14 @@ function formatSingleStageCopyText(seg, si, title = '') {
   const segToy = seg.推进目标与情趣玩具 || seg.推进目标与所需物品;
   if (segToy) lines.push(`本幕目标与情趣玩具：${segToy}`);
   if (Array.isArray(seg.多维切入方案) && seg.多维切入方案.length) lines.push(`多维切入方案：${seg.多维切入方案.join(' ｜ ')}`);
+  if (seg.本幕因果承接) lines.push(`因果承接：${seg.本幕因果承接}`);
+  if (seg.女方施谋动作与潜台词) lines.push(`女方施谋与潜台词：${seg.女方施谋动作与潜台词}`);
+  if (seg.防线剥离与情绪落差) lines.push(`防线剥离阶梯：${seg.防线剥离与情绪落差}`);
+  if (seg.本幕落袋筹码与下幕钩子) lines.push(`落袋筹码与下幕钩子：${seg.本幕落袋筹码与下幕钩子}`);
+  if (seg.本幕因果承接) lines.push(`因果承接：${seg.本幕因果承接}`);
+  if (seg.女方施谋动作与潜台词) lines.push(`女方施谋与潜台词：${seg.女方施谋动作与潜台词}`);
+  if (seg.防线剥离与情绪落差) lines.push(`防线剥离阶梯：${seg.防线剥离与情绪落差}`);
+  if (seg.本幕落袋筹码与下幕钩子) lines.push(`落袋筹码与下幕钩子：${seg.本幕落袋筹码与下幕钩子}`);
   if (seg['120帧4K分拍细纲']) lines.push(`\n【120帧4K分拍细纲】\n${seg['120帧4K分拍细纲']}`);
   if (seg.行动指令版) lines.push(`\n【行动指令版】\n${seg.行动指令版}`);
   if (seg.导演细纲锚定版) lines.push(`\n【导演细纲锚定版】\n${seg.导演细纲锚定版}`);
@@ -1342,6 +1416,18 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
       </div>
     </div>
 
+    ${expanded.女对女谋略核心执行要点 ? `
+      <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(244,114,182,0.48);background:rgba(244,114,182,0.06)">
+        <b style="color:#fbcfe8">🕸️ 本阶段【女→女谋略】核心执行与心态脚本：</b>
+        <div style="white-space:pre-wrap;margin-top:4px;line-height:1.62">${esc(expanded.女对女谋略核心执行要点)}</div>
+      </div>` : ''}
+
+    ${expanded.本阶段筹码闭环与危机预案 ? `
+      <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(56,189,248,0.42)">
+        <b style="color:#7dd3fc">♟️ 本阶段筹码账本与危机反制预案：</b>
+        <div style="white-space:pre-wrap;margin-top:4px;line-height:1.58">${esc(expanded.本阶段筹码闭环与危机预案)}</div>
+      </div>` : ''}
+
     ${expanded.相关人物联动戏码 ? `
       <div class="dp-kv" style="margin-bottom:8px;border-color:rgba(251,191,36,0.42)">
         <b style="color:#fde68a">${ico('users')} 相关人物长线联动戏码：</b>
@@ -1394,6 +1480,10 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
             <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
             ${stageCollapsed ? (segToyGoal ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">${ico('zap')} ${esc(segToyGoal)}</div>` : '') : `
               ${seg.场景锚点 ? `<div class="dp-sub" style="color:#93c5fd;margin-bottom:4px"><b>${ico('pin')} 场景时间锚点：</b>${esc(seg.场景锚点)}</div>` : ''}
+              ${seg.本幕因果承接 ? `<div class="dp-sub" style="color:#cbd5e1;margin-bottom:4px"><b>🔗 因果承接：</b>${esc(seg.本幕因果承接)}</div>` : ''}
+              ${seg.女方施谋动作与潜台词 ? `<div class="dp-sub" style="color:#fbcfe8;margin-bottom:4px"><b>🕸️ 女方施谋与潜台词：</b>${esc(seg.女方施谋动作与潜台词)}</div>` : ''}
+              ${seg.防线剥离与情绪落差 ? `<div class="dp-sub" style="color:#fcd34d;margin-bottom:4px"><b>📉 防线剥离阶梯：</b>${esc(seg.防线剥离与情绪落差)}</div>` : ''}
+              ${seg.本幕落袋筹码与下幕钩子 ? `<div class="dp-sub" style="color:#6ee7b7;margin-bottom:5px"><b>🎯 落袋筹码与下幕钩子：</b>${esc(seg.本幕落袋筹码与下幕钩子)}</div>` : ''}
               ${segToyGoal ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:5px"><b>${ico('zap')} 本幕目标与情趣玩具：</b>${esc(segToyGoal)}</div>` : ''}
               ${Array.isArray(seg.多维切入方案) && seg.多维切入方案.length ? `<div class="dp-sub" style="color:#fde68a;margin-bottom:6px"><b>${ico('door')} 多维切入方案：</b>${esc(seg.多维切入方案.join(' ｜ '))}</div>` : ''}
               ${seg['120帧4K分拍细纲'] ? `
@@ -1459,7 +1549,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
 }
 
 
-/* ==================== 13B. 机密情报 · 长线多米诺连锁战略推演引擎 ==================== */
+/* ==================== 13B. 机密情报 · 长线多米诺连锁战略推演引擎（三维精密因果架构） ==================== */
 function parseMvuDayNumber(dateStr = '') {
   const m = String(dateStr || '').match(/第\s*(\d+)\s*[天日]/);
   if (m) return parseInt(m[1], 10);
@@ -1471,6 +1561,36 @@ export function getIntelCampaignState(intelKey, stArg = null) {
   const st = stArg || loadPhoneState();
   if (!st.intelCampaigns || typeof st.intelCampaigns !== 'object') return null;
   return st.intelCampaigns[intelKey] || null;
+}
+
+async function loadIntelCharactersWorldbookDigest(names = []) {
+  const clean = [...new Set((names || []).map(x => String(x || '').trim()).filter(Boolean))];
+  if (!clean.length) return '';
+  try {
+    const hits = await findWorldbookRuleExcerpts(clean.slice(0, 8));
+    if (!Array.isArray(hits) || !hits.length) return '';
+    return hits.slice(0, 6).map(h => `【世界书角色/设定条目：${h.comment}】\n${String(h.content || '').slice(0, 1600)}`).join('\n\n');
+  } catch {
+    return '';
+  }
+}
+
+function resolveIntelStrategySelection(dCfg, camp = null) {
+  const entryIds = Array.isArray(dCfg.intelEntryAngles) && dCfg.intelEntryAngles.length
+    ? dCfg.intelEntryAngles
+    : (Array.isArray(camp?.selectedEntryAngles) ? camp.selectedEntryAngles : []);
+  const stratIds = Array.isArray(dCfg.intelStrategies) && dCfg.intelStrategies.length
+    ? dCfg.intelStrategies
+    : (Array.isArray(camp?.selectedStrategies) ? camp.selectedStrategies : []);
+  const sceneIds = Array.isArray(dCfg.intelSceneVectors) && dCfg.intelSceneVectors.length
+    ? dCfg.intelSceneVectors
+    : (Array.isArray(camp?.selectedSceneVectors) ? camp.selectedSceneVectors : []);
+
+  return {
+    chosenEntries: entryIds.length ? INTEL_ENTRY_ANGLES.filter(x => entryIds.includes(x.id)) : [],
+    chosenStrategies: stratIds.length ? INTEL_STRATEGY_STYLES.filter(x => stratIds.includes(x.id)) : [],
+    chosenScenes: sceneIds.length ? INTEL_SCENE_VECTORS.filter(x => sceneIds.includes(x.id)) : []
+  };
 }
 
 function buildIntelNetworkBundle(intelKey, sd, st) {
@@ -1520,55 +1640,172 @@ export async function apiGenerateIntelSandtable(intelKey, extraFocus = '') {
   const dCfg = getDeduceConfig(st);
   const key = String(intelKey || dCfg.intelTargetKey || '').trim();
   if (!key) throw new Error('请先选择一份已购机密情报密卷');
-  const { d, prog, memberDetails } = buildIntelNetworkBundle(key, sd, st);
+  const { prog, memberDetails } = buildIntelNetworkBundle(key, sd, st);
+  const prevCamp = getIntelCampaignState(key, st) || {};
 
-  const selectedStrategyIds = Array.isArray(dCfg.intelStrategies) ? dCfg.intelStrategies : [];
-  const chosenStrategies = selectedStrategyIds.length
-    ? INTEL_STRATEGY_STYLES.filter(x => selectedStrategyIds.includes(x.id))
-    : INTEL_STRATEGY_STYLES.slice(0, 4);
+  const { chosenEntries, chosenStrategies, chosenScenes } = resolveIntelStrategySelection(dCfg, prevCamp);
+  const activeEntries = chosenEntries.length ? chosenEntries : INTEL_ENTRY_ANGLES.slice(0, 3);
+  const activeStrategies = chosenStrategies.length ? chosenStrategies : INTEL_STRATEGY_STYLES.slice(0, 4);
+  const activeScenes = chosenScenes.length ? chosenScenes : INTEL_SCENE_VECTORS.slice(0, 3);
+
   const lockedFirst = String(dCfg.intelFirstTarget || '').trim();
   const focus = String(extraFocus || dCfg.focusByMode?.intel || '').trim();
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
-  const recentChat = getRecentChatExcerpt(count, 2400);
+  const recentChat = getRecentChatExcerpt(count, 2600);
   const curDate = sd.学园?.日期 || sd.学园?.当前日期 || '第1天';
   const curPeriod = sd.学园?.时段 || sd.学园?.当前时段 || '下午';
   const curPlace = sd.学园?.当前地点 || '圣樱院';
 
-  const ruleDigest = await buildWorldbookRuleDigest().catch(() => '');
+  const [ruleDigest, charWbDigest] = await Promise.all([
+    loadDirectorRuleDigest().catch(() => ''),
+    loadIntelCharactersWorldbookDigest(prog.members.map(m => m.name))
+  ]);
 
   const sys = [
-    `你是《现代魔导学院》最精妙、最具谋略逻辑的【暗网机密情报 · 长线多米诺连锁攻略战略总师】！`,
-    `你服务的不是粗糙的“主角硬上三个人”，而是一场**以弱破强、环环相扣、层层借刀、以女制女（Female-on-Female Schemes）的多米诺连锁征服战役**——最终目标是让情报密卷中的 **3 名女性（核心 + 2名关联人物）全部在 MVU 状态栏中堕落值达到 ≥ 50**，从而验收 10 倍暗网赏金！`,
-    ruleDigest ? `=== 世界书核心规则参考 ===\n${ruleDigest.slice(0, 2200)}` : '',
-    `=== 【本局玩家钦定的策略风格（核心重点：已攻略女方对其他女方使用的谋略！）】 ===\n${chosenStrategies.map((stItem, i) => `${i + 1}. ${stItem.label}：${stItem.promptRule}`).join('\n')}`,
-    `【战略设计的 6 条铁律（确保精巧、严密、绝不强行速通）】`,
-    `1. **严格尊重 MVU 实时进度**：若三人中已有人在 MVU 中堕落≥25 或 ≥50，立刻将其识别为“已突破/现成共犯跳板”，切勿把她当成未相识路人从零重演，直接基于她当前堕落值衔接下一阶段的【女对女谋略】！`,
-    `2. **女方对女方谋略是灵魂**：在阶段Ⅱ、阶段Ⅲ与阶段Ⅳ中，主角绝不是单打独斗，而是作为幕后执棋手，驱动“已突破/已沦陷女方”对“尚未沦陷女方”使用上方选定的【女→女谋略】（挑拨嫉妒、花言巧语哄骗、恶意下药拉下水、扭曲善意同化、伪魔导秘仪/密检骗局、拉郎配助攻、情感勒索代偿、一墙之隔隐奸与对比处刑），写透**施谋女方的动机心理、筹码与漏洞、目标女方的防线如何被最信任/最在意的同性亲手撕裂**！`,
-    `3. **打破死板 3~4 幕上限（弹性长线节拍）**：每个阶段独立对应一个完整战略目标（建议 4~7 幕，外加随时可无限原地加戏），绝不允许 1 天之内把高冷女性速通到堕落 50！`,
-    `4. **筹码与因果闭环**：必须明确“阶段Ⅰ拿下 A 后，主角具体获得了什么筹码/密室权限/A的把柄/A的死心塌地”，以及“A凭什么能顺利把这套【女→女谋略】施加到 B 身上”，逻辑链条必须严丝合缝。`,
-    `5. **首攻目标裁决**：${lockedFirst ? `玩家已明确指定第一突破口为【${lockedFirst}】，必须以她为阶段Ⅰ首攻目标！` : '请综合三人意志等级、性格软肋、隐秘弱点、当前 MVU 堕落值，精准诊断最薄弱、最具多米诺杠杆价值的首攻突破口！'}`,
-    `6. **恶俗反差与母猪化底色**：所有谋略与心理博弈最终都要服务于极致的身份反差、丝袜/校服/职业装束破绽、名器开发与母猪化沉沦快感！`,
-    `严格返回单个合法 JSON 对象：`,
-    `{"战役代号":"...","核心战略总纲":"160~260字，清晰交代三人关系网的致命结构缺陷与多米诺连锁推倒的全局逻辑","突破口诊断":{"首攻目标":"姓名","突破难度":"低/中/高","推荐理由":"100~160字","心理弱点与现实切口":"...","攻略后可获筹码与跳板权限":"具体列出拿下她后解锁哪些可用于对付另两人的【女→女谋略】筹码"},"女对女关系边":[{"施谋女方":"姓名","目标女方":"姓名","原始关系与隐秘心结":"...","拟用女对女策略":"对应所选策略风格名","筹码与把柄杠杆":"...","防线瓦解逻辑":"详细推演目标女方为何会在同性亲友的算计/哄骗/胁迫下逐步失守","戏剧冲突与高潮点":"..."}],"四阶段多米诺路线图":[{"阶段编号":1,"阶段标题":"阶段Ⅰ · ...","主攻目标":"姓名","施谋女方":["主角独自暗中布网"],"选用女对女策略":"...","阶段前置条件与筹码":"...","建议幕数":"5~6幕（可弹性续写）","因果递进逻辑":"150~220字写明前因后果与心理层层递进","关键转折点":["转折1：...","转折2：...","转折3：..."],"阶段验收里程碑":"例：目标堕落≥25并彻底沦为可控内应跳板"},{"阶段编号":2,"阶段标题":"阶段Ⅱ · 女方跳板·...","主攻目标":"姓名","施谋女方":["..."],"选用女对女策略":"...","阶段前置条件与筹码":"...","建议幕数":"5~7幕","因果递进逻辑":"...","关键转折点":["..."],"阶段验收里程碑":"..."},{"阶段编号":3,"阶段标题":"阶段Ⅲ · 双女合围·...","主攻目标":"姓名","施谋女方":["...","..."],"选用女对女策略":"...","阶段前置条件与筹码":"...","建议幕数":"5~7幕","因果递进逻辑":"...","关键转折点":["..."],"阶段验收里程碑":"..."},{"阶段编号":4,"阶段标题":"阶段Ⅳ · 全员收网·三人共鸣验收","主攻目标":"三人全员（4P共鸣）","施谋女方":["..."],"选用女对女策略":"...","阶段前置条件与筹码":"...","建议幕数":"4~6幕","因果递进逻辑":"...","关键转折点":["..."],"阶段验收里程碑":"三人全部在MVU达成堕落≥50，解锁10倍暗网赏金与豪华礼包"}]}`
+    '你是《现代魔导学院》最精密、最具深谋远虑与心理学穿透力的【暗网机密情报 · 长线多米诺连锁战略总师】！',
+    '你设计的绝不是粗糙浅薄的“主角硬上三个女人”或“A突然降智下药坑B”，而是一盘**环环相扣、筹码闭环、信息差绞杀、心理合理化无懈可击、以女制女（Female-on-Female Schemes）的精密多米诺征服棋局**——最终令情报密卷中 3 名女性全部在 MVU 状态栏达成堕落值 ≥ 50，验收 10 倍暗网赏金！',
+    ruleDigest ? `=== 世界书原版权威规则摘录（务必严格遵循）===\n${ruleDigest.slice(0, 2600)}` : '',
+    charWbDigest ? `=== 本次 3 位女性的世界书原设条目摘录（严禁 OOC）===\n${charWbDigest}` : '',
+    '=== 【三维正交谋略矩阵（本次战役核心打法 · 必须在沙盘各阶段深度编织，禁止流于口号）】 ===',
+    `【维度 A · 主角首攻破口与多向切入路径（决定阶段Ⅰ如何以最小代价撕开首道缺口）】${chosenEntries.length ? '（玩家钦定）' : '（系统智能推荐）'}：\n${activeEntries.map((x, i) => `A${i + 1}. ${x.label}：${x.promptRule}`).join('\n')}`,
+    `【维度 B · 女方对女方（Female → Female）连锁谋略（核心灵魂：已突破/已沦陷女方如何对另两位女方下手！）】${chosenStrategies.length ? '（玩家钦定）' : '（系统智能推荐）'}：\n${activeStrategies.map((x, i) => `B${i + 1}. ${x.label}：${x.promptRule}`).join('\n')}`,
+    `【维度 C · 现实世界切入场景与事件载体（避免空房间单调推进，借真实生活与突发事件借力打力）】${chosenScenes.length ? '（玩家钦定）' : '（系统智能推荐）'}：\n${activeScenes.map((x, i) => `C${i + 1}. ${x.label}：${x.promptRule}`).join('\n')}`,
+    '=== 【精密战略推理的 7 条硬性逻辑铁律（确保深度、严密与丝滑咬合）】 ===',
+    '1. **心理动力学先行（拒绝脸谱化）**：先深度剖析三人之间真实的**权力位阶（谁掌控谁/谁依赖谁/谁暗暗嫉妒或亏欠谁）**、各自**表面道德人设 vs 底层性压抑反差**，找到整个关系网注定从内部崩塌的**结构性裂缝**。',
+    '2. **严格尊重 MVU 实时堕落状态**：若三人中已有人在 MVU 堕落 ≥ 25 或 ≥ 50，必须立刻将其识别为“现成共犯跳板”，绝不能把她当陌生人从零演起；若全员尚未入账 MVU，则必须设计自然合理的现实世界初遇与破冰切口（结合维度 A + 维度 C）。',
+    '3. **施谋女方的“四层心理合理化弧光”（深度灵魂！）**：严禁写“女A突然莫名其妙帮男主给闺蜜下药”的降智桥段！每一条【女→女关系边】都必须写透施谋女方内心丝滑可信的四层渐变：①自我合理化借口（“我这也是为了救她/只有这样她才不会看不起我/让他满意才不会抛弃我”）→ ②动手前的背德紧张与羞耻 → ③目睹平时高傲或最亲近的同性一步步踏入陷阱时涌起的扭曲掌控感/雌竞暗爽 → ④双双沦陷后的病态共犯依恋！',
+    '4. **严格的“筹码账本（Leverage Ledger）”状态机闭环**：',
+    '   - 阶段Ⅰ结束必须明确产出【落袋筹码清单】（例：某项数字把柄/密室门禁/女A的死心塌地或脆弱软肋）；',
+    '   - 阶段Ⅱ必须**显式消耗阶段Ⅰ产出的具体筹码**来驱动女A对女B实施【维度B女→女谋略】，并产出新的双重筹码；',
+    '   - 阶段Ⅲ必须**显式消耗阶段Ⅰ+Ⅱ积累的双重筹码**，形成双女合围/信息差孤立/伦理或职权夹击，攻破最难啃的压轴目标；',
+    '   - 阶段Ⅳ为**真相摊牌 + 互知底细的群体羞耻崩坏 + 三人4P母猪化共鸣验收**（全员稳推至堕落 ≥ 50）。',
+    '5. **博弈防呆与危机反制预案（拒绝童话式一帆风顺）**：每一阶段都必须推演一个最真实的**潜在破绽/突发危机**（目标突然警觉起疑、临时反悔、另一女方提前敲门撞破、或者下药/谎言出现漏洞），并给出主角与共犯女方**借势翻盘、反手把危机转化为更狠把柄**的精密反制预案！',
+    '6. **首攻目标裁决**：' + (lockedFirst ? `玩家已明确锁定第一突破口为【${lockedFirst}】，必须以她作为阶段Ⅰ首攻目标！` : '请综合三人意志等级、性格软肋、隐秘把柄、当前 MVU 堕落值与对另两人的多米诺杠杆权重，精准诊断最优首攻突破口！'),
+    '7. **弹性长线节奏 + 恶俗母猪化底色**：打破死板 3~4 幕上限，每阶段建议 4~7 幕且支持随时原地续写；所有精密谋略的终点都要极致引爆身份反差、丝袜/校服/职业装束破绽、五维名器开发与母猪化沉沦快感！',
+    '严格返回单个合法 JSON 对象（严禁缺省任何关键字段）：',
+    JSON.stringify({
+      战役代号: '...',
+      核心战略总纲: '180~280字，从宏观棋局高度写透如何利用三维谋略矩阵让三人关系网自内而外多米诺崩塌',
+      三人关系网心理动力学剖析: {
+        权力与依赖拓扑: '100~160字：拆解三人之间谁掌控谁、谁依赖谁、谁暗暗嫉妒/亏欠/攀比谁',
+        道德人设与性压抑反差: '100~160字：分别点破三人表面最在乎的体面盔甲与骨子里最隐秘的欲求空洞',
+        致命结构缺陷: '80~130字：说明为何这个三人小圈子对外铜墙铁壁，却极易被从内部撬开连锁坍塌'
+      },
+      突破口诊断: {
+        首攻目标: '姓名',
+        突破难度: '低/中/高',
+        首攻切入路径: '显式结合选定的维度A破口 + 维度C现实场景事件',
+        推荐理由: '100~160字',
+        心理弱点与现实切口: '...',
+        阶段Ⅰ落袋筹码清单: ['具体筹码1（把柄/照片/录音）', '具体筹码2（私密空间/身份权限）', '具体筹码3（女方心理依赖或软肋）']
+      },
+      女对女关系边: [
+        {
+          施谋女方: '姓名',
+          目标女方: '姓名',
+          原始关系与隐秘心结: '...',
+          拟用女对女策略: '明确对应维度B策略名',
+          施谋女方心态演化弧光: '写透四层渐变：自我合理化借口 → 动手前的背德紧张 → 见证亲友落套的扭曲暗爽/雌竞快感 → 同化后的共犯依恋',
+          前置筹码依赖: '明确说明消耗哪一项前置筹码才足以驱动此谋略',
+          防线瓦解逻辑: '100~160字：剖析为何目标对旁人高度戒备，却唯独会被这位最亲近/最在意的同性亲手撕裂防线',
+          戏剧冲突与高潮点: '...'
+        }
+      ],
+      四阶段多米诺路线图: [
+        {
+          阶段编号: 1,
+          阶段标题: '阶段Ⅰ · 破口立桩 · ...',
+          主攻目标: '姓名',
+          施谋女方: ['主角暗中布网（结合维度A破口与维度C场景）'],
+          选用女对女策略: '破冰建桩（若已有≥25成员则直接启用维度B）',
+          本阶段切入路径: '维度A具体破口 + 维度C具体场景事件',
+          入场前置筹码与状态依赖: '基于当前MVU状态与暗网情报初始把柄',
+          女方施谋核心脚本: '本阶段女方心理博弈或现成跳板的暗中动作',
+          目标心理防线剥离阶梯: '初段(戒备/端庄) → 中段(动摇/妥协) → 临界(绝境破防) → 末段(去羞耻沉沦·可作跳板)',
+          建议幕数: '5~6幕（可弹性续写）',
+          因果递进逻辑: '180~260字，环环相扣写明前因后果与筹码流转',
+          关键转折点: ['转折1：...', '转折2：...', '转折3：...', '转折4：...'],
+          潜在破绽与危机反制预案: '【破绽风险】... ｜ 【反制翻盘】...',
+          本阶段落袋筹码与下阶段接口: '精确列出本阶段结束落袋的2~3项筹码，并说明如何直接咬合阶段Ⅱ启动',
+          阶段验收里程碑: '例：目标A堕落≥25并完成心理合理化转化，沦为对目标B的可控内应跳板'
+        },
+        {
+          阶段编号: 2,
+          阶段标题: '阶段Ⅱ · 以女制女 · ...',
+          主攻目标: '姓名',
+          施谋女方: ['女A'],
+          选用女对女策略: '维度B策略名',
+          本阶段切入路径: '维度B女对女谋略 + 维度C场景载体',
+          入场前置筹码与状态依赖: '显式承接阶段Ⅰ落袋筹码...',
+          女方施谋核心脚本: '女A如何开口、做手脚、递信号与压制内心羞耻...',
+          目标心理防线剥离阶梯: '...',
+          建议幕数: '5~7幕',
+          因果递进逻辑: '180~260字...',
+          关键转折点: ['...', '...', '...'],
+          潜在破绽与危机反制预案: '【破绽风险】... ｜ 【反制翻盘】...',
+          本阶段落袋筹码与下阶段接口: '...',
+          阶段验收里程碑: '...'
+        },
+        {
+          阶段编号: 3,
+          阶段标题: '阶段Ⅲ · 双女合围 · ...',
+          主攻目标: '姓名',
+          施谋女方: ['女A', '女B'],
+          选用女对女策略: '维度B组合策略名',
+          本阶段切入路径: '双女信息差夹击 + 维度C场景载体',
+          入场前置筹码与状态依赖: '显式承接阶段Ⅰ+Ⅱ双重筹码...',
+          女方施谋核心脚本: '女A与女B如何一明一暗/一软一硬合围击溃压轴目标...',
+          目标心理防线剥离阶梯: '...',
+          建议幕数: '5~7幕',
+          因果递进逻辑: '180~260字...',
+          关键转折点: ['...', '...', '...'],
+          潜在破绽与危机反制预案: '【破绽风险】... ｜ 【反制翻盘】...',
+          本阶段落袋筹码与下阶段接口: '...',
+          阶段验收里程碑: '...'
+        },
+        {
+          阶段编号: 4,
+          阶段标题: '阶段Ⅳ · 真相摊牌 · 三人共鸣验收',
+          主攻目标: '三人全员（4P共鸣）',
+          施谋女方: ['三女互知底细·全员共堕'],
+          选用女对女策略: '对比处刑 + 共犯连坐 + 集体母猪化驯服',
+          本阶段切入路径: '封闭终局场景 + 过往所有筹码与暗算真相逐一揭晓',
+          入场前置筹码与状态依赖: '三人均已突破≥25且互握把柄',
+          女方施谋核心脚本: '当三女发现彼此早已被主角串联驯服，在极度羞耻崩溃与雌竞争宠中彻底放下矜持共同侍奉...',
+          目标心理防线剥离阶梯: '震惊摊牌 → 互揭底细羞耻崩解 → 雌竞争宠献媚 → 全员堕落≥50母猪共鸣',
+          建议幕数: '4~6幕',
+          因果递进逻辑: '180~260字...',
+          关键转折点: ['...', '...', '...'],
+          潜在破绽与危机反制预案: '【破绽风险】... ｜ 【反制翻盘】...',
+          本阶段落袋筹码与下阶段接口: '全员达成 MVU 堕落 ≥ 50，解锁 10 倍暗网赏金与豪华礼包',
+          阶段验收里程碑: '三人全部在 MVU 达成堕落 ≥ 50'
+        }
+      ]
+    })
   ].filter(Boolean).join('\n\n');
 
   const userMsg = JSON.stringify({
     情报密卷名: key,
     购价与满堕赏金: `原购价 ${prog.purchaseCost} 暗网点 → 全员3人堕落≥50可验收 10 倍返点 ${prog.rewardPts} 点+豪礼`,
     当前学园时间地点: `${curDate} · ${curPeriod} @ ${curPlace}`,
-    玩家指定首攻目标: lockedFirst || '自动诊断最薄弱突破口',
-    玩家选定策略风格: chosenStrategies.map(x => ({ id: x.id, 名称: x.label, 机制: x.summary })),
-    玩家额外战略要求: focus || '（无额外限制，请最大化谋略精巧度与色情反差张力）',
+    玩家指定首攻目标: lockedFirst || '自动诊断最薄弱且最具多米诺杠杆价值的突破口',
+    玩家选定三维谋略矩阵: {
+      维度A_首攻破口切入: activeEntries.map(x => ({ 名称: x.label, 要点: x.summary })),
+      维度B_女对女连锁谋略: activeStrategies.map(x => ({ 名称: x.label, 要点: x.summary })),
+      维度C_现实场景事件载体: activeScenes.map(x => x.label)
+    },
+    玩家额外战略要求: focus || '（无额外限制，请把筹码闭环、心理合理化与女对女谋略深度拉到极致！）',
     情报三人关系网完整档案与MVU实时状态: memberDetails,
+    已有离线生活简报参考: prevCamp.offlineBriefing || null,
     主角状态与可用暗网道具: {
       魔导境界: sd.主角?.魔导阶级 || '',
       暗网点数: sd.主角?.暗网点数 ?? 0,
-      持有物品: Object.keys(sd.主角?.物品栏 || {}).slice(0, 20)
+      持有物品: Object.keys(sd.主角?.物品栏 || {}).slice(0, 24)
     },
     最近正文对话节选: recentChat
   });
 
-  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(4600, Number(cfg.maxTokens) || 4600) });
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(5800, Number(cfg.maxTokens) || 5800) });
   const parsed = extractJsonBlock(raw);
   if (!parsed || !Array.isArray(parsed.四阶段多米诺路线图) || !parsed.四阶段多米诺路线图.length) {
     throw new Error('战略沙盘 JSON 解析失败，请重试');
@@ -1576,17 +1813,19 @@ export async function apiGenerateIntelSandtable(intelKey, extraFocus = '') {
 
   const stNow = loadPhoneState();
   ensureDeduceModeBuckets(stNow);
-  const prevCamp = (stNow.intelCampaigns && stNow.intelCampaigns[key]) || {};
+  const oldCamp = (stNow.intelCampaigns && stNow.intelCampaigns[key]) || {};
   const nextCamp = {
     intelKey: key,
     sandtable: parsed,
-    selectedStrategies: chosenStrategies.map(x => x.id),
+    selectedStrategies: activeStrategies.map(x => x.id),
+    selectedEntryAngles: activeEntries.map(x => x.id),
+    selectedSceneVectors: activeScenes.map(x => x.id),
     firstTarget: lockedFirst || parsed.突破口诊断?.首攻目标 || key,
-    phaseExpansions: prevCamp.phaseExpansions && typeof prevCamp.phaseExpansions === 'object' ? prevCamp.phaseExpansions : {},
-    phaseOverrides: prevCamp.phaseOverrides && typeof prevCamp.phaseOverrides === 'object' ? prevCamp.phaseOverrides : {},
-    activePhaseIdx: Number.isInteger(prevCamp.activePhaseIdx) ? prevCamp.activePhaseIdx : 0,
-    offlineBriefing: prevCamp.offlineBriefing || null,
-    injectOfflineToHud: prevCamp.injectOfflineToHud !== undefined ? !!prevCamp.injectOfflineToHud : true,
+    phaseExpansions: oldCamp.phaseExpansions && typeof oldCamp.phaseExpansions === 'object' ? oldCamp.phaseExpansions : {},
+    phaseOverrides: oldCamp.phaseOverrides && typeof oldCamp.phaseOverrides === 'object' ? oldCamp.phaseOverrides : {},
+    activePhaseIdx: Number.isInteger(oldCamp.activePhaseIdx) ? oldCamp.activePhaseIdx : 0,
+    offlineBriefing: oldCamp.offlineBriefing || null,
+    injectOfflineToHud: oldCamp.injectOfflineToHud !== undefined ? !!oldCamp.injectOfflineToHud : true,
     lastAnchorDate: curDate,
     lastAnchorPeriod: curPeriod,
     lastAnchorPlace: curPlace,
@@ -1618,40 +1857,82 @@ export async function apiExpandIntelPhase(intelKey, phaseIdxInput = 0, overrideT
   }
   const pIdx = Math.max(0, Math.min(camp.sandtable.四阶段多米诺路线图.length - 1, Number(phaseIdxInput) || 0));
   const phase = camp.sandtable.四阶段多米诺路线图[pIdx];
+  const nextPhase = camp.sandtable.四阶段多米诺路线图[pIdx + 1] || null;
   const { prog, memberDetails } = buildIntelNetworkBundle(key, sd, st);
 
   const effectiveTarget = String(overrideTarget || camp.phaseOverrides?.[pIdx]?.target || phase.主攻目标 || '').trim();
   const effectiveNote = String(phaseNote || camp.phaseOverrides?.[pIdx]?.note || '').trim();
-  const chosenStrategies = (Array.isArray(dCfg.intelStrategies) && dCfg.intelStrategies.length ? dCfg.intelStrategies : (camp.selectedStrategies || []))
-    .map(id => INTEL_STRATEGY_STYLES.find(x => x.id === id))
-    .filter(Boolean);
+  const { chosenEntries, chosenStrategies, chosenScenes } = resolveIntelStrategySelection(dCfg, camp);
+
   const curDate = sd.学园?.日期 || sd.学园?.当前日期 || '第1天';
   const curPeriod = sd.学园?.时段 || sd.学园?.当前时段 || '下午';
   const curPlace = sd.学园?.当前地点 || '圣樱院';
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
-  const recentChat = getRecentChatExcerpt(count, 2400);
-  const ruleDigest = await buildWorldbookRuleDigest().catch(() => '');
+  const recentChat = getRecentChatExcerpt(count, 2600);
+
+  const [ruleDigest, charWbDigest] = await Promise.all([
+    loadDirectorRuleDigest().catch(() => ''),
+    loadIntelCharactersWorldbookDigest(prog.members.map(m => m.name))
+  ]);
 
   const sys = [
-    `你是《现代魔导学院》最顶级的【机密情报长线分阶段 120 帧 4K 八微链导演】！`,
-    `现在需要你把多米诺战略沙盘中的【${phase.阶段标题}】完整展开为 **4 ~ 5 幕（视剧情饱满度弹性编排，不压缩不敷衍）** 可直接注入正文执行的 120 帧 4K 八微链细纲！`,
-    ruleDigest ? `=== 世界书核心规则摘录 ===\n${ruleDigest.slice(0, 2200)}` : '',
-    `【本阶段核心导演铁律】`,
-    `1. **严格落实【女方对女方谋略】戏码**：${chosenStrategies.length ? chosenStrategies.map(x => `${x.label}（${x.promptRule}）`).join('；') : '充分运用已攻略女方对未沦陷女方的挑拨/哄骗/下药/道德绑架/双簧骗局/一墙之隔对比处刑'}！每一幕里都要写清“施谋女方如何开口、眼神递暗号、具体做了什么手脚、内心的扭曲快感或愧疚挣扎”，绝不退化成无脑路人工具人！`,
-    `2. **恶俗大脑重构（每幕必过）**：${VULGAR_RECONSTRUCT_RULE}`,
-    `3. **衣着实时同步铁律**：${WARDROBE_SYNC_IRON_RULE}`,
-    '4. **每幕必含 8 条互不重复的恶俗微链**：使用 `[微链1]` ~ `[微链8]` + 白话 `(导演指令：...)` + 成人情趣玩具花样 + 末尾三选一 `A【就此收手/留悬念】｜B【意犹未尽/原地加戏】｜C【突发变数（另一女方撞破/查岗/把柄触发）】`！',
-    `5. **中途换目标与实时状态衔接**：当前本阶段锁定主攻目标为【${effectiveTarget}】，请直接衔接下方三人最新 MVU 堕落值、当前日期地点与离线生活简报（若有），自然起幕不突兀！`,
-    `严格返回单个合法 JSON 对象：`,
-    `{"细纲标题":"...","阶段归属":"${phase.阶段标题}","导演总览":"120~180字","女对女谋略核心执行要点":"120~180字写清本阶段施谋女方如何配合主角撕裂目标女方防线","相关人物联动戏码":"100~160字","微链总控架构":"100~150字","分段列表":[{"阶段名":"第1幕 · ...","预计回合":"第1~2轮","场景锚点":"具体日期时段与地点","推进目标与情趣玩具":"本幕策略动作、筹码目标、选用的情趣玩具花样","多维切入方案":["切入法1：...","切入法2：..."],"120帧4K分拍细纲":"620~960字，完整含 [微链1]~[微链8] 共8条 + (导演指令：...) + 女对女谋略细节 + 末尾A/B/C选择","行动指令版":"100~160字第一人称行动与台词","导演细纲锚定版":"240~360字完整本幕行动+[导演指令：...]"}]}`
+    '你是《现代魔导学院》最顶级的【机密情报长线分阶段 · 精密因果 120 帧 4K 八微链总导演】！',
+    `现在需要你把多米诺战略沙盘中的【${phase.阶段标题}】完整拆解展开为 **4 ~ 5 幕严格环环相扣、绝无逻辑断层** 的 120 帧 4K 八微链导演细纲！`,
+    ruleDigest ? `=== 世界书原版权威编写规则（务必逐项落实）===\n${ruleDigest.slice(0, 2600)}` : '',
+    charWbDigest ? `=== 三位女性的世界书原设条目（严禁 OOC）===\n${charWbDigest}` : '',
+    '=== 【本阶段三维谋略与精密因果执导铁律】 ===',
+    '1. **严格咬合五拍戏剧结构（绝不跳步、绝不强行速通）**：',
+    '   - 第1幕【场景锚定·前置筹码亮牌与破冰】：自然落脚于选定的现实场景载体（维度C），衔接当前时间/离线生活与上一阶段落袋筹码，制造第一道信息差或心理松动；',
+    '   - 第2幕【女方暗中下套·双关话术与手脚铺垫】：若存在施谋女方，必须细致写出她的**心理合理化内心戏、表面的温柔/威严/哭诉台词潜台词、暗中做的手脚（递茶/反锁/换衣/递眼神暗号）**，把目标引向孤立无援的境地；',
+    '   - 第3幕【信息差收紧·防线裂隙与边缘试探】：目标察觉异样却因筹码/亲友在场/权威压制或药物香薰而退无可退，防线出现致命裂缝；',
+    '   - 第4幕【绝境破防·身份反差崩解与极致肉欲开发】：引爆全阶段最高戏剧与情色张力，充分展现施谋女方的在场配合/旁观刺激/对比处刑与目标从端庄崩坏为急不可耐母猪脸的强烈反差；',
+    '   - 第5幕（视剧情饱满度可选）【余韵驯化·筹码落袋与下阶段致命伏笔】：完成心理洗脑/留证，把本阶段目标筹码正式落袋，并自然埋下勾连下一阶段【' + (nextPhase?.阶段标题 || '全员终局验收') + '】的钩子！',
+    '2. **三维策略强制落地**：\n' +
+      (chosenEntries.length ? `   - 维度A（首攻破口）：${chosenEntries.map(x => `${x.label}（${x.promptRule}）`).join('；')}\n` : '') +
+      (chosenStrategies.length ? `   - 维度B（女对女谋略）：${chosenStrategies.map(x => `${x.label}（${x.promptRule}）`).join('；')}\n` : '   - 维度B（女对女谋略）：充分落实沙盘中该阶段指定的女方对女方谋略与心理合理化弧光！\n') +
+      (chosenScenes.length ? `   - 维度C（场景载体）：${chosenScenes.map(x => `${x.label}（${x.promptRule}）`).join('；')}` : ''),
+    `3. **危机反制预案融入 C 选项**：本阶段沙盘已推演【${phase.潜在破绽与危机反制预案 || '突发查岗/目标起疑反制'}】，请把这份真实变数与借势翻盘策略有机融入高潮幕的 C【突发变数与反制翻盘】 选项中！`,
+    `4. **恶俗大脑重构（每条微链必过）**：${VULGAR_RECONSTRUCT_RULE}`,
+    `5. **衣着实时同步铁律**：${WARDROBE_SYNC_IRON_RULE}`,
+    '6. **每幕必含 8 条互不重复的恶俗微链**：使用 `[微链1]` ~ `[微链8]` + 白话 `(导演指令：...)` + 成人情趣玩具花样 + 末尾三选一 `A【就此收手/留悬念】｜B【意犹未尽/原地加戏】｜C【突发变数与反制翻盘】`！',
+    `7. **中途换目标与实时状态无缝衔接**：本阶段锁定主攻目标为【${effectiveTarget}】，严格衔接下方三人最新 MVU 堕落值、当前日期地点与离线生活简报（若有）！`,
+    '严格返回单个合法 JSON 对象：',
+    JSON.stringify({
+      细纲标题: '...',
+      阶段归属: phase.阶段标题 || `阶段${pIdx + 1}`,
+      导演细纲: '150~220字：概括本阶段4~5幕如何从前置筹码起手、借女对女谋略逐层剥离防线、最终落袋下阶段筹码的完整闭环',
+      女对女谋略核心执行要点: '140~220字：写清施谋女方的心理合理化自白、与主角的暗中配合暗号、以及如何亲手撕裂目标防线',
+      本阶段筹码闭环与危机预案: '120~180字：入场消耗筹码 → 落袋新筹码 → 若目标起疑/撞破时的反制翻盘手牌',
+      相关人物联动戏码: '100~160字',
+      微链总控架构: '100~150字：说明4~5幕之间如何避免动作/道具重复、情绪与肉欲如何阶梯式攀升',
+      分段列表: [
+        {
+          阶段名: '第1幕 · ...',
+          预计回合: '第1~2轮',
+          场景锚点: '具体日期时段与现实场景切口',
+          本幕因果承接: '写明承接上一幕/上一阶段或离线简报留下的具体筹码、状态或情绪裂缝',
+          女方施谋动作与潜台词: '写明施谋女方的关键台词潜台词、暗中手脚、眼神配合及内心心理活动（若纯主角破冰则写主角心理诱导策略）',
+          防线剥离与情绪落差: '例：从「端庄戒备」剥离至「动摇羞耻/被迫妥协」',
+          本幕落袋筹码与下幕钩子: '本幕结束具体拿到什么新把柄/身体反应/伏笔，直接咬合下一幕',
+          推进目标与情趣玩具: '本幕策略动作、筹码目标与选用的成人情趣玩具花样',
+          多维切入方案: ['切入法1：...', '切入法2：...'],
+          '120帧4K分拍细纲': '660~980字，完整含 [微链1]~[微链8] 共8条 + (导演指令：...) + 女对女细腻博弈与心理描写 + 末尾【本幕结尾玩家选择】A/B/C',
+          行动指令版: '100~160字第一人称行动与台词',
+          导演细纲锚定版: '240~380字完整本幕行动+[导演指令：...]（锁定本幕女对女谋略、因果承接、8微链、衣着服从实时正文、A/B/C选择）'
+        }
+      ]
+    })
   ].filter(Boolean).join('\n\n');
 
   const userMsg = JSON.stringify({
     情报密卷名: key,
     战役代号: camp.sandtable.战役代号,
     核心战略总纲: camp.sandtable.核心战略总纲,
-    女对女关系边: camp.sandtable.女对女关系边 || [],
-    当前要展开的阶段: phase,
+    三人关系网心理动力学剖析: camp.sandtable.三人关系网心理动力学剖析 || null,
+    突破口诊断: camp.sandtable.突破口诊断 || null,
+    女对女关系边与心理弧光: camp.sandtable.女对女关系边 || [],
+    当前要展开的阶段完整蓝图: phase,
+    下一阶段衔接预告: nextPhase ? { 标题: nextPhase.阶段标题, 入场前置筹码: nextPhase.入场前置筹码与状态依赖 } : '终局验收阶段',
     本阶段锁定主攻目标: effectiveTarget,
     本阶段玩家额外指令: effectiveNote || '（无）',
     最新离线生活简报: camp.offlineBriefing || null,
@@ -1660,11 +1941,12 @@ export async function apiExpandIntelPhase(intelKey, phaseIdxInput = 0, overrideT
     最近正文对话上下文: recentChat
   });
 
-  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(5800, Number(cfg.maxTokens) || 5800) });
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: Math.max(6400, Number(cfg.maxTokens) || 6400) });
   const expanded = extractJsonBlock(raw);
   if (!expanded || !Array.isArray(expanded.分段列表) || !expanded.分段列表.length) {
     throw new Error('未能解析本阶段 120 帧细纲 JSON，请重试');
   }
+  if (!expanded.导演细纲 && expanded.导演总览) expanded.导演细纲 = expanded.导演总览;
   expanded.intelKey = key;
   expanded.phaseIdx = pIdx;
   expanded.phaseTitle = phase.阶段标题 || `阶段${pIdx + 1}`;
@@ -1737,16 +2019,17 @@ export async function apiSyncIntelOfflineLife(intelKey) {
   const elapsedDays = (prevDayN > 0 && curDayN >= prevDayN) ? (curDayN - prevDayN) : 0;
   const count = Number.isFinite(Number(cfg.contextMsgCount)) ? Number(cfg.contextMsgCount) : 8;
   const recentChat = getRecentChatExcerpt(count, 2200);
+  const { chosenEntries, chosenStrategies, chosenScenes } = resolveIntelStrategySelection(dCfg, camp);
 
   const sys = [
-    `你是《现代魔导学院》的【活世界离线生活模拟与局势重锚官】！`,
-    `主角这段时间可能去推进了别的角色线或暗网委托，并未每天紧盯情报密卷【${key}】中的这三位女性。请推演“在主角不在场的这段时间里，她们三人各自依然在真实运转的生活、私下涌动的情欲或戒心，以及三位女性彼此之间私下发生的微妙互动（嫉妒/试探/暗中铺垫/互相掩护或猜疑）”，并给出 **3 个贴合今天当下日期、时段与地点的自然切入契机**！`,
-    `【推演铁律】`,
-    `1. 严禁“静止待机感”：她们不是等主角刷新的木桩，必须写出她们真实的课程/职场/家族/社交日常，以及这些日常留下的新破绽。`,
-    `2. 严格贴合每人最新 MVU 堕落值：已突破(≥25)或已沦陷(≥50)的女方在主角缺席期间会产生隐秘思念、空虚自慰、甚至按此前战略暗中替主角在另一女方身边“吹风下套”；未突破女方则保留真实警戒与日常烦恼。`,
-    `3. 切入契机必须自然贴合当前时间【${curDate} · ${curPeriod}】与实时衣着状态。`,
-    `严格返回单个合法 JSON 对象：`,
-    `{"时间跨度总结":"例：距上次锚点已过去 X 天（当前：...）","各成员离线日常":[{"姓名":"...","表层生活动态":"70~120字写明她这几天的真实工作/学业/家庭日常","暗面情感与身体暗涌":"70~120字写明她的私密情欲、戒心或对主角/另两人的心思变化","当前最新出没点与破绽":"..."}],"女方私下暗中互动":"120~180字写明主角不在时她们三人之间发生了什么微妙摩擦、私聊、试探或已沦陷女方暗中埋下的伏笔","当下切入契机":[{"标题":"契机1：...","切入场景":"具体地点与时机","行动建议":"80~130字如何自然衔接进入下一幕"},{"标题":"契机2：...","切入场景":"...","行动建议":"..."},{"标题":"契机3：...","切入场景":"...","行动建议":"..."}]}`
+    '你是《现代魔导学院》的【活世界离线生活模拟与局势重锚官】！',
+    `主角这段时间可能去推进了别的角色线或暗网委托，并未每天紧盯情报密卷【${key}】中的这三位女性。请推演“在主角不在场的这段时间里，她们三人各自依然在真实运转的生活、私下涌动的情欲或戒心，以及三位女性彼此之间私下发生的微妙互动（嫉妒/试探/暗中铺垫/互相掩护或猜疑）”，并结合已选战略与当下日期/时段给出 **3 个不同维度的当下自然切入契机**！`,
+    '【推演铁律】',
+    '1. 严禁“静止待机感”：她们不是等主角刷新的木桩，必须写出她们真实的课程/职场/家族/社交日常，以及这些日常自然暴露出的新破绽与可利用事件。',
+    '2. 严格贴合每人最新 MVU 堕落值：已突破(≥25)或已沦陷(≥50)的女方在主角缺席期间会产生隐秘思念、空虚自慰、甚至按既定【女→女谋略】暗中替主角在另一女方身边“吹风下套”或收集新把柄；未突破女方则保留真实警戒与日常压力。',
+    `3. 切入契机必须贴合当前时间【${curDate} · ${curPeriod}】、实时衣着与玩家偏好的场景/策略方向（${[...chosenEntries.map(x => x.label), ...chosenStrategies.map(x => x.label), ...chosenScenes.map(x => x.label)].join(' / ') || '多维度自然切入'}）。`,
+    '严格返回单个合法 JSON 对象：',
+    '{"时间跨度总结":"例：距上次锚点已过去 X 天（当前：...）","各成员离线日常":[{"姓名":"...","表层生活动态":"70~120字写明她这几天的真实工作/学业/家庭日常","暗面情感与身体暗涌":"70~120字写明她的私密情欲、戒心或对主角/另两人的心思变化","当前最新出没点与破绽":"..."}],"女方私下暗中互动":"120~190字写明主角不在时她们三人之间发生了什么微妙摩擦、私聊、试探或已沦陷女方暗中埋下的伏笔","当下切入契机":[{"标题":"契机1（把柄/事件向）：...","切入场景":"具体地点与时机","行动建议":"80~130字如何自然衔接进入下一幕"},{"标题":"契机2（情感/女对女助攻向）：...","切入场景":"...","行动建议":"..."},{"标题":"契机3（高刺激/突发危机向）：...","切入场景":"...","行动建议":"..."}]}'
   ].join('\n\n');
 
   const userMsg = JSON.stringify({
@@ -1764,7 +2047,7 @@ export async function apiSyncIntelOfflineLife(intelKey) {
     最近正文对话节选: recentChat
   });
 
-  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: 2800 });
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: 3000 });
   const briefing = extractJsonBlock(raw);
   if (!briefing || !Array.isArray(briefing.各成员离线日常)) {
     throw new Error('离线生活简报 JSON 解析失败，请重试');
@@ -1830,7 +2113,9 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
   const prevDayN = parseMvuDayNumber(camp?.lastAnchorDate || '');
   const curDayN = parseMvuDayNumber(curDate);
   const elapsedDays = (prevDayN > 0 && curDayN >= prevDayN) ? (curDayN - prevDayN) : 0;
+  const selectedEntrySet = new Set(dCfg.intelEntryAngles || []);
   const selectedStratSet = new Set(dCfg.intelStrategies || []);
+  const selectedSceneSet = new Set(dCfg.intelSceneVectors || []);
   const focusVal = (ui.deduceFocusByMode && ui.deduceFocusByMode.intel !== undefined)
     ? ui.deduceFocusByMode.intel
     : (dCfg.focusByMode?.intel || '');
@@ -1841,11 +2126,12 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
   const activeExpanded = (expanded && expanded.intelKey === activeKey)
     ? expanded
     : (camp?.phaseExpansions?.[camp.activePhaseIdx ?? 0] || null);
+  const psych = sandtable?.三人关系网心理动力学剖析 || null;
 
   return `
     <div class="dp-card accent">
       <div class="dp-field" style="margin-bottom:8px">
-        <span class="dp-label">① 绑定已购机密情报密卷（共 ${intelKeys.length} 份 · 每份独立保存战略沙盘与离线锚点）</span>
+        <span class="dp-label">① 绑定已购机密情报密卷（共 ${intelKeys.length} 份 · 每份独立保存三维战略沙盘与离线锚点）</span>
         <select class="dp-select" id="dp-intel-deduce-sel">
           ${intelEntries.map(([k, item]) => {
             const p = getIntelThreePersonProgress(k, item, sd, st);
@@ -1882,13 +2168,24 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
             ? `<span class="dp-badge emerald">✅ 10倍暗网赏金与豪华礼包已验收发放</span>`
             : (prog.canClaim
               ? `<button class="dp-btn gold sm" data-act="intel-claim-reward" data-name="${esc(activeKey)}">${ico('award')}🏆 全员达标！验收领 +${prog.rewardPts}点 + 40声望 + 豪华礼包</button>`
-              : `<span class="dp-sub" style="margin:0">验收进度：<b>${prog.reachedCount}/3</b> 人达成堕落≥50（已突破≥25的角色会自动被沙盘识别为现成【女→女谋略】跳板）</span>`)}
+              : `<span class="dp-sub" style="margin:0">验收进度：<b>${prog.reachedCount}/3</b> 人达成堕落≥50（已突破≥25的角色自动升级为现成【女→女谋略】跳板）</span>`)}
           ${!prog.hasFullThree ? `<button class="dp-btn violet sm" data-act="intel-supplement-rel" data-name="${esc(activeKey)}">${ico('spark')}补全3人关系网</button>` : ''}
         </div>
       </div>
 
       <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">② 策略风格多选（核心特色：<b>已攻略女方对其他女方使用的谋略 [女→女]</b>，可多选组合）</span>
+        <span class="dp-label">② 维度 A · 首攻破口与切入方式（主角如何精准打开第一道缺口 · 可多选）</span>
+        <div class="dp-chip-group">
+          ${INTEL_ENTRY_ANGLES.map(item => `
+            <button type="button" class="dp-chip ${selectedEntrySet.has(item.id) ? 'active' : ''}" data-act="intel-toggle-entry" data-val="${item.id}" title="${esc(item.summary)}">
+              ${esc(item.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="dp-field" style="margin-top:6px;margin-bottom:6px">
+        <span class="dp-label">③ 维度 B · 女方对女方连锁谋略（核心灵魂：<b>已突破女方对其他女方施谋 [女→女]</b> · 可多选）</span>
         <div class="dp-chip-group">
           ${INTEL_STRATEGY_STYLES.map(stItem => `
             <button type="button" class="dp-chip ${selectedStratSet.has(stItem.id) ? 'active' : ''}" data-act="intel-toggle-strategy" data-val="${stItem.id}" title="${esc(stItem.summary)}">
@@ -1897,14 +2194,25 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
           `).join('')}
         </div>
         ${selectedStratSet.size > 0 ? `
-          <div class="dp-kv" style="margin-top:6px;padding:6px 8px;border-color:rgba(244,114,182,0.34)">
-            ${INTEL_STRATEGY_STYLES.filter(x => selectedStratSet.has(x.id)).map(x => `<div style="font-size:10.8px;line-height:1.45"><b style="color:#fbcfe8">${esc(x.label)}</b>：${esc(x.summary)}</div>`).join('')}
+          <div class="dp-kv" style="margin-top:5px;padding:6px 8px;border-color:rgba(244,114,182,0.34)">
+            ${INTEL_STRATEGY_STYLES.filter(x => selectedStratSet.has(x.id)).map(x => `<div style="font-size:10.6px;line-height:1.45"><b style="color:#fbcfe8">${esc(x.label)}</b>：${esc(x.summary)}</div>`).join('')}
           </div>
-        ` : `<div class="dp-sub" style="margin-top:4px;font-size:10.5px">未手动勾选题型时，战略总师将自动为三人关系网匹配最毒辣精妙的 3~4 套【女→女谋略】组合。</div>`}
+        ` : `<div class="dp-sub" style="margin-top:3px;font-size:10.5px">未勾选时，战略总师将自动匹配最贴合三人性格与权力结构的【女→女谋略】与首攻切口组合。</div>`}
       </div>
 
-      <div class="dp-field" style="margin-top:8px;margin-bottom:6px">
-        <span class="dp-label">③ 首攻突破口（默认 AI 自动诊断最薄弱一环，也可手动指定）</span>
+      <div class="dp-field" style="margin-top:6px;margin-bottom:6px">
+        <span class="dp-label">④ 维度 C · 现实场景与事件切入载体（借学园/居家/密检/酒局/温泉/突发危机借力打力 · 可多选）</span>
+        <div class="dp-chip-group">
+          ${INTEL_SCENE_VECTORS.map(sc => `
+            <button type="button" class="dp-chip ${selectedSceneSet.has(sc.id) ? 'active' : ''}" data-act="intel-toggle-scene" data-val="${sc.id}" title="${esc(sc.promptRule)}">
+              ${esc(sc.label)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="dp-field" style="margin-top:6px;margin-bottom:6px">
+        <span class="dp-label">⑤ 首攻突破口（默认 AI 自动诊断最薄弱一环，也可手动锁定）</span>
         <select class="dp-select" id="dp-intel-first-target">
           <option value="" ${!dCfg.intelFirstTarget ? 'selected' : ''}>🤖 AI 自动诊断最薄弱突破口与最佳多米诺起手顺序（推荐）</option>
           ${prog.members.map(m => `<option value="${esc(m.name)}" ${dCfg.intelFirstTarget === m.name ? 'selected' : ''}>手动锁定首攻：${esc(m.name)}（${esc(m.relation)} · 当前堕落 ${m.corruption}）</option>`).join('')}
@@ -1912,12 +2220,12 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
       </div>
 
       <div class="dp-field" style="margin-top:6px;margin-bottom:6px">
-        <span class="dp-label">④ 战略补充方向（可选 · 仅作用于机密情报轨）</span>
-        <textarea class="dp-textarea dp-autogrow-ta" id="dp-deduce-focus" rows="2" style="min-height:62px;max-height:260px;resize:vertical" placeholder="例如：想先从温柔软弱的妹妹下手，再让彻底坏掉的妹妹亲自给高冷姐姐茶水下药；或者强调伪校方密检骗局与丝袜足交反差…">${esc(focusVal)}</textarea>
+        <span class="dp-label">⑥ 战略补充方向（可选 · 仅作用于机密情报轨）</span>
+        <textarea class="dp-textarea dp-autogrow-ta" id="dp-deduce-focus" rows="2" style="min-height:62px;max-height:260px;resize:vertical" placeholder="例如：想先借保健室密检拿下温柔妹妹，再让妹妹怀着扭曲善意帮主角给高冷姐姐下套；或者强调一墙之隔对比处刑与偷拍连坐…">${esc(focusVal)}</textarea>
       </div>
 
       <div class="dp-row" style="gap:6px">
-        <button class="dp-btn primary" style="flex:1 1 180px" data-act="intel-gen-sandtable" data-key="${esc(activeKey)}">${ico('compass')}${sandtable ? '重算多米诺战略沙盘' : '第1步：生成多米诺战略沙盘'}</button>
+        <button class="dp-btn primary" style="flex:1 1 180px" data-act="intel-gen-sandtable" data-key="${esc(activeKey)}">${ico('compass')}${sandtable ? '重算三维多米诺战略沙盘' : '第1步：生成三维多米诺战略沙盘'}</button>
         <button class="dp-btn cyan" style="flex:1 1 150px" data-act="intel-sync-offline" data-key="${esc(activeKey)}" title="结合当前 MVU 日期模拟主角缺席期间三女的真实生活与私密暗涌，生成当下全新切入契机">${ico('refresh')}同步离线生活${elapsedDays > 0 ? `(已过${elapsedDays}天)` : ''}</button>
         <button class="dp-btn gold" style="flex:0 1 auto" data-act="open-fs-chat" data-mode="deduce">${ico('monitor')}全屏讨论</button>
       </div>
@@ -1975,28 +2283,39 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
       <div class="dp-card gold">
         <div class="dp-card-head" style="cursor:pointer" data-act="intel-toggle-topo">
           <div style="flex:1;min-width:0">
-            <div class="dp-card-title" style="color:#fde68a">${collapsedTopo ? '▶' : '▼'} ♟️ 战略沙盘：${esc(sandtable.战役代号 || activeKey)}</div>
+            <div class="dp-card-title" style="color:#fde68a">${collapsedTopo ? '▶' : '▼'} ♟️ 精密战略沙盘：${esc(sandtable.战役代号 || activeKey)}</div>
             <div class="dp-sub">首攻突破口：<b style="color:#fda4af">${esc(sandtable.突破口诊断?.首攻目标 || '')}</b>（难度：${esc(sandtable.突破口诊断?.突破难度 || '中')}）</div>
           </div>
-          <span class="dp-badge gold">${(sandtable.四阶段多米诺路线图 || []).length} 阶段连锁</span>
+          <span class="dp-badge gold">${(sandtable.四阶段多米诺路线图 || []).length} 阶段筹码闭环</span>
         </div>
 
         ${!collapsedTopo ? `
           <div class="dp-kv" style="margin-top:6px">
             <div style="font-size:11.5px;line-height:1.58"><b>全局战略总纲：</b>${esc(sandtable.核心战略总纲 || '')}</div>
+            ${psych ? `
+              <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08)">
+                <div style="color:#c4b5fd;font-weight:700">🧠 三人关系网心理动力学剖析</div>
+                ${psych.权力与依赖拓扑 ? `<div style="font-size:11px;margin-top:2px"><b>权力与依赖拓扑：</b>${esc(psych.权力与依赖拓扑)}</div>` : ''}
+                ${psych.道德人设与性压抑反差 ? `<div style="font-size:11px;margin-top:2px;color:#fbcfe8"><b>道德盔甲 vs 性压抑反差：</b>${esc(psych.道德人设与性压抑反差)}</div>` : ''}
+                ${psych.致命结构缺陷 ? `<div style="font-size:11px;margin-top:2px;color:#fde68a"><b>致命结构缺陷：</b>${esc(psych.致命结构缺陷)}</div>` : ''}
+              </div>
+            ` : ''}
             ${sandtable.突破口诊断 ? `
               <div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08)">
                 <div style="color:#fda4af;font-weight:700">🎯 突破口诊断：${esc(sandtable.突破口诊断.首攻目标 || '')}</div>
+                ${sandtable.突破口诊断.首攻切入路径 ? `<div style="font-size:11px;margin-top:2px;color:#7dd3fc"><b>首攻切入路径：</b>${esc(sandtable.突破口诊断.首攻切入路径)}</div>` : ''}
                 <div style="font-size:11px;margin-top:2px"><b>为何先打她：</b>${esc(sandtable.突破口诊断.推荐理由 || '')}</div>
                 <div style="font-size:11px;margin-top:2px"><b>弱点与现实切口：</b>${esc(sandtable.突破口诊断.心理弱点与现实切口 || '')}</div>
-                <div style="font-size:11px;margin-top:2px;color:#a7f3d0"><b>拿下后解锁的跳板筹码：</b>${esc(sandtable.突破口诊断.攻略后可获筹码与跳板权限 || '')}</div>
+                ${Array.isArray(sandtable.突破口诊断.阶段Ⅰ落袋筹码清单) && sandtable.突破口诊断.阶段Ⅰ落袋筹码清单.length
+                  ? `<div style="font-size:11px;margin-top:2px;color:#a7f3d0"><b>阶段Ⅰ落袋筹码清单：</b>${sandtable.突破口诊断.阶段Ⅰ落袋筹码清单.map(x => `<br>• ${esc(x)}`).join('')}</div>`
+                  : (sandtable.突破口诊断.攻略后可获筹码与跳板权限 ? `<div style="font-size:11px;margin-top:2px;color:#a7f3d0"><b>拿下后解锁的跳板筹码：</b>${esc(sandtable.突破口诊断.攻略后可获筹码与跳板权限)}</div>` : '')}
               </div>
             ` : ''}
           </div>
 
           ${Array.isArray(sandtable.女对女关系边) && sandtable.女对女关系边.length ? `
             <div class="dp-kv" style="margin-top:7px;border-color:rgba(244,114,182,0.42)">
-              <b style="color:#fbcfe8">🕸️ 女方对女方（Female → Female）谋略拓扑矩阵</b>
+              <b style="color:#fbcfe8">🕸️ 女方对女方（Female → Female）谋略拓扑与心态演化矩阵</b>
               ${sandtable.女对女关系边.map(edge => `
                 <div class="dp-intel-edge-card">
                   <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:3px">
@@ -2006,7 +2325,8 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
                     <span class="dp-badge gold">${esc(edge.拟用女对女策略 || '')}</span>
                   </div>
                   ${edge.原始关系与隐秘心结 ? `<div style="font-size:10.8px"><b>关系与心结：</b>${esc(edge.原始关系与隐秘心结)}</div>` : ''}
-                  ${edge.筹码与把柄杠杆 ? `<div style="font-size:10.8px;color:#fde68a"><b>筹码杠杆：</b>${esc(edge.筹码与把柄杠杆)}</div>` : ''}
+                  ${edge.施谋女方心态演化弧光 ? `<div style="font-size:10.8px;color:#f5d0fe"><b>施谋心态合理化弧光：</b>${esc(edge.施谋女方心态演化弧光)}</div>` : ''}
+                  ${(edge.前置筹码依赖 || edge.筹码与把柄杠杆) ? `<div style="font-size:10.8px;color:#fde68a"><b>前置筹码杠杆：</b>${esc(edge.前置筹码依赖 || edge.筹码与把柄杠杆)}</div>` : ''}
                   ${edge.防线瓦解逻辑 ? `<div style="font-size:10.8px;color:#e0f2fe"><b>防线瓦解逻辑：</b>${esc(edge.防线瓦解逻辑)}</div>` : ''}
                   ${edge.戏剧冲突与高潮点 ? `<div style="font-size:10.8px;color:#fbcfe8"><b>戏剧高潮：</b>${esc(edge.戏剧冲突与高潮点)}</div>` : ''}
                 </div>
@@ -2041,12 +2361,17 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
 
               ${!isPhCollapsed ? `
                 <div class="dp-kv" style="margin-top:6px">
-                  ${ph.阶段前置条件与筹码 ? `<div style="font-size:11px;color:#fde68a"><b>前置筹码：</b>${esc(ph.阶段前置条件与筹码)}</div>` : ''}
-                  ${ph.因果递进逻辑 ? `<div style="font-size:11.2px;margin-top:4px;line-height:1.55"><b>因果递进与女对女谋略逻辑：</b>${esc(ph.因果递进逻辑)}</div>` : ''}
+                  ${ph.本阶段切入路径 ? `<div style="font-size:11px;color:#7dd3fc"><b>🎯 切入路径：</b>${esc(ph.本阶段切入路径)}</div>` : ''}
+                  ${(ph.入场前置筹码与状态依赖 || ph.阶段前置条件与筹码) ? `<div style="font-size:11px;color:#fde68a;margin-top:3px"><b>📥 入场前置筹码：</b>${esc(ph.入场前置筹码与状态依赖 || ph.阶段前置条件与筹码)}</div>` : ''}
+                  ${ph.女方施谋核心脚本 ? `<div style="font-size:11px;color:#fbcfe8;margin-top:3px"><b>🕸️ 女方施谋脚本：</b>${esc(ph.女方施谋核心脚本)}</div>` : ''}
+                  ${ph.目标心理防线剥离阶梯 ? `<div style="font-size:11px;color:#fcd34d;margin-top:3px"><b>📉 防线剥离阶梯：</b>${esc(ph.目标心理防线剥离阶梯)}</div>` : ''}
+                  ${ph.因果递进逻辑 ? `<div style="font-size:11.2px;margin-top:4px;line-height:1.55"><b>因果递进逻辑：</b>${esc(ph.因果递进逻辑)}</div>` : ''}
                   ${Array.isArray(ph.关键转折点) && ph.关键转折点.length ? `
                     <div style="margin-top:4px;font-size:11px"><b>关键转折点：</b>${ph.关键转折点.map(tp => `<br>• ${esc(tp)}`).join('')}</div>
                   ` : ''}
-                  ${ph.阶段验收里程碑 ? `<div style="margin-top:4px;font-size:11px;color:#6ee7b7"><b>阶段里程碑：</b>${esc(ph.阶段验收里程碑)}</div>` : ''}
+                  ${ph.潜在破绽与危机反制预案 ? `<div style="margin-top:4px;font-size:11px;color:#fda4af"><b>🛡️ 破绽风险与危机反制：</b>${esc(ph.潜在破绽与危机反制预案)}</div>` : ''}
+                  ${ph.本阶段落袋筹码与下阶段接口 ? `<div style="margin-top:4px;font-size:11px;color:#6ee7b7"><b>📤 落袋筹码与下阶段接口：</b>${esc(ph.本阶段落袋筹码与下阶段接口)}</div>` : ''}
+                  ${ph.阶段验收里程碑 ? `<div style="margin-top:4px;font-size:11px;color:#a7f3d0"><b>🏁 阶段里程碑：</b>${esc(ph.阶段验收里程碑)}</div>` : ''}
                 </div>
 
                 <div class="dp-kv" style="margin-top:6px;border-color:rgba(125,211,252,0.28)">
@@ -2075,7 +2400,7 @@ function renderIntelDeduceWorkspace(ui, sd, st, dCfg, dState, expanded) {
         }).join('')}
       </div>
     ` : `
-      <div class="dp-empty">点击上方「第1步：生成多米诺战略沙盘」，系统将自动分析【${esc(activeKey)}】三人关系网的致命裂痕与女方对女方谋略跳板，构建 4 阶段弹性长线攻略蓝图！</div>
+      <div class="dp-empty">勾选上方的「维度 A 首攻破口」「维度 B 女对女谋略」「维度 C 现实场景」后，点击「第1步：生成三维多米诺战略沙盘」，系统将深度剖析【${esc(activeKey)}】三人关系网的心理动力学、筹码流转状态机、施谋女方合理化弧光与危机反制预案！</div>
     `}
   `;
 }
@@ -2429,16 +2754,31 @@ async function runDeduceChatFromHistory(opts = {}, modeArg = null) {
       messages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.text) });
     }
 
+    const intelChatBlock = (() => {
+      if (mode !== 'intel') return '';
+      const dCfgNow = getDeduceConfig(st);
+      const ik = dState.intelKey || dState.expanded?.intelKey || dCfgNow.intelTargetKey || '';
+      const campNow = ik ? getIntelCampaignState(ik, st) : null;
+      const sel = resolveIntelStrategySelection(dCfgNow, campNow);
+      return [
+        `【机密情报 · 长线多米诺战略沙盘快照（情报密卷：${ik || '未选'}）】`,
+        `选定三维策略：A首攻[${sel.chosenEntries.map(x => x.label).join('/') || '智能'}] ｜ B女对女谋略[${sel.chosenStrategies.map(x => x.label).join('/') || '智能'}] ｜ C场景载体[${sel.chosenScenes.map(x => x.label).join('/') || '智能'}]`,
+        campNow?.sandtable ? `多米诺战略沙盘：\n${JSON.stringify(campNow.sandtable)}` : '尚未生成多米诺战略沙盘',
+        campNow?.offlineBriefing ? `最新离线生活简报：\n${JSON.stringify(campNow.offlineBriefing)}` : ''
+      ].filter(Boolean).join('\n');
+    })();
+
     const tailCtx = [
       `════ 当前导演室权威上下文快照（自动同步 · ${mode}）════`,
       `【最高铁律提醒】：${payload.推演最高总纲与任务铁律}`,
-      route ? `当前选定战略路线：\n${JSON.stringify(route)}` : `当前已推演路线列表：\n${JSON.stringify(dState.routesData?.推演路线 || '暂无')}`,
+      intelChatBlock,
+      route ? `当前选定战略路线：\n${JSON.stringify(route)}` : (mode === 'intel' ? '' : `当前已推演路线列表：\n${JSON.stringify(dState.routesData?.推演路线 || '暂无')}`),
       hasExpanded ? `当前细纲与分段列表：\n${JSON.stringify(dState.expanded)}` : '当前尚未展开细纲（可在玩家定稿后输出完整 JSON 细纲）',
-      `当前进行中暗网委托详情：\n${JSON.stringify(payload.进行中暗网委托详情)}`,
+      mode === 'intel' ? '' : `当前进行中暗网委托详情：\n${JSON.stringify(payload.进行中暗网委托详情)}`,
       `主角状态与物品栏：\n${JSON.stringify(payload.主角状态)}`,
       `最近正文对话上下文摘要：\n${String(payload.最近正文对话上下文 || '').slice(-1600)}`,
       `════ 快照结束 ════`
-    ].join('\n\n');
+    ].filter(Boolean).join('\n\n');
     messages.push({ role: 'system', content: tailCtx });
 
     let lastEmit = 0;
@@ -2467,6 +2807,18 @@ async function runDeduceChatFromHistory(opts = {}, modeArg = null) {
     if (parsed && (parsed.导演细纲 || Array.isArray(parsed.分段列表))) {
       if (!parsed.导演细纲 && Array.isArray(parsed.分段列表)) {
         parsed.导演细纲 = parsed.分段列表.map(s => `${s.阶段名 || ''}：${s['120帧4K分拍细纲'] || ''}`).join('\n\n');
+      }
+      if (mode === 'intel') {
+        const prevExp = dsDone.expanded || {};
+        if (!parsed.intelKey && prevExp.intelKey) parsed.intelKey = prevExp.intelKey;
+        if (parsed.phaseIdx === undefined && prevExp.phaseIdx !== undefined) parsed.phaseIdx = prevExp.phaseIdx;
+        if (!parsed.phaseTitle && prevExp.phaseTitle) parsed.phaseTitle = prevExp.phaseTitle;
+        if (!parsed.effectiveTarget && prevExp.effectiveTarget) parsed.effectiveTarget = prevExp.effectiveTarget;
+        if (parsed.intelKey && stDone.intelCampaigns?.[parsed.intelKey]) {
+          const pIdx = Number(parsed.phaseIdx) || 0;
+          if (!stDone.intelCampaigns[parsed.intelKey].phaseExpansions) stDone.intelCampaigns[parsed.intelKey].phaseExpansions = {};
+          stDone.intelCampaigns[parsed.intelKey].phaseExpansions[pIdx] = parsed;
+        }
       }
       dsDone.expanded = parsed;
       revised = true;
@@ -2647,7 +2999,12 @@ function buildConstantMissionDetailBlock(route, expanded, sd, st) {
     }
     if (camp?.sandtable?.核心战略总纲) lines.push(`• 全局多米诺战略总纲：${camp.sandtable.核心战略总纲}`);
     if (expanded?.phaseTitle) lines.push(`• 当前执行阶段：${expanded.phaseTitle}（本阶段主攻：${expanded.effectiveTarget || ''}）`);
-    if (expanded?.女对女谋略核心执行要点) lines.push(`• 女方对女方谋略核心执行要点（务必写透同性施谋与心理撕裂）：${expanded.女对女谋略核心执行要点}`);
+    const selM = resolveIntelStrategySelection(dCfg, camp);
+    if (selM.chosenEntries.length || selM.chosenStrategies.length || selM.chosenScenes.length) {
+      lines.push(`• 选定三维战略组合：A破口[${selM.chosenEntries.map(x => x.label).join('/') || '智能'}] ｜ B女对女谋略[${selM.chosenStrategies.map(x => x.label).join('/') || '智能'}] ｜ C场景载体[${selM.chosenScenes.map(x => x.label).join('/') || '智能'}]`);
+    }
+    if (expanded?.女对女谋略核心执行要点) lines.push(`• 女方对女方谋略核心执行要点（务必写透施谋女方心理合理化与同性撕裂防线）：${expanded.女对女谋略核心执行要点}`);
+    if (expanded?.本阶段筹码闭环与危机预案) lines.push(`• 本阶段筹码账本与危机反制预案：${expanded.本阶段筹码闭环与危机预案}`);
     if (camp?.injectOfflineToHud && camp?.offlineBriefing) {
       const ob = camp.offlineBriefing;
       lines.push(`• 【离线生活衔接背景】${ob.时间跨度总结 || ''}${ob.女方私下暗中互动 ? `｜主角缺席期间女方私下互动：${ob.女方私下暗中互动}` : ''}`);
@@ -2843,6 +3200,14 @@ export function buildGuideStagePromptText(guide) {
     return [
       isMulti ? `--- 【联合注入第 ${pos + 1}/${selIdxs.length} 段 · 第 ${idx + 1}/${stages.length} 幕：${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】 ---` : `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
       cur.sceneAnchor ? `• 场景锚点：${cur.sceneAnchor}` : '',
+      cur.causalLink ? `• 本幕因果承接（不可断档）：${cur.causalLink}` : '',
+      cur.femaleScheme ? `• 女方施谋动作、内心合理化与潜台词：${cur.femaleScheme}` : '',
+      cur.defenseDrop ? `• 本幕心理防线剥离阶梯：${cur.defenseDrop}` : '',
+      cur.leverageHook ? `• 本幕落袋筹码与下幕钩子：${cur.leverageHook}` : '',
+      cur.causalLink ? `• 本幕因果承接（不可断档）：${cur.causalLink}` : '',
+      cur.femaleScheme ? `• 女方施谋动作、内心合理化与潜台词：${cur.femaleScheme}` : '',
+      cur.defenseDrop ? `• 本幕心理防线剥离阶梯：${cur.defenseDrop}` : '',
+      cur.leverageHook ? `• 本幕落袋筹码与下幕钩子：${cur.leverageHook}` : '',
       cur.goal ? `• 本幕目标与情趣玩具：${cur.goal}` : '',
       Array.isArray(cur.entryPoints) && cur.entryPoints.length ? `• 可选多维切入方案：${cur.entryPoints.join(' ｜ ')}` : '',
       cur.anchorPrompt ? `• 导演锚定指令：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 行动指令：\n${cur.actionPrompt}` : ''),
@@ -2934,7 +3299,15 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null, selec
     stageName: seg.阶段名 || `第 ${i + 1} 幕`,
     rounds: seg.预计回合 || '',
     sceneAnchor: seg.场景锚点 || '',
+    causalLink: seg.本幕因果承接 || '',
+    femaleScheme: seg.女方施谋动作与潜台词 || '',
+    defenseDrop: seg.防线剥离与情绪落差 || '',
+    leverageHook: seg.本幕落袋筹码与下幕钩子 || '',
     goal: seg.推进目标与情趣玩具 || seg.推进目标与所需物品 || '',
+    causalLink: seg.本幕因果承接 || '',
+    femaleScheme: seg.女方施谋动作与潜台词 || '',
+    defenseDrop: seg.防线剥离与情绪落差 || '',
+    leverageHook: seg.本幕落袋筹码与下幕钩子 || '',
     entryPoints: Array.isArray(seg.多维切入方案) ? seg.多维切入方案 : [],
     outline: seg['120帧4K分拍细纲'] || '',
     actionPrompt: seg.行动指令版 || '',
@@ -3143,6 +3516,39 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
   (dCfg.selectedChars || []).forEach(n => { if (n) wbKeywords.add(n); });
   (dCfg.supportChars || []).forEach(n => { if (n) wbKeywords.add(n); });
   if (route?.目标人物) wbKeywords.add(String(route.目标人物));
+  let intelExtendDigest = '';
+  if (targetMode === 'intel') {
+    const ik = expanded?.intelKey || dState.intelKey || dCfg.intelTargetKey || '';
+    const campExt = ik ? getIntelCampaignState(ik, st) : null;
+    const sdExt = readMvuVars().stat_data;
+    const dExt = ik ? sdExt.暗网情报库?.[ik] : null;
+    if (dExt) {
+      const pExt = getIntelThreePersonProgress(ik, dExt, sdExt, st);
+      pExt.members.forEach(m => { if (m?.name) wbKeywords.add(m.name); });
+    }
+    if (campExt?.sandtable) {
+      const selExt = resolveIntelStrategySelection(dCfg, campExt);
+      const curPh = campExt.sandtable.四阶段多米诺路线图?.[Number(expanded?.phaseIdx) || 0] || null;
+      intelExtendDigest = JSON.stringify({
+        情报密卷: ik,
+        战役代号: campExt.sandtable.战役代号,
+        核心战略总纲: campExt.sandtable.核心战略总纲,
+        当前阶段筹码与反制预案: curPh ? {
+          阶段标题: curPh.阶段标题,
+          入场筹码: curPh.入场前置筹码与状态依赖,
+          女方施谋脚本: curPh.女方施谋核心脚本,
+          危机反制预案: curPh.潜在破绽与危机反制预案,
+          落袋筹码接口: curPh.本阶段落袋筹码与下阶段接口
+        } : null,
+        女对女关系边: campExt.sandtable.女对女关系边 || [],
+        选定三维策略: {
+          首攻破口: selExt.chosenEntries.map(x => x.label),
+          女对女谋略: selExt.chosenStrategies.map(x => x.label),
+          场景载体: selExt.chosenScenes.map(x => x.label)
+        }
+      });
+    }
+  }
   if (Array.isArray(payload.进行中暗网委托详情)) {
     payload.进行中暗网委托详情.forEach(b => {
       if (b?.目标人物) wbKeywords.add(String(b.目标人物));
@@ -3170,6 +3576,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
     dirText ? `=== 【玩家本轮指定续写补充方向（最高优先级 · 必须紧扣落实，同时严守零跳天）】===\n${dirText}` : '',
     ruleDigest ? `=== 以下为当前世界书原版权威编写规则（务必逐项落实）===\n${ruleDigest}` : '',
     charWorldbookDigest ? `=== 以下为涉及角色/委托相关的世界书条目摘录（严禁OOC，贴合原生性格与设定）===\n${charWorldbookDigest}` : '',
+    intelExtendDigest ? `=== 以下为机密情报多米诺战略沙盘与【女→女谋略】筹码上下文（原地加戏必须严守此逻辑链与施谋心态弧光）===\n${intelExtendDigest}` : '',
     `【绝对硬性铁律】`,
     `1. **零时间跳跃**：两幕都必须留在同一个时间点与同一个场景内（如原为第1天·旧校舍，则两幕分别为「续幕1（第1天·旧校舍续）」和「续幕2（第1天·旧校舍再续）」），严禁切到下一天或别的场所！`,
     `2. **恶俗大脑重构（每一条微链必过）**：${VULGAR_RECONSTRUCT_RULE}`,
