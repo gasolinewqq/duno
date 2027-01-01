@@ -637,15 +637,15 @@ function validField(v) {
 }
 
 const COLOR_PATTERNS = [
-  ['black', /(?:纯黑|乌黑|漆黑|墨黑|墨发|黑发|乌发|黑亮|纯黑色|黑色|black\s*hair|dark\s*hair)/i],
-  ['silver', /(?:银白|雪白|铂银|纯白|银发|白发|雪发|银色|白色|silver\s*hair|white\s*hair)/i],
-  ['blonde', /(?:淡金|香槟金|金黄|蜜金|铂金|金发|金色|blonde\s*hair|golden\s*hair|yellow\s*hair)/i],
+  ['black', /(?:玄墨黛色|玄墨|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|黑白双色|墨发|黑发|乌发|黑亮|纯黑色|黑色|black\s*hair|dark\s*hair)/i],
+  ['silver', /(?:银白|雪白|铂银|纯白|银紫|银发|白发|雪发|银色|白色|silver\s*hair|white\s*hair)/i],
+  ['blonde', /(?:淡金|香槟金|流金|浅金|金黄|蜜金|铂金|金发|金色|blonde\s*hair|golden\s*hair|yellow\s*hair)/i],
   ['pink', /(?:樱粉|樱吹淡粉|桃粉|浅粉|玫瑰粉|粉发|粉色|pink\s*hair|rose\s*hair)/i],
-  ['red', /(?:酒红|绯红|赤红|暗红|深红|正红|红发|赤发|红色|red\s*hair|crimson\s*hair|scarlet\s*hair)/i],
+  ['red', /(?:朱绯赤色|朱绯|绯赤|琥珀绯色|琥珀绯|酒红|绯红|赤红|暗红|深红|正红|赤色|红发|赤发|红色|red\s*hair|crimson\s*hair|scarlet\s*hair)/i],
   ['purple', /(?:暮云紫|深紫|浅紫|淡紫|薰衣草紫|紫罗兰|紫发|紫色|purple\s*hair|violet\s*hair|lavender\s*hair)/i],
-  ['blue', /(?:深蓝|冰蓝|蔚蓝|宝蓝|天蓝|群青|青蓝|蓝发|青发|蓝色|blue\s*hair|cyan\s*hair|aqua\s*hair)/i],
+  ['blue', /(?:碧落青色|碧落|蓝黑|深海绀蓝|绀蓝|深蓝|冰蓝|蔚蓝|宝蓝|天蓝|浅蓝|群青|青蓝|青色|蓝发|青发|蓝色|blue\s*hair|cyan\s*hair|aqua\s*hair)/i],
   ['green', /(?:翠绿|墨绿|薄荷绿|祖母绿|浅绿|绿发|绿色|green\s*hair|emerald\s*hair)/i],
-  ['brown', /(?:栗棕|深棕|浅棕|茶棕|焦糖棕|亚麻|棕发|栗发|茶发|棕色|褐色|brown\s*hair|chestnut\s*hair|brunette)/i],
+  ['brown', /(?:浅栗色|栗色|栗木|棕黄色|棕黄|栗棕|深棕|浅棕|茶棕|焦糖棕|亚麻|琥珀色|棕发|栗发|茶发|棕色|褐色|brown\s*hair|chestnut\s*hair|brunette)/i],
   ['orange', /(?:暖橘|橙红|橘红|金橘|橙发|橘发|橙色|橘色|orange\s*hair|ginger\s*hair)/i],
   ['gray', /(?:烟雨灰|雾灰|银灰|深灰|炭灰|灰发|灰色|grey\s*hair|gray\s*hair)/i]
 ];
@@ -666,25 +666,29 @@ function matchEarliestColor(text) {
   return bestCol;
 }
 
+function extractHairMainPhrase(faceHair = '') {
+  const raw = validField(faceHair).split(/[；;。]/)[0] || '';
+  // Cut parenthetical notes & trailing accessory/wearing clauses so hairpin/ribbon colors never confuse hair color
+  const noParens = raw.replace(/（[^（）]*）|\([^()]*\)/g, '');
+  const headCut = noParens.split(/，\s*(?:平日|日常|工作时|通常|头顶|头上|搭配|并用|并插|满插|横插|插一|发侧|两侧|部分发丝)/)[0] || noParens;
+  return headCut.trim();
+}
+
 export function inferHairColorEn(primaryText = '', fallbackFaceHair = '') {
-  // 1. Authoritative MVU 发色 field takes absolute priority
   const p = validField(primaryText);
   if (p) {
     const pNoCraft = p.replace(/(?:带|夹杂|配|伴|缀有?|挑染|内层染?|挂耳染|发尾(?:挑染|渐变|过渡为?|染))[^，,。；;）)]*/g, '');
     const hit = matchEarliestColor(pNoCraft) || matchEarliestColor(p);
     if (hit) return hit;
   }
-  // 2. Fallback to worldbook/archive Face_Hair prose ONLY (never auto-synthesized naiPrompt!)
-  const fh = validField(fallbackFaceHair);
-  if (!fh) return '';
-  const hairClause = fh.split(/[；;。]/)[0] || fh;
-  // Strip highlight/tips sub-phrases first so secondary dye colors (e.g. '发尾挑染浅粉的长直金发' / '乌黑带烟雨灰内层挑染') never override the base color!
+  const hairClause = extractHairMainPhrase(fallbackFaceHair);
+  if (!hairClause) return '';
   const stripped = hairClause
     .replace(/(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,的\s]{1,12})/g, '')
     .replace(/(?:(?:带|夹杂|配|缀有?)[^，,的]{1,14}(?:挑染|内层染|挂耳染|渐变|双色))/g, '')
     .replace(/(?:内层|挂耳|耳侧|刘海|局部)(?:挑染|染有?)[^，,的]{1,10}/g, '');
-  // Check explicit 'X发' anchor first (e.g. '长直金发' -> blonde)
-  const explicitHairMatch = stripped.match(/(?:纯黑|乌黑|漆黑|墨黑|墨|银白|雪白|铂银|纯白|淡金|香槟金|金黄|蜜金|铂金|樱粉|樱吹淡粉|桃粉|浅粉|酒红|绯红|赤红|暮云紫|深紫|浅紫|淡紫|冰蓝|蔚蓝|深蓝|翠绿|薄荷绿|栗棕|深棕|浅棕|茶棕|亚麻|暖橘|烟雨灰|银灰|[黑白金粉红紫蓝绿棕栗茶橙橘灰银])(?:色|色调)?(?:的)?(?:及腰|及臀|及肩|过肩|齐腰|浓密|柔顺|丰盈|华丽|长直|长卷|短直|短卷|波浪|微卷|大波浪|双马尾|马尾|长|短)?发/i);
+  // Explicit 'X发' anchor with negative lookahead so '银发夹'/'金发带' NEVER match as '银发'/'金发'!
+  const explicitHairMatch = stripped.match(/(?:玄墨黛|朱绯赤|碧落青|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|墨|银白|雪白|铂银|纯白|银紫|淡金|香槟金|流金|浅金|金黄|蜜金|铂金|樱粉|樱吹淡粉|桃粉|浅粉|酒红|绯红|赤红|暮云紫|深紫|浅紫|淡紫|深海绀蓝|绀蓝|冰蓝|蔚蓝|深蓝|浅蓝|翠绿|薄荷绿|浅栗|栗木|栗棕|深棕|浅棕|茶棕|亚麻|暖橘|烟雨灰|银灰|[黑白金粉红紫蓝绿棕栗茶橙橘灰银])(?:色|色调)?(?:的)?(?:及腰|及臀|及肩|过肩|齐腰|浓密|柔顺|丰盈|华丽|蓬松|超长|长直|长卷|短直|短卷|波浪|微卷|大波浪|双马尾|马尾|长|短)?发(?!夹|簪|钗|带|饰|冠|圈|绳|卡|箍|丝)/i);
   if (explicitHairMatch) {
     const hit = matchEarliestColor(explicitHairMatch[0]);
     if (hit) return hit;
@@ -692,14 +696,16 @@ export function inferHairColorEn(primaryText = '', fallbackFaceHair = '') {
   return matchEarliestColor(stripped) || matchEarliestColor(hairClause);
 }
 
-export function extractHairCraftHints(ap = {}, faceHair = '') {
+export function extractHairCraftHints(ap = {}, faceHair = '', baseHairCol = '') {
   const mvCraft = validField(ap.发色工艺);
-  const fhHairClause = validField(faceHair).split(/[；;。]/)[0] || '';
+  const hairPhrase = extractHairMainPhrase(faceHair);
   const craftParts = [];
   if (mvCraft && mvCraft !== '纯色') craftParts.push(mvCraft);
-  const proseCraftRe = /(?:(?:带|夹杂|配)?[^，,；;。]{0,12}(?:内层(?:双色)?挑染|双色挑染|发尾挑染|发尾(?:自然)?过渡为[^，,；;。]{1,10}|发尾渐变[^，,；;。]{0,10}|挂耳染|内层染|渐变[^，,；;。的]{0,8}|挑染[^，,；;。的]{0,10}|双色[^，,；;。的]{0,8}|阴阳染|高光挑染))/g;
-  for (const m of fhHairClause.matchAll(proseCraftRe)) {
-    const seg = String(m[0] || '').replace(/^(?:带|夹杂|配)/, '').trim();
+  // Extract ONLY the dye/highlight modifier inside the hair description (do NOT capture base color prefix like '乌黑带')
+  const proseCraftRe = /(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,；;。的\s]{1,12}|(?:带|夹杂|配|伴)?[^，,；;。的]{0,10}?(?:内层(?:双色|微卷)?挑染|双色挑染|发尾挑染|挂耳染|内层染|阴阳染|高光挑染|挑染[^，,；;。的]{0,10}|渐变[^，,；;。的]{0,8}|双色[^，,；;。的]{0,8}))/g;
+  for (const m of hairPhrase.matchAll(proseCraftRe)) {
+    let seg = String(m[0] || '').trim();
+    seg = seg.replace(/^[^带夹杂配伴]{1,6}(?:带|夹杂|配|伴)\s*/, '').replace(/^(?:带|夹杂|配|伴)\s*/, '').trim();
     if (seg && !craftParts.some(x => x.includes(seg) || seg.includes(x))) craftParts.push(seg);
   }
   const craftZh = craftParts.join(' / ');
@@ -710,9 +716,8 @@ export function extractHairCraftHints(ap = {}, faceHair = '') {
   if (/挑染|高光/.test(hay)) { enTags.add('streaked hair'); enTags.add('multicolored hair'); }
   if (/渐变/.test(hay)) { enTags.add('gradient hair'); }
   if (/双色|阴阳|拼色/.test(hay)) { enTags.add('two-tone hair'); }
-  // Detect secondary highlight/tip color if present inside craft text
   const secColor = craftZh ? matchEarliestColor(craftZh) : '';
-  if (secColor) {
+  if (secColor && secColor !== baseHairCol) {
     if (/发尾|过渡/.test(hay)) enTags.add(secColor + ' tips');
     else enTags.add(secColor + ' streaks');
   }
@@ -752,18 +757,21 @@ export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftAr
     const m = sd?.魔导士?.[name] || null;
     const ap = (m && m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
     const custom = String(draft.charLocks?.[name] || '').trim();
-    const faceHairRaw = validField(ch?.faceHair);
-    const hairClause = faceHairRaw.split(/[；;。]/)[0] || '';
+    // Prefer preserved Worldbook raw Face_Hair (wbFaceHair) so MVU partial appearance never erases hair/accessories
+    const faceHairRaw = validField(ch?.wbFaceHair) || validField(ch?.faceHair);
+    const hairPhraseClean = extractHairMainPhrase(faceHairRaw);
+    const rawFirstClause = (faceHairRaw.split(/[；;。]/)[0] || '').replace(/（[^（）]*）|\([^()]*\)/g, '').trim();
 
-    // Strictly extract from authoritative MVU 外观 + worldbook Face_Hair (NEVER auto-synthesized naiPrompt)
     const hairColorZh = validField(ap.发色);
     const hairCol = inferHairColorEn(hairColorZh, faceHairRaw);
-    const { craftZh, craftEn } = extractHairCraftHints(ap, faceHairRaw);
-    const hairStyle = validField(ap.发型) || hairClause;
+    const { craftZh, craftEn } = extractHairCraftHints(ap, faceHairRaw, hairCol);
+    const hairStyle = validField(ap.发型) || rawFirstClause || hairPhraseClean;
     const eyeDesc = [validField(ap.眼型), validField(ap.瞳色)].filter(Boolean).join('/')
-      || ((faceHairRaw.match(/[^，,；;。]{0,10}(?:美眸|眼眸|丹凤眼|双眸|眸|瞳)[^，,；;。]{0,8}/) || [])[0] || '');
-    const accMatches = [...faceHairRaw.matchAll(/[^，,；;。（）()]{0,10}(?:发夹|发簪|发钗|步摇|发带|发饰|恶魔角|眼镜|耳钉|耳环|额饰|泪痣|发冠)[^，,；;。（）()]{0,6}/g)].map(x => x[0].trim());
-    const signature = [validField(ap.记忆点), ...accMatches].filter(Boolean).slice(0, 3).join(' · ');
+      || ((faceHairRaw.match(/(?:一双)?[^，,；;。]{0,10}(?:细长凤眸|丹凤眼|杏眼|桃花眼|瑞凤眼|大眼睛|美眸|眼眸|双眸|眸|瞳)/) || [])[0] || '').replace(/^配/, '').trim();
+    const accMatches = [...faceHairRaw.replace(/（[^（）]*）|\([^()]*\)/g, '').matchAll(/(?:(?:戴着|架着|佩戴着?|别着|插着?|系着|点缀着?|生有|固定着?)|(?:并用|满插|横插|正中插着?|两侧(?:用|各)?|发侧(?:点缀)?|头顶(?:永远可爱)?(?:戴着|佩戴)?|鼻梁(?:高挺)?(?:架着|上)?))?(?:一副|一枚|一支|一根|一对|两条|多枚|一顶)?(?:标志性)?([^，,；;。]{1,12}?(?:发夹|发簪|发钗|步摇|发带|发饰|恶魔角|猫耳[^，,；;。]{0,3}|金丝眼镜|半框眼镜|无框[^，,；;。]{0,4}眼镜|黑框眼镜|护目镜|眼镜|耳钉|耳环|耳珰|额饰|泪痣|发冠|发箍|蝴蝶结|贝雷帽|魔女帽|护士帽|运动墨镜))/g)]
+      .map(x => String(x[1] || x[0] || '').replace(/^.*?(?:并用|并插|满插|横插|戴着|架着|佩戴着?|别着|插着?|系着|点缀着?|生有|固定|一副|一枚|一支|一根|一对|两条|多枚|一顶|标志性|的)\s*/, '').trim())
+      .filter(s => s && !/无特别|无明显|无特定|时无|并无|搭配/.test(s));
+    const signature = [...new Set([validField(ap.记忆点), ...accMatches].filter(Boolean))].slice(0, 3).join(' · ');
 
     const isLightHair = LIGHT_HAIR_COLORS.has(hairCol);
     const pubicTag = draft.rating === 'nsfw'
@@ -791,7 +799,8 @@ function buildComicCharContext(selectedChars, scriptText, sd) {
     if (ch) {
       if (ch.raceLabel || ch.origin) parts.push('人种血统：' + (ch.raceLabel || ch.origin));
       if (ch.age || ch.role) parts.push('身份年龄：' + (ch.age || '') + ' ' + (ch.role || ''));
-      if (ch.faceHair) parts.push('五官发色发型原文：' + ch.faceHair);
+      const fhOut = validField(ch.wbFaceHair) || validField(ch.faceHair);
+      if (fhOut) parts.push('五官发色发型原文：' + fhOut);
       if (ch.body) parts.push('身材体型：' + ch.body);
       if (ch.outfit) parts.push('日常着装：' + ch.outfit);
     }

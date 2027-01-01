@@ -108,6 +108,7 @@ export function collectUnifiedCharacters() {
     // Lower priority number = higher precedence (1 = MVU StatusBar, 2 = Worldbook, 3 = Local/LWB)
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined || v === null || v === '' || k === 'source' || k === 'photoIds') continue;
+      if (k === 'wbFaceHair') { if (!prev.wbFaceHair) next.wbFaceHair = v; continue; }
       if (!prev[k] || priority <= prev.priority) next[k] = v;
     }
     next.name = n;

@@ -815,6 +815,7 @@ export async function scanWorldbookCharacters(force = false) {
           hipLv: bwhInfo.hipLv,
           body: figure || bwhInfo.summary,
           personality: arch,
+          wbFaceHair: faceHair,
           faceHair: skin ? `${faceHair} · 肤色:${skin.slice(0, 48)}` : faceHair,
           outfit: style1,
           meiki5d,
