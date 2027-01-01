@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.3 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.4 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -80,9 +80,11 @@ import {
 } from './modules/apps_studio.js';
 import {
   renderComicApp, renderComicReaderHtml, getComicDraft, saveComicDraft,
+  listAvailableAiStoryTurns, loadSelectedAiTurnsIntoComicDraft,
   loadRecentChatIntoComicDraft, importDeduceStageToComic, apiGenerateComicPlan,
   recompileComicEpisode, generateComicPageImage, generateAllComicImages,
-  deleteComicPage, deleteComicEpisode
+  switchEpisodePresetSet, stepPageVariant, resolveCurrentComicPresetMeta,
+  normalizeComicPageVariants, deleteComicVariant, deleteComicPage, deleteComicEpisode
 } from './modules/apps_comic.js';
 
 const APP_META = [
@@ -169,8 +171,11 @@ const ui = {
   comicReturnApp: '',
   comicReturnFsMode: '',
   comicReaderEpId: '',
+  comicTurnPickerOpen: false,
+  comicPickedFloors: null,
   comicConfirmDelEp: '',
   comicConfirmDelPage: '',
+  comicConfirmDelVar: '',
   comicStatusText: '',
   comicErrorText: '',
   deduceEditIdx: -1,
@@ -510,9 +515,20 @@ async function openDarkPhoneLightbox(el) {
   } else if (gallery === 'comic') {
     const ep = (st.comicEpisodes || []).find(x => x && x.id === el.dataset.epId);
     const pages = (ep && ep.pages) || [];
-    const ids = pages.map(p => p && p.imgId).filter(Boolean);
-    await preloadImageUrls(ids);
-    items = pages.map((p, idx) => p && p.imgId ? ({ id: p.imgId, url: getCachedImageUrl(p.imgId), target: ep?.title || '暗网漫画', charName: '', caption: `${ep?.title || '暗网漫画'} · 第 ${idx + 1} / ${pages.length} 页` }) : null).filter(x => x && x.url);
+    pages.forEach(p => normalizeComicPageVariants(p, ep));
+    const pageIdx = Number(el.dataset.idx);
+    const pg = Number.isInteger(pageIdx) ? pages[pageIdx] : null;
+    const pgVars = pg ? (pg.variants || []) : [];
+    if (pg && pgVars.length > 1) {
+      const ids = pgVars.map(v => v.imgId).filter(Boolean);
+      await preloadImageUrls(ids);
+      items = pgVars.map((v, vi) => ({ id: v.imgId, url: getCachedImageUrl(v.imgId), target: ep?.title || '暗网漫画', charName: '', caption: `${ep?.title || '暗网漫画'} · 第 ${pageIdx + 1} 页 · 版本 ${vi + 1}/${pgVars.length}（${v.presetLabel}）` })).filter(x => x.url);
+      startIdx = Math.max(0, Math.min(items.length - 1, Number(pg.activeVarIdx) || 0));
+    } else {
+      const ids = pages.map(p => p && p.imgId).filter(Boolean);
+      await preloadImageUrls(ids);
+      items = pages.map((p, idx) => p && p.imgId ? ({ id: p.imgId, url: getCachedImageUrl(p.imgId), target: ep?.title || '暗网漫画', charName: '', caption: `${ep?.title || '暗网漫画'} · 第 ${idx + 1} / ${pages.length} 页` }) : null).filter(x => x && x.url);
+    }
   }
 
   if (!items.length && targetId) {
@@ -672,7 +688,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.3</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.4</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -769,7 +785,11 @@ async function preloadVisibleMedia() {
     for (const ep of st.comicEpisodes || []) {
       if (!ep || !Array.isArray(ep.pages)) continue;
       if (ui.comicReaderEpId === ep.id || ui.app === 'comic') {
-        for (const pg of ep.pages) if (pg && pg.imgId) ids.push(pg.imgId);
+        for (const pg of ep.pages) {
+          if (!pg) continue;
+          if (pg.imgId) ids.push(pg.imgId);
+          for (const v of pg.variants || []) if (v && v.imgId) ids.push(v.imgId);
+        }
       }
     }
   }
@@ -965,11 +985,13 @@ async function renderScreen(opts = {}) {
 let _comicDelConfirmTimer = null;
 function armComicDeleteConfirm(kind, val) {
   clearTimeout(_comicDelConfirmTimer);
-  if (kind === 'ep') { ui.comicConfirmDelEp = val; ui.comicConfirmDelPage = ''; }
-  else { ui.comicConfirmDelPage = val; ui.comicConfirmDelEp = ''; }
+  ui.comicConfirmDelEp = kind === 'ep' ? val : '';
+  ui.comicConfirmDelPage = kind === 'page' ? val : '';
+  ui.comicConfirmDelVar = kind === 'var' ? val : '';
   _comicDelConfirmTimer = setTimeout(() => {
     ui.comicConfirmDelEp = '';
     ui.comicConfirmDelPage = '';
+    ui.comicConfirmDelVar = '';
     if (ui.comicReaderEpId) renderComicReaderOverlay().catch(() => {});
     if (ui.open && ui.app === 'comic') renderScreen().catch(() => {});
   }, 4200);
@@ -986,8 +1008,13 @@ async function renderComicReaderOverlay(scrollToPageIdx = -1) {
   const st = loadPhoneState();
   const ep = (st.comicEpisodes || []).find(x => x && x.id === ui.comicReaderEpId);
   if (ep && Array.isArray(ep.pages)) {
-    const ids = ep.pages.map(p => p && p.imgId).filter(Boolean);
-    if (ids.length) await preloadImageUrls(ids);
+    const ids = [];
+    for (const p of ep.pages) {
+      if (!p) continue;
+      if (p.imgId) ids.push(p.imgId);
+      for (const v of p.variants || []) if (v && v.imgId) ids.push(v.imgId);
+    }
+    if (ids.length) await preloadImageUrls([...new Set(ids)]);
   }
   const prevScroll = ov.querySelector('#dp-cr-scroll');
   const prevTop = prevScroll ? prevScroll.scrollTop : 0;
@@ -3875,11 +3902,91 @@ async function handleAction(el) {
   if (act === 'comic-load-chat') {
     try {
       const r = loadRecentChatIntoComicDraft();
+      ui.comicPickedFloors = [...(r.floors || [])];
       showToast(`已读取最新 ${r.count} 轮完整 AI 正文（共 ${r.totalChars} 字，已过滤用户输入与思维链）${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
       await renderScreen({ force: true });
     } catch (e) {
       showToast(e?.message || String(e));
     }
+    return;
+  }
+  if (act === 'comic-toggle-turn-picker') {
+    ui.comicTurnPickerOpen = !ui.comicTurnPickerOpen;
+    if (ui.comicTurnPickerOpen && !Array.isArray(ui.comicPickedFloors)) {
+      const d = getComicDraft();
+      if (d.selectedAiFloors && d.selectedAiFloors.length) ui.comicPickedFloors = [...d.selectedAiFloors];
+      else {
+        const all = listAvailableAiStoryTurns();
+        ui.comicPickedFloors = all.slice(-d.ctxCount).map(x => x.floor);
+      }
+    }
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-pick-recent') {
+    const n = Math.max(0, Math.floor(Number(el.dataset.val) || 0));
+    if (n === 0) ui.comicPickedFloors = [];
+    else ui.comicPickedFloors = listAvailableAiStoryTurns().slice(-n).map(x => x.floor);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-import-selected-turns') {
+    try {
+      const floors = Array.isArray(ui.comicPickedFloors) ? ui.comicPickedFloors : getComicDraft().selectedAiFloors;
+      const r = loadSelectedAiTurnsIntoComicDraft(floors);
+      ui.comicTurnPickerOpen = false;
+      showToast(`已导入所选 ${r.count} 轮（#${r.floors.join(',#')}楼 · ${r.totalChars}字）纯净 AI 正文${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
+      await renderScreen({ force: true });
+    } catch (e) {
+      showToast(e?.message || String(e));
+    }
+    return;
+  }
+  if (act === 'comic-switch-set') {
+    const epId = el.dataset.id || '';
+    const presetKey = el.dataset.key || '';
+    if (epId && presetKey) {
+      const n = switchEpisodePresetSet(epId, presetKey);
+      ui.comicConfirmDelEp = ''; ui.comicConfirmDelPage = ''; ui.comicConfirmDelVar = '';
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+      showToast(`已一键切换为该套预设（同步切换 ${n} 页，保留阅读位置）`);
+    }
+    return;
+  }
+  if (act === 'comic-step-var') {
+    const epId = el.dataset.id || '';
+    const idx = Number(el.dataset.idx || 0);
+    const delta = Number(el.dataset.delta || 1);
+    const hit = stepPageVariant(epId, idx, delta);
+    ui.comicConfirmDelVar = '';
+    if (hit) {
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+    }
+    return;
+  }
+  if (act === 'comic-delete-var') {
+    const epId = el.dataset.id || '';
+    const idx = Number(el.dataset.idx || 0);
+    const st = loadPhoneState();
+    const ep = (st.comicEpisodes || []).find(x => x && x.id === epId);
+    const pg = ep && ep.pages && ep.pages[idx];
+    if (!pg) return;
+    const varIdx = Number(pg.activeVarIdx) || 0;
+    const key = epId + ':' + idx + ':' + varIdx;
+    if (ui.comicConfirmDelVar !== key) {
+      armComicDeleteConfirm('var', key);
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+      showToast('再点一次确认仅删除当前这一张版本图');
+      return;
+    }
+    ui.comicConfirmDelVar = '';
+    const r = await deleteComicVariant(epId, idx, varIdx);
+    showToast(r.remaining > 0 ? `已删除该版本图，剩余 ${r.remaining} 版` : '已删除该页图片');
+    if (ui.comicReaderEpId) await renderComicReaderOverlay();
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'comic-set-pages') {
@@ -3983,9 +4090,10 @@ async function handleAction(el) {
   }
   if (act === 'comic-draw-all') {
     const epId = el.dataset.id || '';
+    const presetLabel = resolveCurrentComicPresetMeta().presetLabel;
     const n = generateAllComicImages(epId, false);
     if (n > 0) {
-      showToast(`已将 ${n} 页全部加入智绘姬后台队列（可继续操作手机）`);
+      showToast(`已按「${presetLabel}」将 ${n} 页全部加入智绘姬队列（将保留旧版套图不覆盖）`);
       if (ui.comicReaderEpId) await renderComicReaderOverlay();
       await renderScreen({ force: true });
     } else {
@@ -4276,7 +4384,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.3)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.4)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4598,6 +4706,18 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.classList && t.classList.contains('dp-comic-turn-chk')) {
+          const fl = Number(t.dataset.floor);
+          if (Number.isInteger(fl) && fl >= 1) {
+            const set = new Set(Array.isArray(ui.comicPickedFloors) ? ui.comicPickedFloors : []);
+            if (t.checked) set.add(fl); else set.delete(fl);
+            ui.comicPickedFloors = [...set].sort((a, b) => a - b);
+            const btn = document.querySelector('[data-act="comic-import-selected-turns"]');
+            if (btn) btn.innerHTML = `${ico('check')}导入已选 (${ui.comicPickedFloors.length}轮)`;
+            t.closest('.dp-comic-turn-item')?.classList.toggle('checked', !!t.checked);
+          }
+          return;
+        }
         if (t.classList && t.classList.contains('dp-comic-cfg-sel')) {
           const k = t.dataset.key;
           if (k) {
@@ -4745,7 +4865,7 @@ function mountDarkPhone() {
           const st = loadPhoneState();
           const ep = (st.comicEpisodes || []).find(x => x && x.id === epId);
           if (ep && ep.pages && ep.pages[idx]) {
-            if (e.target.classList.contains('dp-comic-pg-prompt')) ep.pages[idx].compiledPrompt = e.target.value || '';
+            if (e.target.classList.contains('dp-comic-pg-prompt')) { ep.pages[idx].compiledPrompt = e.target.value || ''; ep.pages[idx].promptEditedPresetKey = resolveCurrentComicPresetMeta().presetKey; }
             else ep.pages[idx].compiledNegative = e.target.value || '';
             savePhoneState(st);
           }
@@ -4851,7 +4971,26 @@ function mountDarkPhone() {
         crOv.id = 'dp-comic-reader';
         crOv.className = 'dp-comic-reader';
         document.body.appendChild(crOv);
+        let crSwipeX = 0, crSwipeY = 0, crSwipeSkipClick = false;
+        crOv.addEventListener('touchstart', (e) => {
+          if (e.touches && e.touches[0]) { crSwipeX = e.touches[0].clientX; crSwipeY = e.touches[0].clientY; crSwipeSkipClick = false; }
+        }, { passive: true });
+        crOv.addEventListener('touchend', (e) => {
+          const wrap = e.target && e.target.closest ? e.target.closest('.dp-cr-img-wrap') : null;
+          if (!wrap || !e.changedTouches || !e.changedTouches[0]) return;
+          const dx = e.changedTouches[0].clientX - crSwipeX;
+          const dy = e.changedTouches[0].clientY - crSwipeY;
+          if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+            crSwipeSkipClick = true;
+            setTimeout(() => { crSwipeSkipClick = false; }, 240);
+            const epId = wrap.dataset.epId;
+            const idx = Number(wrap.dataset.pageIdx || 0);
+            const delta = dx < 0 ? 1 : -1;
+            if (epId) handleAction({ dataset: { act: 'comic-step-var', id: epId, idx: String(idx), delta: String(delta) } });
+          }
+        }, { passive: true });
         crOv.addEventListener('click', (e) => {
+          if (crSwipeSkipClick) { crSwipeSkipClick = false; return; }
           const el = e.target.closest('[data-act]');
           if (!el) return;
           if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
@@ -4963,7 +5102,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.3] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.4] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

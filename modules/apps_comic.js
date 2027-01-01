@@ -21,7 +21,7 @@ export const COMIC_STYLES = {
   soft_round: {
     id: 'soft_round',
     label: '柔光圆润全彩',
-    positive: 'artist:a20190422, 0.5::artist:simuyutou::, 1.2::artist:unajyudayo::, 0.5::artist:Zero Q 0q::, 1.8::masterpiece, best quality::, 1.3::2d anime::, 1.2::cel shaded anime characters::, year 2025, year 2026, amber tones, soft skin, bold linework',
+    positive: 'artist:a20190422, 0.5::artist:simuyutou::, 1.2::artist:unajyudayo::, 0.5::artist:Zero Q 0q::, 1.8::masterpiece, best quality::, 1.3::2d anime::, 1.2::cel shaded anime characters::, year 2025, year 2026, amber tones, soft skin, bold linework, sharp focus',
     negative: '1.5::chibi::, blank page, logo, watermark, too many watermarks, reference, signature, artist name, dated, artistic error, scan artifacts, jpeg artifacts, aliasing, film grain, heavy film grain, dithering, chromatic aberration, digital dissolve, 3D, lowres, bad anatomy, bad hands, error, missing fingers, extra digits, fewer digits, worst quality, low quality, normal quality, blurry, malformed limbs, fused fingers, too many fingers, 3::simple illustration::, 2::artist collaboration::, censored'
   },
   bw_manga: {
@@ -99,6 +99,7 @@ export function getComicDraft(stArg = null) {
     formatMode: fmt,
     ctxCount: safeCtx,
     selectedChars: Array.isArray(d.selectedChars) ? d.selectedChars.filter(Boolean) : [],
+    selectedAiFloors: Array.isArray(d.selectedAiFloors) ? d.selectedAiFloors.map(Number).filter(n => Number.isInteger(n) && n >= 1) : [],
     activeEpisodeId: String(d.activeEpisodeId || ''),
     customPos: String(d.customPos || ''),
     customNeg: String(d.customNeg || '')
@@ -152,35 +153,62 @@ export function extractPureAiStoryText(raw) {
   return s;
 }
 
-export function loadRecentChatIntoComicDraft(countArg = null) {
-  const st = loadPhoneState();
-  const draft = getComicDraft(st);
-  const rawCnt = Number(countArg ?? draft.ctxCount);
-  const count = Number.isFinite(rawCnt) && rawCnt >= 1 ? Math.floor(rawCnt) : 1;
+export function listAvailableAiStoryTurns() {
   const ctx = getSTContext();
   const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
-  if (!chat.length) throw new Error('当前酒馆聊天记录为空，无法读取 AI 正文');
-  // Strictly collect ONLY non-user, non-system AI story replies (NEVER read user input!)
-  const aiTurns = [];
-  for (let i = chat.length - 1; i >= 0 && aiTurns.length < count; i--) {
+  const out = [];
+  for (let i = 0; i < chat.length; i++) {
     const m = chat[i];
     if (!m || m.is_user || m.is_system || typeof m.mes !== 'string') continue;
     const clean = extractPureAiStoryText(m.mes);
     if (!clean) continue;
-    aiTurns.unshift({ floor: i + 1, text: clean });
+    out.push({
+      floor: i + 1,
+      speaker: String(m.name || ctx?.name2 || 'AI'),
+      text: clean,
+      chars: clean.length,
+      preview: clean.replace(/\s+/g, ' ').slice(0, 68)
+    });
   }
-  if (!aiTurns.length) throw new Error('未在当前聊天中找到可用的 AI 正文楼层');
-  const script = aiTurns.length === 1
-    ? aiTurns[0].text
-    : aiTurns.map((t, idx) => '=== AI 正文第 ' + (idx + 1) + ' 轮（#' + t.floor + '楼）===\n' + t.text).join('\n\n');
+  return out;
+}
+
+function applyAiTurnsToComicDraft(pickedTurns, extraPatch = {}) {
+  const st = loadPhoneState();
+  const draft = getComicDraft(st);
+  const ordered = [...pickedTurns].sort((a, b) => a.floor - b.floor);
+  const script = ordered.length === 1
+    ? ordered[0].text
+    : ordered.map((t, idx) => '=== AI 正文第 ' + (idx + 1) + ' 轮（#' + t.floor + '楼）===\n' + t.text).join('\n\n');
   const allChars = collectUnifiedCharacters();
   const detected = allChars
     .filter(c => c && c.name && script.includes(c.name))
     .map(c => c.name)
     .slice(0, 8);
   const nextChars = detected.length ? detected : (draft.selectedChars || []);
-  saveComicDraft({ script, ctxCount: count, selectedChars: nextChars });
-  return { count: aiTurns.length, totalChars: script.length, detected };
+  const selectedAiFloors = ordered.map(t => t.floor);
+  saveComicDraft({ script, selectedChars: nextChars, selectedAiFloors, ...extraPatch });
+  return { count: ordered.length, totalChars: script.length, detected, floors: selectedAiFloors };
+}
+
+export function loadSelectedAiTurnsIntoComicDraft(floors = []) {
+  const all = listAvailableAiStoryTurns();
+  if (!all.length) throw new Error('未在当前聊天中找到可用的 AI 正文楼层');
+  const want = new Set((floors || []).map(Number).filter(n => Number.isInteger(n) && n >= 1));
+  const picked = all.filter(t => want.has(t.floor));
+  if (!picked.length) throw new Error('请至少勾选 1 轮 AI 正文');
+  return applyAiTurnsToComicDraft(picked);
+}
+
+export function loadRecentChatIntoComicDraft(countArg = null) {
+  const st = loadPhoneState();
+  const draft = getComicDraft(st);
+  const rawCnt = Number(countArg ?? draft.ctxCount);
+  const count = Number.isFinite(rawCnt) && rawCnt >= 1 ? Math.floor(rawCnt) : 1;
+  const all = listAvailableAiStoryTurns();
+  if (!all.length) throw new Error('未在当前聊天中找到可用的 AI 正文楼层');
+  const picked = all.slice(-count);
+  return applyAiTurnsToComicDraft(picked, { ctxCount: count });
 }
 
 export function importDeduceStageToComic(mode, idx) {
@@ -281,18 +309,36 @@ export function parseImageSections(rawBody) {
   return data;
 }
 
-function splitCaptionText(val) {
+function sanitizeComicBubbleText(rawText, lang = 'zh') {
+  let t = String(rawText || '').trim();
+  if (!t) return '';
+  // Strip leaked English layout/bubble/panel sentences or direction tags after Text:
+  t = t
+    .replace(/\b(?:This is (?:the |a )?[^\n.!?]*(?:panel|page)[^\n.!?]*\.?)/gi, '')
+    .replace(/\b(?:The (?:speech|thought) bubble[^\n.!?]*\.?)/gi, '')
+    .replace(/\b(?:speech bubble|thought bubble|narration|sound effects|full color|monochrome|greyscale|screentone)\b/gi, '')
+    .replace(/(?:縦書き|横書き|見開きページ)/g, '')
+    .replace(/^\s*[「『"“]|["”」』]\s*$/g, '');
+  if (lang === 'zh') {
+    // Remove stray English clauses >= 4 Latin words inside Chinese dialogue/narration
+    t = t.replace(/(?:[A-Za-z][A-Za-z,'\-]*\s+){3,}[A-Za-z][A-Za-z,'\-.!?]*/g, '').trim();
+  }
+  return t.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function splitCaptionText(val, lang = 'zh') {
   const s = String(val || '').trim();
   const m = /\bText[ \t]*[:：]/i.exec(s);
   if (!m) return { visual: s, text: '' };
   return {
     visual: s.slice(0, m.index).replace(/[,，\s]+$/, '').trim(),
-    text: s.slice(m.index + m[0].length).trim()
+    text: sanitizeComicBubbleText(s.slice(m.index + m[0].length), lang)
   };
 }
 
 export function compileComicPage(rawImageBlock, cfgArg = null) {
   const draft = cfgArg || getComicDraft();
+  const lang = draft.lang || 'zh';
   const useChatu8Current = draft.styleId === 'chatu8_current';
   const style = COMIC_STYLES[draft.styleId] || COMIC_STYLES.chatu8_current;
   const stylePos = useChatu8Current ? '' : (draft.styleId === 'custom' ? draft.customPos.trim() : style.positive);
@@ -302,46 +348,45 @@ export function compileComicPage(rawImageBlock, cfgArg = null) {
 
   const parsed = parseImageSections(rawImageBlock);
   const allTexts = [];
+  const nonCharTexts = [];
   const charSlots = [];
   const baseVisuals = [];
+  const unifiedVisuals = [];
 
-  if (stylePos) baseVisuals.push(stylePos);
+  if (stylePos) { baseVisuals.push(stylePos); unifiedVisuals.push(stylePos); }
   if (draft.color === 'mono' && !/monochrome/i.test(stylePos)) {
     baseVisuals.push('monochrome, greyscale, screentone');
+    unifiedVisuals.push('monochrome, greyscale, screentone');
   } else if (draft.color === 'full' && !/full color/i.test(parsed.pageBase)) {
     baseVisuals.push('full color');
+    unifiedVisuals.push('full color');
   }
 
-  const pgBase = splitCaptionText(parsed.pageBase);
-  if (pgBase.visual) baseVisuals.push(pgBase.visual);
-  if (pgBase.text) allTexts.push(pgBase.text);
+  const pgBase = splitCaptionText(parsed.pageBase, lang);
+  if (pgBase.visual) { baseVisuals.push(pgBase.visual); unifiedVisuals.push(pgBase.visual); }
+  if (pgBase.text) { allTexts.push(pgBase.text); nonCharTexts.push(pgBase.text); }
 
-  const pgNon = splitCaptionText(parsed.pageNonChar);
-  if (pgNon.visual) baseVisuals.push(pgNon.visual);
-  if (pgNon.text) allTexts.push(pgNon.text);
+  const pgNon = splitCaptionText(parsed.pageNonChar, lang);
+  if (pgNon.visual) { baseVisuals.push(pgNon.visual); unifiedVisuals.push(pgNon.visual); }
+  if (pgNon.text) { allTexts.push(pgNon.text); nonCharTexts.push(pgNon.text); }
 
-  const unifiedParts = [...baseVisuals];
   for (const p of parsed.panels) {
-    const pd = splitCaptionText(p.desc);
-    const pn = splitCaptionText(p.nonChar);
-    const panelSegs = [];
-    if (pd.visual) { baseVisuals.push(pd.visual); panelSegs.push(pd.visual); }
-    if (pd.text) { allTexts.push(pd.text); panelSegs.push('Text: ' + pd.text); }
-    if (pn.visual) { baseVisuals.push(pn.visual); panelSegs.push(pn.visual); }
-    if (pn.text) { allTexts.push(pn.text); panelSegs.push('Text: ' + pn.text); }
+    const pd = splitCaptionText(p.desc, lang);
+    const pn = splitCaptionText(p.nonChar, lang);
+    if (pd.visual) { baseVisuals.push(pd.visual); unifiedVisuals.push(pd.visual); }
+    if (pd.text) { allTexts.push(pd.text); nonCharTexts.push(pd.text); }
+    if (pn.visual) { baseVisuals.push(pn.visual); unifiedVisuals.push(pn.visual); }
+    if (pn.text) { allTexts.push(pn.text); nonCharTexts.push(pn.text); }
 
     for (const c of p.characters) {
-      const cp = splitCaptionText(c.positive);
+      const cp = splitCaptionText(c.positive, lang);
       if (cp.visual) {
+        unifiedVisuals.push(cp.visual);
         const slotLine = cp.text ? (cp.visual + '\nText: ' + cp.text) : cp.visual;
-        panelSegs.push(cp.text ? (cp.visual + ', Text: ' + cp.text) : cp.visual);
         charSlots.push({ positive: slotLine, negative: c.negative || '', center: c.center || '' });
-      } else if (cp.text) {
-        panelSegs.push('Text: ' + cp.text);
       }
       if (cp.text) allTexts.push(cp.text);
     }
-    if (panelSegs.length) unifiedParts.push(panelSegs.join(', '));
   }
 
   if (!parsed.panels.length && !pgBase.visual) {
@@ -360,11 +405,38 @@ export function compileComicPage(rawImageBlock, cfgArg = null) {
   const noSemi = (t) => String(t || '').replace(/;/g, ',').trim();
   let compiledPrompt = '';
   let compiledNegative = styleNeg;
-  if ((draft.formatMode === 'chatu8_roles' || draft.formatMode === 'pipe') && charSlots.length > 0) {
-    // Native st-chatu8 NovelAI V5 multi-character syntax (activates Divide_roles -> v4_prompt.caption.char_captions)
-    const sceneBlock = noSemi(baseVisuals.filter(Boolean).join(', '));
+  const dedupeTags = (arr) => {
+    const seen = new Set();
+    const out = [];
+    for (const item of arr) {
+      const k = String(item || '').replace(/[,，\s]+$/, '').trim();
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(k);
+    }
+    return out;
+  };
+
+  if ((draft.formatMode === 'chatu8_roles' || draft.formatMode === 'pipe') && (charSlots.length > 0 || nonCharTexts.length > 0)) {
+    // Native st-chatu8 NovelAI V5 multi-slot syntax (Divide_roles -> v4_prompt.caption.char_captions)
+    const c8Info = getChatu8ActivePresetInfo();
+    const hasTrailingAppend = !!(c8Info.connected && (c8Info.aqt || c8Info.fixedPromptEnd));
+    let sceneBlock = noSemi(dedupeTags(baseVisuals).join(', '));
+    const slotsToEmit = charSlots.slice(0, 6);
+    if (nonCharTexts.length) {
+      if (hasTrailingAppend && slotsToEmit.length < 6) {
+        // Keep narration Text: out of Scene Composition so st-chatu8's AQT ('no text') / fixedPrompt_end never bleeds into narration!
+        slotsToEmit.push({
+          positive: 'narration, speech bubble, ' + (lang === 'ja' ? 'japanese text' : 'chinese text') + ', 横書き\nText: ' + nonCharTexts.join('\n\n'),
+          negative: '',
+          center: '0.5,0.12'
+        });
+      } else {
+        sceneBlock = sceneBlock + '\nText: ' + noSemi(nonCharTexts.join('\n\n'));
+      }
+    }
     const lines = ['Scene Composition: ' + sceneBlock + ';'];
-    charSlots.slice(0, 6).forEach((s, idx) => {
+    slotsToEmit.forEach((s, idx) => {
       const num = idx + 1;
       const centerStr = s.center ? (' | centers: [' + noSemi(s.center) + ']') : '';
       lines.push('Character ' + num + ' Prompt: ' + noSemi(s.positive) + centerStr + ';');
@@ -372,15 +444,10 @@ export function compileComicPage(rawImageBlock, cfgArg = null) {
     });
     compiledPrompt = lines.join('\n');
   } else {
-    const seen = new Set();
-    const deduped = [];
-    for (const part of unifiedParts) {
-      const k = String(part || '').trim();
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      deduped.push(k);
-    }
-    compiledPrompt = deduped.join(', ');
+    // CRITICAL for NAI V5: ALL visual tags MUST precede the single trailing Text: block, NEVER put English visuals after Text:!
+    const visualStr = dedupeTags(unifiedVisuals).join(', ');
+    const textTail = allTexts.length ? ('\nText: ' + allTexts.join('\n\n')) : '';
+    compiledPrompt = visualStr + textTail;
   }
 
   return {
@@ -425,11 +492,141 @@ export function parseComicReply(rawText, draftCfg = null) {
       charCount: compiled.charCount,
       textPreview: compiled.textPreview,
       imgId: '',
+      variants: [],
+      activeVarIdx: 0,
       status: 'pending'
     };
   });
 
   return { thinking, pages };
+}
+
+/* --- Multi-Preset & Multi-Redraw Variant Helpers --- */
+export function resolveCurrentComicPresetMeta(draftArg = null) {
+  const draft = draftArg || getComicDraft();
+  if (draft.styleId === 'chatu8_current') {
+    const info = getChatu8ActivePresetInfo();
+    const name = (info.connected && info.presetName) ? info.presetName : '默认';
+    return {
+      presetKey: 'chatu8:' + name,
+      presetLabel: '智绘姬·' + name,
+      styleId: 'chatu8_current',
+      formatMode: draft.formatMode
+    };
+  }
+  const stObj = COMIC_STYLES[draft.styleId] || COMIC_STYLES.clean;
+  return {
+    presetKey: 'style:' + stObj.id,
+    presetLabel: stObj.label,
+    styleId: stObj.id,
+    formatMode: draft.formatMode
+  };
+}
+
+export function normalizeComicPageVariants(pg, ep = null) {
+  if (!pg || typeof pg !== 'object') return [];
+  if (!Array.isArray(pg.variants)) pg.variants = [];
+  if (pg.imgId && !pg.variants.some(v => v && v.imgId === pg.imgId)) {
+    const fallbackKey = ep?.styleId === 'chatu8_current' ? 'chatu8:默认' : ('style:' + (ep?.styleId || 'soft_round'));
+    const fallbackLabel = ep?.styleId === 'chatu8_current' ? '智绘姬·默认' : ((COMIC_STYLES[ep?.styleId] || {}).label || '默认画风');
+    pg.variants.unshift({
+      imgId: pg.imgId,
+      presetKey: fallbackKey,
+      presetLabel: fallbackLabel,
+      styleId: ep?.styleId || 'chatu8_current',
+      formatMode: ep?.formatMode || 'unified',
+      ts: ep?.createdAt || Date.now()
+    });
+  }
+  pg.variants = pg.variants.filter(v => v && v.imgId);
+  if (!pg.variants.length) {
+    pg.activeVarIdx = 0;
+    pg.imgId = '';
+  } else {
+    const idx = Number.isInteger(pg.activeVarIdx) ? pg.activeVarIdx : (pg.variants.length - 1);
+    pg.activeVarIdx = Math.max(0, Math.min(pg.variants.length - 1, idx));
+    pg.imgId = pg.variants[pg.activeVarIdx].imgId;
+  }
+  return pg.variants;
+}
+
+export function collectEpisodePresetSets(ep) {
+  if (!ep || !Array.isArray(ep.pages)) return [];
+  const map = new Map();
+  ep.pages.forEach((pg, pageIdx) => {
+    const vars = normalizeComicPageVariants(pg, ep);
+    for (const v of vars) {
+      const key = String(v.presetKey || 'default');
+      if (!map.has(key)) {
+        map.set(key, {
+          presetKey: key,
+          presetLabel: String(v.presetLabel || key),
+          pageSet: new Set(),
+          totalVariants: 0,
+          firstTs: Number(v.ts) || 0
+        });
+      }
+      const rec = map.get(key);
+      rec.pageSet.add(pageIdx);
+      rec.totalVariants++;
+      if (v.ts && (!rec.firstTs || v.ts < rec.firstTs)) rec.firstTs = v.ts;
+    }
+  });
+  return [...map.values()]
+    .map(r => ({ presetKey: r.presetKey, presetLabel: r.presetLabel, pageCount: r.pageSet.size, totalVariants: r.totalVariants, firstTs: r.firstTs }))
+    .sort((a, b) => a.firstTs - b.firstTs);
+}
+
+export function getActiveEpisodePresetKey(ep) {
+  if (!ep || !Array.isArray(ep.pages)) return '';
+  const counts = new Map();
+  for (const pg of ep.pages) {
+    const vars = normalizeComicPageVariants(pg, ep);
+    const cur = vars[pg.activeVarIdx];
+    if (cur && cur.presetKey) counts.set(cur.presetKey, (counts.get(cur.presetKey) || 0) + 1);
+  }
+  if (ep.activePresetKey && counts.has(ep.activePresetKey)) return ep.activePresetKey;
+  let bestKey = '', bestN = 0;
+  for (const [k, n] of counts.entries()) {
+    if (n > bestN) { bestKey = k; bestN = n; }
+  }
+  return bestKey;
+}
+
+export function switchEpisodePresetSet(episodeId, presetKey) {
+  const st = loadPhoneState();
+  const ep = (st.comicEpisodes || []).find(x => x && x.id === episodeId);
+  if (!ep || !Array.isArray(ep.pages)) return 0;
+  let switched = 0;
+  for (const pg of ep.pages) {
+    const vars = normalizeComicPageVariants(pg, ep);
+    let hit = -1;
+    for (let i = vars.length - 1; i >= 0; i--) {
+      if (vars[i] && vars[i].presetKey === presetKey) { hit = i; break; }
+    }
+    if (hit >= 0) {
+      pg.activeVarIdx = hit;
+      pg.imgId = vars[hit].imgId;
+      switched++;
+    }
+  }
+  ep.activePresetKey = presetKey;
+  savePhoneState(st);
+  return switched;
+}
+
+export function stepPageVariant(episodeId, pageIdx, delta) {
+  const st = loadPhoneState();
+  const ep = (st.comicEpisodes || []).find(x => x && x.id === episodeId);
+  const pg = ep && ep.pages && ep.pages[pageIdx];
+  if (!pg) return null;
+  const vars = normalizeComicPageVariants(pg, ep);
+  if (!vars.length) return null;
+  const nextIdx = (pg.activeVarIdx + delta + vars.length) % vars.length;
+  pg.activeVarIdx = nextIdx;
+  pg.imgId = vars[nextIdx].imgId;
+  savePhoneState(st);
+  return vars[nextIdx];
 }
 
 function buildComicCharContext(selectedChars, scriptText, sd) {
@@ -489,8 +686,8 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     ? '【分级：NSFW成人全开】严格执行七项铁律：情欲神态（阿黑颜/翻白眼/潮红）、标准体位英文（missionary/cowgirl/doggystyle/mating press等）、体液附着面、衣物褪下具体位置边界、器官零件具体名称（乳首, 乳輪, ペニス, 陰部, 陰唇, 肛門等）、骨盆挂载与手部支撑点，以及【同发色大量阴毛硬性要求】：凡画面可见女性下身、裸露耻丘、丝袜透裆、掀裙或性交时，必须写出与该角色发色完全同色的大量浓密阴毛（如 excessive <hair color> pubic hair, thick <hair color> pubic hair, dense pubic hair；黑白模式写 excessive dark/light pubic hair, thick pubic hair），严禁画成无毛白虎；若有穿内裤/蕾丝胖次/丁字裤/泳裤，也必须明确写出大量同色阴毛从内裤边缘与大腿根部浓密溢出（如 <hair color> pubic hair peeking out from panties, thick <hair color> pubic hair overflowing panty edges, excessive pubic hair）。'
     : '【分级：SFW适龄日常】着装完好，无主要性器官裸露。';
   const langRule = draft.lang === 'ja'
-    ? '【对白语言：日文】所有 Text: 原文翻译或写成自然日文漫画台词与拟音，使用 縦書き。'
-    : '【对白语言：简体中文】所有 Text: 保留或写成自然简体中文对白与拟音，使用 縦書き（旁白/屏幕字可用 横書き）。';
+    ? '【对白语言：日文】所有 Text: 原文翻译或写成自然日文漫画台词与拟音，使用 縦書き。严禁把任何英文画格说明写入 Text:。'
+    : '【对白语言：简体中文】所有 Text: 必须且只能是精炼纯简体中文（每个气泡/旁白框≤18字，长句拆成多句），使用 縦書き（旁白/屏幕字可用 横書き）。严禁在 Text: 内夹杂任何英文词、layout说明或 speech bubble 字样！';
 
   const charCtx = buildComicCharContext(draft.selectedChars, script, sd);
   const sysPrompt = String(cfg.prompts?.comic || DEFAULT_PROMPTS.comic);
@@ -510,7 +707,6 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
   const modelLabel = cfg.apiMode === 'st' ? '酒馆主连接' : (cfg.apiModel || '未填模型');
   if (onProgress) onProgress('2/3 正在向 API 发送分镜请求（' + modelLabel + ' · ' + draft.pages + '页）...');
 
-  // Strictly preserve full worldbook context; use streamDarknetLLM for live progress & proxy compatibility (auto-falls back to callDarknetLLM when stream is off or st mode)
   const msgs = [
     { role: 'system', content: sysPrompt },
     { role: 'user', content: userPrompt }
@@ -531,7 +727,8 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     throw new Error('模型已返回回复（' + String(rawReply || '').length + '字），但未包含有效的 <image> 或 @page 分镜区块，请检查回复或调整模型/提示词');
   }
 
-  const firstLineTitle = script.split('\n').map(s => s.replace(/^\[.*?\]:\s*/, '').replace(/^【.*?】\s*/, '').trim()).find(Boolean) || '暗网漫画新作';
+  const presetMeta = resolveCurrentComicPresetMeta(draft);
+  const firstLineTitle = script.split('\n').map(s => s.replace(/^\[.*?\]:\s*/, '').replace(/^【.*?】\s*/, '').replace(/^===.*?===\s*/, '').trim()).find(Boolean) || '暗网漫画新作';
   const ep = {
     id: 'cmc_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     title: firstLineTitle.slice(0, 26),
@@ -542,6 +739,7 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     size: draft.size,
     styleId: draft.styleId,
     formatMode: draft.formatMode,
+    activePresetKey: presetMeta.presetKey,
     chars: [...draft.selectedChars],
     thinking: parsed.thinking,
     pages: parsed.pages
@@ -572,18 +770,36 @@ export function recompileComicEpisode(episodeId) {
     const comp = compileComicPage(pg.rawImageBlock, draft);
     pg.compiledPrompt = comp.compiledPrompt;
     pg.compiledNegative = comp.compiledNegative;
+    delete pg.promptEditedPresetKey;
   }
   savePhoneState(st);
   return true;
 }
 
-export function generateComicPageImage(episodeId, pageIdx) {
+export function generateComicPageImage(episodeId, pageIdx, { useCurrentDraft = true } = {}) {
   const st = loadPhoneState();
+  const draft = getComicDraft(st);
   const ep = (st.comicEpisodes || []).find(x => x && x.id === episodeId);
   if (!ep || !ep.pages || !ep.pages[pageIdx]) return Promise.reject(new Error('未找到对应漫画面页'));
   const pg = ep.pages[pageIdx];
-  const sizeObj = COMIC_SIZES.find(x => x.id === (ep.size || '832x1216')) || COMIC_SIZES[0];
-  const isSpread = /見開きページ|double-page spread/i.test(pg.compiledPrompt || '');
+  normalizeComicPageVariants(pg, ep);
+
+  const presetMeta = resolveCurrentComicPresetMeta(draft);
+  // Auto-recompile using the active style/preset unless user manually edited prompt for this exact preset
+  if (useCurrentDraft && pg.rawImageBlock && pg.promptEditedPresetKey !== presetMeta.presetKey) {
+    const comp = compileComicPage(pg.rawImageBlock, draft);
+    pg.compiledPrompt = comp.compiledPrompt;
+    pg.compiledNegative = comp.compiledNegative;
+    ep.styleId = draft.styleId;
+    ep.formatMode = draft.formatMode;
+    ep.size = draft.size;
+    ep.color = draft.color;
+  }
+
+  const usedPrompt = String(pg.compiledPrompt || '');
+  const usedNeg = String(pg.compiledNegative || '');
+  const sizeObj = COMIC_SIZES.find(x => x.id === ((useCurrentDraft ? draft.size : ep.size) || '832x1216')) || COMIC_SIZES[0];
+  const isSpread = /見開きページ|double-page spread/i.test(usedPrompt);
   const width = isSpread && sizeObj.w < sizeObj.h ? sizeObj.h : sizeObj.w;
   const height = isSpread && sizeObj.w < sizeObj.h ? sizeObj.w : sizeObj.h;
 
@@ -592,13 +808,13 @@ export function generateComicPageImage(episodeId, pageIdx) {
   try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-comic-updated', { detail: { episodeId, pageIdx } })); } catch {}
 
   return enqueueChatu8Job({
-    label: '漫画《' + ep.title.slice(0, 10) + '》P' + (pageIdx + 1),
-    run: () => generateViaChatu8(pg.compiledPrompt, {
+    label: '漫画《' + ep.title.slice(0, 10) + '》P' + (pageIdx + 1) + '·' + presetMeta.presetLabel.slice(0, 8),
+    run: () => generateViaChatu8(usedPrompt, {
       target: '暗网漫画',
-      tag: '漫画·' + ep.title.slice(0, 12) + '·P' + (pageIdx + 1),
+      tag: '漫画·' + ep.title.slice(0, 10) + '·P' + (pageIdx + 1) + '·' + presetMeta.presetLabel,
       skipPrefix: true,
       skipCrossover: true,
-      overrideNegative: pg.compiledNegative || '',
+      overrideNegative: usedNeg,
       width,
       height
     }),
@@ -606,13 +822,22 @@ export function generateComicPageImage(episodeId, pageIdx) {
       const st2 = loadPhoneState();
       const ep2 = (st2.comicEpisodes || []).find(x => x && x.id === episodeId);
       if (ep2 && ep2.pages && ep2.pages[pageIdx]) {
-        const oldId = ep2.pages[pageIdx].imgId;
-        ep2.pages[pageIdx].imgId = rec.id;
-        ep2.pages[pageIdx].status = 'done';
+        const pg2 = ep2.pages[pageIdx];
+        normalizeComicPageVariants(pg2, ep2);
+        // Append new preset/redraw variant WITHOUT overwriting or purging previous sets!
+        pg2.variants.push({
+          imgId: rec.id,
+          presetKey: presetMeta.presetKey,
+          presetLabel: presetMeta.presetLabel,
+          styleId: presetMeta.styleId,
+          formatMode: presetMeta.formatMode,
+          ts: Date.now()
+        });
+        pg2.activeVarIdx = pg2.variants.length - 1;
+        pg2.imgId = rec.id;
+        pg2.status = 'done';
+        ep2.activePresetKey = presetMeta.presetKey;
         savePhoneState(st2);
-        if (oldId && oldId !== rec.id) {
-          try { await purgeImageReferences(oldId); } catch {}
-        }
         try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-comic-updated', { detail: { episodeId, pageIdx } })); } catch {}
       }
     },
@@ -634,11 +859,31 @@ export function generateAllComicImages(episodeId, onlyPending = false) {
   if (!ep || !Array.isArray(ep.pages) || !ep.pages.length) return 0;
   let queued = 0;
   ep.pages.forEach((pg, idx) => {
-    if (onlyPending && pg.imgId) return;
+    const vars = normalizeComicPageVariants(pg, ep);
+    if (onlyPending && vars.length > 0) return;
     queued++;
-    generateComicPageImage(episodeId, idx).catch(() => {});
+    generateComicPageImage(episodeId, idx, { useCurrentDraft: true }).catch(() => {});
   });
   return queued;
+}
+
+export async function deleteComicVariant(episodeId, pageIdx, varIdx = -1) {
+  const st = loadPhoneState();
+  const ep = (st.comicEpisodes || []).find(x => x && x.id === episodeId);
+  const pg = ep && ep.pages && ep.pages[pageIdx];
+  if (!pg) return { deleted: false, remaining: 0 };
+  const vars = normalizeComicPageVariants(pg, ep);
+  if (!vars.length) return { deleted: false, remaining: 0 };
+  const targetIdx = (varIdx >= 0 && varIdx < vars.length) ? varIdx : pg.activeVarIdx;
+  const removed = vars.splice(targetIdx, 1)[0];
+  pg.activeVarIdx = Math.max(0, Math.min(targetIdx, vars.length - 1));
+  pg.imgId = vars[pg.activeVarIdx]?.imgId || '';
+  if (!vars.length) pg.status = 'pending';
+  savePhoneState(st);
+  if (removed && removed.imgId) {
+    try { await purgeImageReferences(removed.imgId); } catch {}
+  }
+  return { deleted: true, remaining: vars.length };
 }
 
 export async function deleteComicPage(episodeId, pageIdx) {
@@ -648,7 +893,8 @@ export async function deleteComicPage(episodeId, pageIdx) {
   const ep = st.comicEpisodes[epIdx];
   const pg = ep.pages && ep.pages[pageIdx];
   if (!pg) return { removedEpisode: false };
-  const oldImgId = pg.imgId;
+  const vars = normalizeComicPageVariants(pg, ep);
+  const imgIds = [...new Set([pg.imgId, ...vars.map(v => v.imgId)].filter(Boolean))];
   ep.pages.splice(pageIdx, 1);
   ep.pages.forEach((p, i) => { p.pageNo = i + 1; });
 
@@ -661,8 +907,8 @@ export async function deleteComicPage(episodeId, pageIdx) {
     removedEpisode = true;
   }
   savePhoneState(st);
-  if (oldImgId) {
-    try { await purgeImageReferences(oldImgId); } catch {}
+  for (const id of imgIds) {
+    try { await purgeImageReferences(id); } catch {}
   }
   return { removedEpisode };
 }
@@ -672,19 +918,39 @@ export async function deleteComicEpisode(episodeId) {
   const epIdx = (st.comicEpisodes || []).findIndex(x => x && x.id === episodeId);
   if (epIdx < 0) return false;
   const ep = st.comicEpisodes[epIdx];
-  const imgIds = (ep.pages || []).map(p => p && p.imgId).filter(Boolean);
+  const imgIds = [];
+  for (const p of ep.pages || []) {
+    if (!p) continue;
+    if (p.imgId) imgIds.push(p.imgId);
+    for (const v of p.variants || []) if (v && v.imgId) imgIds.push(v.imgId);
+  }
   st.comicEpisodes.splice(epIdx, 1);
   if (st.comicDraft && st.comicDraft.activeEpisodeId === episodeId) {
     st.comicDraft.activeEpisodeId = st.comicEpisodes[0]?.id || '';
   }
   savePhoneState(st);
-  for (const id of imgIds) {
+  for (const id of [...new Set(imgIds)]) {
     try { await purgeImageReferences(id); } catch {}
   }
   return true;
 }
 
-/* --- Compact Mobile-First Comic Studio UI (Fixed-height preview strip, never stretches #dp-screen) --- */
+function renderPresetSetSwitcherHtml(ep, activeKey) {
+  const sets = collectEpisodePresetSets(ep);
+  if (!sets.length) return '';
+  const totalPages = (ep.pages || []).length;
+  return `
+    <div class="dp-comic-set-bar">
+      <span class="dp-sub" style="flex:0 0 auto">套图切换：</span>
+      ${sets.map(s => {
+        const isAct = s.presetKey === activeKey;
+        return '<button type="button" class="dp-chip ' + (isAct ? 'active' : '') + '" data-act="comic-switch-set" data-id="' + esc(ep.id) + '" data-key="' + esc(s.presetKey) + '">' + esc(s.presetLabel) + ' (' + s.pageCount + '/' + totalPages + ')</button>';
+      }).join('')}
+    </div>
+  `;
+}
+
+/* --- Compact Mobile-First Comic Studio UI --- */
 export function renderComicApp(ui) {
   const st = loadPhoneState();
   const draft = getComicDraft(st);
@@ -693,10 +959,14 @@ export function renderComicApp(ui) {
   const tab = ui.comicTab || 'create';
   const c8 = detectChatu8Status();
   const c8Preset = getChatu8ActivePresetInfo();
+  const curPresetMeta = resolveCurrentComicPresetMeta(draft);
   const allChars = collectUnifiedCharacters();
   const charSearch = String(ui.comicCharSearch || '').trim().toLowerCase();
   const shownChars = allChars.filter(c => !charSearch || c.name.toLowerCase().includes(charSearch) || String(c.role || '').toLowerCase().includes(charSearch)).slice(0, 36);
   const returnApp = ui.comicReturnApp || '';
+
+  const availTurns = ui.comicTurnPickerOpen ? listAvailableAiStoryTurns() : [];
+  const pickedTurnSet = new Set(Array.isArray(ui.comicPickedFloors) ? ui.comicPickedFloors : (draft.selectedAiFloors || []));
 
   return `
     <div class="dp-comic-wrap">
@@ -716,23 +986,33 @@ export function renderComicApp(ui) {
           <div class="dp-empty">暂无漫画作品。请在「分镜工坊」读取正文或填入推演细纲生成第一话！</div>
         ` : episodes.map(ep => {
           const pages = ep.pages || [];
+          pages.forEach(p => normalizeComicPageVariants(p, ep));
           const donePages = pages.filter(p => p && p.imgId);
-          const coverUrl = donePages[0] ? getCachedImageUrl(donePages[0].imgId) : '';
+          const coverPageIdx = pages.findIndex(p => p && p.imgId);
+          const coverPg = coverPageIdx >= 0 ? pages[coverPageIdx] : null;
+          const coverUrl = coverPg ? getCachedImageUrl(coverPg.imgId) : '';
+          const coverVars = coverPg ? (coverPg.variants || []) : [];
+          const sets = collectEpisodePresetSets(ep);
+          const actSetKey = getActiveEpisodePresetKey(ep);
           const delArm = ui.comicConfirmDelEp === ep.id;
           return `
             <div class="dp-card dp-comic-lib-card">
               <div class="dp-comic-lib-row">
-                <div class="dp-comic-lib-cover" data-act="comic-open-reader" data-id="${esc(ep.id)}">
-                  ${coverUrl ? '<img src="' + coverUrl + '" alt="cover">' : '<span>' + ico('comic') + '</span>'}
+                <div class="dp-comic-lib-cover-wrap">
+                  <div class="dp-comic-lib-cover" data-act="comic-open-reader" data-id="${esc(ep.id)}">
+                    ${coverUrl ? '<img src="' + coverUrl + '" alt="cover">' : '<span>' + ico('comic') + '</span>'}
+                  </div>
+                  ${coverVars.length > 1 ? '<div class="dp-comic-lib-cover-nav"><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + coverPageIdx + '" data-delta="-1">‹</button><span>' + (coverPg.activeVarIdx + 1) + '/' + coverVars.length + '</span><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + coverPageIdx + '" data-delta="1">›</button></div>' : ''}
                 </div>
                 <div style="flex:1 1 160px;min-width:0">
                   <div class="dp-card-title" style="font-size:13px">${esc(ep.title || '未命名话次')}</div>
                   <div class="dp-sub" style="margin-top:2px">
-                    ${esc((COMIC_GENRES[ep.genre] || {}).label || ep.genre)} · ${ep.color === 'mono' ? '黑白网点' : '全彩'} · ${donePages.length}/${pages.length}页已出图
+                    ${esc((COMIC_GENRES[ep.genre] || {}).label || ep.genre)} · ${ep.color === 'mono' ? '黑白网点' : '全彩'} · ${donePages.length}/${pages.length}页已出图${sets.length > 1 ? (' · 共' + sets.length + '套画风') : ''}
                   </div>
+                  ${sets.length > 0 ? renderPresetSetSwitcherHtml(ep, actSetKey) : ''}
                   <div class="dp-row" style="margin-top:7px;gap:5px">
                     <button class="dp-btn primary sm" data-act="comic-open-reader" data-id="${esc(ep.id)}">${ico('bookOpen')}上下滚动阅读</button>
-                    <button class="dp-btn gold sm" data-act="comic-select-ep" data-id="${esc(ep.id)}">${ico('edit')}编辑/制图</button>
+                    <button class="dp-btn gold sm" data-act="comic-select-ep" data-id="${esc(ep.id)}">${ico('edit')}编辑/加画一套</button>
                     <button class="dp-btn ${delArm ? 'danger' : ''} sm" data-act="comic-delete-ep" data-id="${esc(ep.id)}">${ico('trash')}${delArm ? '确认删除整话?' : '删除'}</button>
                   </div>
                 </div>
@@ -747,16 +1027,37 @@ export function renderComicApp(ui) {
           </div>
 
           <div class="dp-row" style="gap:5px;margin-bottom:7px">
-            <button class="dp-btn gold sm" data-act="comic-load-chat">${ico('refresh')}读取 AI 完整正文(${draft.ctxCount}轮)</button>
-            <button class="dp-btn sm" data-act="comic-clear-script">${ico('trash')}清空台本</button>
-            <button class="dp-btn sm" data-act="comic-toggle-cfg">${ico('settings')}${ui.comicCfgOpen ? '收起参数' : '展开分镜参数'}</button>
+            <button class="dp-btn gold sm" data-act="comic-load-chat">${ico('refresh')}读最新AI正文(${draft.ctxCount}轮)</button>
+            <button class="dp-btn primary sm" data-act="comic-toggle-turn-picker">${ico('layers')}${ui.comicTurnPickerOpen ? '收起轮次列表' : '选择指定/多轮正文'}</button>
+            <button class="dp-btn sm" data-act="comic-clear-script">${ico('trash')}清空</button>
+            <button class="dp-btn sm" data-act="comic-toggle-cfg">${ico('settings')}${ui.comicCfgOpen ? '收起参数' : '分镜参数'}</button>
           </div>
+
+          ${ui.comicTurnPickerOpen ? `
+            <div class="dp-comic-turn-picker">
+              <div class="dp-row" style="justify-content:space-between;gap:5px;margin-bottom:6px">
+                <span class="dp-label" style="margin:0;color:#fbcfe8">勾选要转为漫画的 AI 正文轮次（可单选特定一轮或多轮连读 · 共 ${availTurns.length} 轮）</span>
+              </div>
+              <div class="dp-row" style="gap:4px;margin-bottom:6px">
+                <button type="button" class="dp-btn sm" data-act="comic-pick-recent" data-val="1">选最新1轮</button>
+                <button type="button" class="dp-btn sm" data-act="comic-pick-recent" data-val="3">选最近3轮</button>
+                <button type="button" class="dp-btn sm" data-act="comic-pick-recent" data-val="0">清空勾选</button>
+                <button type="button" class="dp-btn emerald sm" data-act="comic-import-selected-turns">${ico('check')}导入已选 (${pickedTurnSet.size}轮)</button>
+              </div>
+              <div class="dp-comic-turn-list">
+                ${availTurns.length === 0 ? '<div class="dp-sub">当前聊天中暂无可用的 AI 正文楼层</div>' : [...availTurns].reverse().map(t => {
+                  const checked = pickedTurnSet.has(t.floor);
+                  return '<label class="dp-comic-turn-item ' + (checked ? 'checked' : '') + '"><input type="checkbox" class="dp-comic-turn-chk" data-floor="' + t.floor + '" ' + (checked ? 'checked' : '') + '><div style="min-width:0;flex:1 1 auto"><div class="dp-row" style="justify-content:space-between;gap:4px"><b style="color:#fde68a;font-size:11.5px">#' + t.floor + '楼 · ' + esc(t.speaker) + '</b><span class="dp-sub">' + t.chars + '字</span></div><div class="dp-sub" style="margin-top:2px;color:#cbd5e1;overflow-wrap:anywhere">' + esc(t.preview) + (t.chars > 68 ? '…' : '') + '</div></div></label>';
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
 
           <div class="dp-sub" id="dp-comic-summary-line" style="margin-bottom:5px;color:#cbd5e1">
-            当前：<b id="dp-comic-pages-lbl">${draft.pages}</b> 页 · <b>${esc((COMIC_STYLES[draft.styleId] || {}).label || '自定义')}</b>${draft.styleId === 'chatu8_current' && c8Preset.connected ? `（${esc(c8Preset.presetName)}）` : ''} · 仅读取 AI 纯净正文（自动过滤用户输入、思维链与吐槽/规划标签）
+            当前：<b id="dp-comic-pages-lbl">${draft.pages}</b> 页 · <b>${esc(curPresetMeta.presetLabel)}</b>${draft.selectedAiFloors?.length ? (' · 已选 #' + draft.selectedAiFloors.join(',#') + '楼') : ''} · 仅纯AI正文
           </div>
 
-          <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可直接粘贴剧情/台本，或点上方「读取 AI 完整正文」（仅读取完整 AI 正文，不读用户输入和思维链），或在「系统推演」点任意幕「转漫画」导入！">${esc(draft.script)}</textarea>
+          <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可粘贴剧情/台本，点「读最新AI正文」或「选择指定/多轮正文」勾选任意一轮或多轮 AI 回复，或在「系统推演」点「转漫画」导入！">${esc(draft.script)}</textarea>
 
           ${ui.comicCfgOpen ? `
             <div class="dp-comic-cfg-box">
@@ -803,7 +1104,7 @@ export function renderComicApp(ui) {
                     <option value="chatu8_roles" ${draft.formatMode === 'chatu8_roles' ? 'selected' : ''}>智绘姬 NAI V5 分角色槽</option>
                   </select>
                 </label>
-                <label class="dp-field" style="margin:0"><span class="dp-label">读取 AI 正文轮数（默认1轮）</span>
+                <label class="dp-field" style="margin:0"><span class="dp-label">默认读最新几轮 AI 正文</span>
                   <input type="number" class="dp-input" id="dp-comic-ctx-inp" min="1" step="1" inputmode="numeric" value="${draft.ctxCount}" placeholder="1">
                 </label>
               </div>
@@ -815,9 +1116,10 @@ export function renderComicApp(ui) {
 
               ${draft.styleId === 'chatu8_current' ? `
                 <div class="dp-kv" style="margin-top:7px;border-color:rgba(52,211,153,0.4);padding:7px 9px">
-                  <div class="dp-sub" style="color:#a7f3d0"><b>${ico('link')} 已直连智绘姬当前预设：</b>${c8Preset.connected ? `${esc(c8Preset.presetName)}（模式:${esc(c8Preset.mode)}${c8Preset.model ? ' / ' + esc(c8Preset.model) : ''}）` : '未检测到智绘姬运行，出图时将直接透传不额外叠加画师串'}</div>
-                  ${c8Preset.connected && c8Preset.fixedPrompt ? `<div class="dp-sub" style="margin-top:3px;overflow-wrap:anywhere">前置词：${esc(c8Preset.fixedPrompt.slice(0, 140))}${c8Preset.fixedPrompt.length > 140 ? '…' : ''}</div>` : ''}
-                  ${c8Preset.warnComicUcp ? `<div class="dp-sub" style="margin-top:3px;color:#fde68a">提示：智绘姬当前 NovelAI UCP 为「${esc(c8Preset.ucp)}」（内含 multiple views / screentone），画多格漫画建议在智绘姬把 UCP 设为 None 或 Light。</div>` : ''}
+                  <div class="dp-sub" style="color:#a7f3d0"><b>${ico('link')} 已直连智绘姬当前预设：</b>${c8Preset.connected ? (esc(c8Preset.presetName) + '（模式:' + esc(c8Preset.mode) + (c8Preset.model ? ' / ' + esc(c8Preset.model) : '') + '）') : '未检测到智绘姬运行，出图时将直接透传不额外叠加画师串'}</div>
+                  ${c8Preset.connected && c8Preset.fixedPrompt ? ('<div class="dp-sub" style="margin-top:3px;overflow-wrap:anywhere">前置词：' + esc(c8Preset.fixedPrompt.slice(0, 120)) + (c8Preset.fixedPrompt.length > 120 ? '…' : '') + '</div>') : ''}
+                  ${(c8Preset.connected && c8Preset.mode === 'novelai' && (c8Preset.aqt || c8Preset.fixedPromptEnd)) ? '<div class="dp-sub" style="margin-top:3px;color:#fde68a">⚠ 中文防模糊提示：智绘姬当前开启了 AQT（内含 no text）或后置固定词；若出图中文发糊或旁白混入英文，建议在智绘姬把「质量标签 AQT」清空并将质量词写到前置词里（或切为「智绘姬 NAI V5 分角色槽」）。</div>' : ''}
+                  ${c8Preset.warnComicUcp ? ('<div class="dp-sub" style="margin-top:3px;color:#fde68a">提示：智绘姬当前 NovelAI UCP 为「' + esc(c8Preset.ucp) + '」（含 multiple views / screentone），画多格漫画建议把 UCP 设为 None 或 Light。</div>') : ''}
                 </div>
               ` : ''}
 
@@ -847,22 +1149,25 @@ export function renderComicApp(ui) {
           </div>
 
           <div id="dp-comic-live-box" style="${(ui.comicStatusText || ui.comicErrorText) ? 'margin-top:7px' : 'display:none;margin-top:7px'}">
-            ${ui.comicStatusText ? `<div class="dp-kv" style="border-color:rgba(86,204,242,0.5);color:#bae6fd;font-size:11.5px;padding:7px 9px">${ico('pulse')} ${esc(ui.comicStatusText)}</div>` : ''}
-            ${ui.comicErrorText ? `<div class="dp-chat-err-box" style="margin-top:4px"><b>${ico('alert')} 漫画规划失败：</b>${esc(ui.comicErrorText)}</div>` : ''}
+            ${ui.comicStatusText ? ('<div class="dp-kv" style="border-color:rgba(86,204,242,0.5);color:#bae6fd;font-size:11.5px;padding:7px 9px">' + ico('pulse') + ' ' + esc(ui.comicStatusText) + '</div>') : ''}
+            ${ui.comicErrorText ? ('<div class="dp-chat-err-box" style="margin-top:4px"><b>' + ico('alert') + ' 漫画规划失败：</b>' + esc(ui.comicErrorText) + '</div>') : ''}
           </div>
         </div>
 
-        ${activeEp ? renderActiveEpisodeCompactCard(activeEp, ui) : `
-          <div class="dp-empty" style="margin-top:8px">点击上方按钮生成分镜后，可在这里看定高缩略图，并点「上下滚动漫读」进入独立全屏滚动阅读（绝不拉长主界面）。</div>
+        ${activeEp ? renderActiveEpisodeCompactCard(activeEp, ui, curPresetMeta) : `
+          <div class="dp-empty" style="margin-top:8px">点击上方按钮生成分镜后，可在这里看定高缩略图，并点「上下滚动漫读」进入独立全屏滚动阅读（支持多套画风对比与一键切换，绝不覆盖旧图）。</div>
         `}
       `}
     </div>
   `;
 }
 
-function renderActiveEpisodeCompactCard(ep, ui) {
+function renderActiveEpisodeCompactCard(ep, ui, curPresetMeta) {
   const pages = ep.pages || [];
+  pages.forEach(p => normalizeComicPageVariants(p, ep));
   const doneCount = pages.filter(p => p && p.imgId).length;
+  const sets = collectEpisodePresetSets(ep);
+  const actSetKey = getActiveEpisodePresetKey(ep);
   const delEpArm = ui.comicConfirmDelEp === ep.id;
   const editPageIdx = Number.isInteger(ui.comicEditPageIdx) ? ui.comicEditPageIdx : -1;
 
@@ -871,23 +1176,26 @@ function renderActiveEpisodeCompactCard(ep, ui) {
       <div class="dp-card-head" style="margin-bottom:6px;flex-wrap:wrap;gap:6px">
         <div style="min-width:0;flex:1 1 150px">
           <div class="dp-card-title" style="font-size:13px;color:#fbcfe8">${esc(ep.title || '当前漫画')}</div>
-          <div class="dp-sub">${pages.length} 页 · 已出图 ${doneCount} 页 · ${esc((COMIC_STYLES[ep.styleId] || {}).label || '自定义')}</div>
+          <div class="dp-sub">${pages.length} 页 · 已出图 ${doneCount} 页${sets.length > 1 ? (' · 共 ' + sets.length + ' 套画风不覆盖') : ''}</div>
         </div>
         <div class="dp-row" style="gap:5px">
           <button class="dp-btn primary sm" data-act="comic-open-reader" data-id="${esc(ep.id)}">${ico('bookOpen')}上下滚动漫读</button>
-          <button class="dp-btn emerald sm" data-act="comic-draw-all" data-id="${esc(ep.id)}">${ico('image')}全页制图</button>
+          <button class="dp-btn emerald sm" data-act="comic-draw-all" data-id="${esc(ep.id)}" title="用当前画风（「${esc(curPresetMeta.presetLabel)}」）全页加画一套，不会覆盖已有套图">${ico('image')}用当前画风画一套</button>
           <button class="dp-btn sm" data-act="comic-recompile-ep" data-id="${esc(ep.id)}" title="按当前选中的画风与NAI格式重新编译提示词">${ico('refresh')}重编译</button>
           <button class="dp-btn ${delEpArm ? 'danger' : ''} sm" data-act="comic-delete-ep" data-id="${esc(ep.id)}">${ico('trash')}${delEpArm ? '确认删整话?' : '删本话'}</button>
         </div>
       </div>
 
+      ${sets.length > 0 ? renderPresetSetSwitcherHtml(ep, actSetKey) : ''}
+
       <div class="dp-comic-thumb-strip">
         ${pages.map((pg, idx) => {
           const url = pg.imgId ? getCachedImageUrl(pg.imgId) : '';
+          const vLen = (pg.variants || []).length;
           return `
             <div class="dp-comic-thumb-item" data-act="comic-open-reader" data-id="${esc(ep.id)}" data-page="${idx}">
               ${url ? '<img src="' + url + '" alt="P' + (idx + 1) + '">' : '<div class="dp-comic-thumb-empty">' + (pg.status === 'generating' ? '绘图中…' : ('P' + (idx + 1) + ' 待制图')) + '</div>'}
-              <span class="dp-comic-thumb-badge">P${idx + 1}</span>
+              <span class="dp-comic-thumb-badge">P${idx + 1}${vLen > 1 ? ('·' + vLen + '版') : ''}</span>
             </div>`;
         }).join('')}
       </div>
@@ -895,24 +1203,28 @@ function renderActiveEpisodeCompactCard(ep, ui) {
       <div class="dp-comic-page-list">
         ${pages.map((pg, idx) => {
           const isEdit = editPageIdx === idx;
+          const vars = pg.variants || [];
+          const curVar = vars[pg.activeVarIdx] || null;
           const delPgArm = ui.comicConfirmDelPage === (ep.id + ':' + idx);
+          const delVarArm = ui.comicConfirmDelVar === (ep.id + ':' + idx + ':' + pg.activeVarIdx);
           return `
             <div class="dp-comic-page-row">
               <div class="dp-row" style="justify-content:space-between;gap:5px">
-                <div style="min-width:0;flex:1 1 110px">
-                  <span class="dp-badge ${pg.imgId ? 'emerald' : (pg.status === 'generating' ? 'gold' : 'violet')}">P${idx + 1} · ${pg.imgId ? '已出图' : (pg.status === 'generating' ? '排队/绘制中' : '未出图')}</span>
-                  <span class="dp-sub" style="margin-left:4px">${pg.panelCount || 1}格</span>
+                <div style="min-width:0;flex:1 1 120px">
+                  <span class="dp-badge ${pg.imgId ? 'emerald' : (pg.status === 'generating' ? 'gold' : 'violet')}">P${idx + 1} · ${curVar ? esc(curVar.presetLabel) : (pg.status === 'generating' ? '绘制中' : '未出图')}</span>
+                  ${vars.length > 1 ? ('<span class="dp-var-pager"><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="-1">‹</button><span>' + (pg.activeVarIdx + 1) + '/' + vars.length + '</span><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="1">›</button></span>') : ''}
                 </div>
                 <div class="dp-row" style="gap:4px">
-                  <button class="dp-btn gold sm" data-act="comic-draw-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('image')}${pg.imgId ? '重绘' : '制图'}</button>
+                  <button class="dp-btn gold sm" data-act="comic-draw-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('image')}${pg.imgId ? '新画一版' : '制图'}</button>
                   <button class="dp-btn sm" data-act="comic-toggle-edit-page" data-idx="${idx}">${ico('edit')}${isEdit ? '收起' : '编词'}</button>
-                  <button class="dp-btn ${delPgArm ? 'danger' : ''} sm" data-act="comic-delete-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('trash')}${delPgArm ? '确认?' : ''}</button>
+                  ${vars.length > 1 ? ('<button class="dp-btn ' + (delVarArm ? 'danger' : '') + ' sm" data-act="comic-delete-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" title="仅删除当前这一张版本图">' + ico('trash') + (delVarArm ? '确认删版?' : '删此版') + '</button>') : ''}
+                  <button class="dp-btn ${delPgArm ? 'danger' : ''} sm" data-act="comic-delete-page" data-id="${esc(ep.id)}" data-idx="${idx}" title="删除整页">${ico('trash')}${delPgArm ? '确认删页?' : (vars.length > 1 ? '删页' : '')}</button>
                 </div>
               </div>
               ${pg.textPreview ? '<div class="dp-sub" style="margin-top:3px;color:#cbd5e1;overflow-wrap:anywhere">台词：' + esc(pg.textPreview) + '</div>' : ''}
               ${isEdit ? `
                 <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">
-                  <span class="dp-label">正面提示词（修改后自动保存，点重绘生效）</span>
+                  <span class="dp-label">正面提示词（修改后自动保存，重绘此页生效）</span>
                   <textarea class="dp-textarea dp-comic-pg-prompt" data-id="${esc(ep.id)}" data-idx="${idx}" rows="4" style="font-size:11px;line-height:1.45">${esc(pg.compiledPrompt || '')}</textarea>
                   <span class="dp-label">漫画专用负面词（已剔除 multiple views / text）</span>
                   <textarea class="dp-textarea dp-comic-pg-neg" data-id="${esc(ep.id)}" data-idx="${idx}" rows="2" style="font-size:11px;line-height:1.4">${esc(pg.compiledNegative || '')}</textarea>
@@ -941,7 +1253,11 @@ export function renderComicReaderHtml(ui) {
     `;
   }
   const pages = ep.pages || [];
+  pages.forEach(p => normalizeComicPageVariants(p, ep));
   const doneCount = pages.filter(p => p && p.imgId).length;
+  const sets = collectEpisodePresetSets(ep);
+  const actSetKey = getActiveEpisodePresetKey(ep);
+  const curPresetMeta = resolveCurrentComicPresetMeta(getComicDraft(st));
   const delEpArm = ui.comicConfirmDelEp === ep.id;
 
   return `
@@ -952,28 +1268,49 @@ export function renderComicReaderHtml(ui) {
       </div>
       <div class="dp-row" style="gap:5px;flex:0 0 auto">
         <span class="dp-badge violet">${doneCount}/${pages.length} 页</span>
-        <button class="dp-btn gold sm" data-act="comic-draw-all" data-id="${esc(ep.id)}">${ico('image')}补全出图</button>
+        <button class="dp-btn gold sm" data-act="comic-draw-all" data-id="${esc(ep.id)}" title="以当前预设「${esc(curPresetMeta.presetLabel)}」加画一整套（不覆盖旧图）">${ico('image')}加画一套(${esc(curPresetMeta.presetLabel.slice(0, 7))})</button>
         <button class="dp-btn ${delEpArm ? 'danger' : ''} sm" data-act="comic-delete-ep-reader" data-id="${esc(ep.id)}">${ico('trash')}${delEpArm ? '确认删本话?' : '删本话'}</button>
       </div>
     </div>
 
+    ${sets.length > 0 ? (`
+      <div class="dp-cr-setbar">
+        <span class="dp-sub" style="flex:0 0 auto;color:#e9d5ff">一键换套图：</span>
+        ${sets.map(s => {
+          const isAct = s.presetKey === actSetKey;
+          return '<button type="button" class="dp-chip ' + (isAct ? 'active' : '') + '" data-act="comic-switch-set" data-id="' + esc(ep.id) + '" data-key="' + esc(s.presetKey) + '">' + esc(s.presetLabel) + ' (' + s.pageCount + '/' + pages.length + ')</button>';
+        }).join('')}
+      </div>
+    `) : ''}
+
     <div class="dp-cr-scroll" id="dp-cr-scroll">
       <div class="dp-cr-strip">
         ${pages.map((pg, idx) => {
+          const vars = pg.variants || [];
+          const curVar = vars[pg.activeVarIdx] || null;
           const url = pg.imgId ? getCachedImageUrl(pg.imgId) : '';
           const delPgArm = ui.comicConfirmDelPage === (ep.id + ':' + idx);
+          const delVarArm = ui.comicConfirmDelVar === (ep.id + ':' + idx + ':' + pg.activeVarIdx);
           return `
             <div class="dp-cr-page" data-page-idx="${idx}">
               <div class="dp-cr-page-bar">
-                <span class="dp-badge ${pg.imgId ? 'emerald' : 'gold'}">第 ${idx + 1} / ${pages.length} 页</span>
+                <div class="dp-row" style="gap:5px;flex:1 1 130px;min-width:0">
+                  <span class="dp-badge ${pg.imgId ? 'emerald' : 'gold'}">P${idx + 1}/${pages.length}</span>
+                  ${curVar ? ('<span class="dp-badge violet">' + esc(curVar.presetLabel) + '</span>') : ''}
+                  ${vars.length > 1 ? ('<span class="dp-var-pager"><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="-1" title="上一版/上一画风">‹</button><span>' + (pg.activeVarIdx + 1) + '/' + vars.length + '</span><button type="button" class="dp-mini-arrow" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="1" title="下一版/下一画风">›</button></span>') : ''}
+                </div>
                 <div class="dp-row" style="gap:4px">
                   ${url ? '<button class="dp-btn sm" data-act="comic-zoom-page" data-id="' + esc(ep.id) + '" data-idx="' + idx + '">' + ico('eye') + '大图</button>' : ''}
-                  <button class="dp-btn gold sm" data-act="comic-draw-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('refresh')}${url ? '重绘' : '制图'}</button>
-                  <button class="dp-btn ${delPgArm ? 'danger' : ''} sm" data-act="comic-delete-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('trash')}${delPgArm ? '确认删除?' : '删页'}</button>
+                  <button class="dp-btn gold sm" data-act="comic-draw-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('refresh')}${url ? '新画一版' : '制图'}</button>
+                  ${vars.length > 1 ? ('<button class="dp-btn ' + (delVarArm ? 'danger' : '') + ' sm" data-act="comic-delete-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '">' + ico('trash') + (delVarArm ? '确认删版?' : '删此版') + '</button>') : ''}
+                  <button class="dp-btn ${delPgArm ? 'danger' : ''} sm" data-act="comic-delete-page" data-id="${esc(ep.id)}" data-idx="${idx}">${ico('trash')}${delPgArm ? '确认删页?' : '删页'}</button>
                 </div>
               </div>
               ${url ? `
-                <img class="dp-cr-img" src="${url}" alt="第${idx + 1}页" data-act="comic-zoom-page" data-id="${esc(ep.id)}" data-idx="${idx}">
+                <div class="dp-cr-img-wrap" data-ep-id="${esc(ep.id)}" data-page-idx="${idx}">
+                  <img class="dp-cr-img" src="${url}" alt="第${idx + 1}页" data-act="comic-zoom-page" data-id="${esc(ep.id)}" data-idx="${idx}">
+                  ${vars.length > 1 ? '<button type="button" class="dp-cr-var-nav prev" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="-1" title="左右切换对比不同预设/重绘版本">‹</button><button type="button" class="dp-cr-var-nav next" data-act="comic-step-var" data-id="' + esc(ep.id) + '" data-idx="' + idx + '" data-delta="1" title="左右切换对比不同预设/重绘版本">›</button>' : ''}
+                </div>
               ` : `
                 <div class="dp-cr-placeholder">
                   <div style="font-weight:700;color:#fbcfe8;margin-bottom:6px">第 ${idx + 1} 页 ${pg.status === 'generating' ? '正在通过智绘姬绘制中…' : '尚未生成漫画图像'}</div>

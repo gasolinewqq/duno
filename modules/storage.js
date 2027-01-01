@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 18;
+export const DEFAULT_PROMPTS_VERSION = 19;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -334,6 +334,7 @@ ${CHAR_YAML_CORE_RULES}
    - 若为【全彩漫画】：继承人物设定固有发色瞳色衣着颜色，每页 @page 写 full color 与光源光影；
    - 若为【NSFW 成人全开】：必须落实七项铁律——情欲神态（阿黑颜/翻白眼/吐舌潮红）、标准体位英文术语（missionary, cowgirl, doggystyle, mating press 等）、可见爱液汗液精液附着面、衣物褪下具体位置边界（禁止下衣还在腰上却写插入）、具体器官零件名（乳首, 乳輪, ペニス, 陰部, 陰唇, 肛門 等，不准只写“露胸/裸下身”）、骨盆挂载与支撑点防悬浮，以及**【同发色浓密阴毛铁律】**：凡画面可见女性下身、裸露耻丘、丝袜透裆、掀裙或性交时，**必须写出与该角色发色完全同色的大量浓密阴毛**（如 excessive <hair color> pubic hair, thick <hair color> pubic hair, dense pubic hair；黑白模式则按发色明暗写 excessive dark/light pubic hair, thick pubic hair），严禁画成光滑无毛白虎；**即使角色穿着内裤/蕾丝胖次/丁字裤/泳裤**，也必须明确写出**大量同色阴毛从内裤边缘、裆部两侧和大腿根部浓密溢出**（如 <hair color> pubic hair peeking out from panties, thick <hair color> pubic hair overflowing panty edges, excessive pubic hair）；
    - 对白与气泡：遵循日漫右→左阅读顺序，气泡只用 speech bubble / thought bubble / narration / sound effects，写明 縦書き 或 横書き，原句写在各段末尾 Text: 之后（Text: 后禁止包裹引号括号，不写任何视觉词）。
+   - **【中文清晰度与严禁英文混入铁律】**：当对白语言为简体中文时，每条 Text: 内**绝对只允许写精炼纯中文**（单气泡/单旁白框控制在 **18 个汉字以内**，长句必须拆成短句或分格），**严禁把任何英文词、排版说明（如 speech bubble / narration / panel / 縦書き / 横書き）写入 Text: 之后**，且在 Text: 之后绝对不可再追加任何英文画面描写！
 3. **输出格式协议（严格按顺序输出，不要用代码块包裹！）**：
 先输出一份 <thinking>...</thinking>（列出 C1/C2... 的姓名、身份DNA、外貌DNA、穿搭DNA、差异化特征、本轮外观变化、逐页规划）。
 接着按页码逐页成对输出 <comic_plan>...</comic_plan> 和 <image>...</image>。
@@ -483,7 +484,7 @@ function normalizeState(raw) {
     comicDraft: (r.comicDraft && typeof r.comicDraft === 'object') ? r.comicDraft : {
       script: '', genre: 'eromanga', color: 'full', rating: 'nsfw', pages: 2,
       lang: 'zh', styleId: 'chatu8_current', size: '832x1216', formatMode: 'unified',
-      ctxCount: 1, selectedChars: [], activeEpisodeId: '', customPos: '', customNeg: ''
+      ctxCount: 1, selectedChars: [], selectedAiFloors: [], activeEpisodeId: '', customPos: '', customNeg: ''
     },
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],
     unreadChatCount: Number(r.unreadChatCount) || 0,
@@ -1143,7 +1144,17 @@ export async function purgeImageReferences(imgId) {
   for (const ep of st.comicEpisodes || []) {
     if (!ep || !Array.isArray(ep.pages)) continue;
     for (const pg of ep.pages) {
-      if (pg && pg.imgId === id) { pg.imgId = ''; changed = true; }
+      if (!pg) continue;
+      if (Array.isArray(pg.variants) && pg.variants.some(v => v && v.imgId === id)) {
+        pg.variants = pg.variants.filter(v => v && v.imgId !== id);
+        const nextIdx = Math.max(0, Math.min(Number(pg.activeVarIdx) || 0, Math.max(0, pg.variants.length - 1)));
+        pg.activeVarIdx = nextIdx;
+        pg.imgId = pg.variants[nextIdx]?.imgId || '';
+        changed = true;
+      } else if (pg.imgId === id) {
+        pg.imgId = '';
+        changed = true;
+      }
     }
   }
   if (changed) savePhoneState(st);
@@ -1179,7 +1190,11 @@ export async function pruneOrphanGalleryImages() {
     (arr || []).forEach(m => { if (m.imgId) keep.add(m.imgId); });
   });
   (st.comicEpisodes || []).forEach(ep => {
-    (ep && ep.pages || []).forEach(pg => { if (pg && pg.imgId) keep.add(pg.imgId); });
+    (ep && ep.pages || []).forEach(pg => {
+      if (!pg) return;
+      if (pg.imgId) keep.add(pg.imgId);
+      (pg.variants || []).forEach(v => { if (v && v.imgId) keep.add(v.imgId); });
+    });
   });
   const list = await listGalleryImages();
   let removed = 0;
