@@ -6,7 +6,7 @@ import {
   getCachedImageUrl, purgeImageReferences
 } from './storage.js';
 import { readMvuVars, getSTContext } from './mvu.js';
-import { callDarknetLLM } from './llm.js';
+import { callDarknetLLM, streamDarknetLLM } from './llm.js';
 import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8ActivePresetInfo } from './chatu8.js';
 import { collectUnifiedCharacters } from './apps_archive.js';
 import { getDeduceModeState } from './apps_extra.js';
@@ -113,31 +113,40 @@ export function saveComicDraft(patch = {}) {
   return st.comicDraft;
 }
 
+const PROSE_UNWRAP_TAGS = new Set([
+  'story', 'content', 'main', 'prose', 'narrative', 'body', 'chapter', 'output', 'response', 'reply', 'text',
+  'p', 'span', 'b', 'i', 'em', 'strong', 'u', 's', 'del', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'ul', 'ol', 'li', 'ruby', 'rt', 'rp', 'font', 'mark', 'small', 'sub', 'sup', 'q'
+]);
+
 export function extractPureAiStoryText(raw) {
   let s = String(raw || '').replace(/\r\n?/g, '\n');
-  // 1. Strip complete reasoning / thinking / planning blocks
-  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning|cot|scratchpad|analysis|plan|comic_plan|image)\b[^>]*>[\s\S]*?<\/(?:think|thinking|thought|thoughts|reasoning|cot|scratchpad|analysis|plan|comic_plan|image)>/gi, '');
-  // 2. Strip orphan leading reasoning block when model omitted opening <think>/<thinking> tag
-  const orphanThinkEnd = s.match(/^([\s\S]*?)<\/(?:think|thinking|thought|thoughts|reasoning)>/i);
-  if (orphanThinkEnd) s = s.slice(orphanThinkEnd[0].length);
-  // 3. Strip unclosed trailing <think>/<thinking> if cut off
-  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning)\b[^>]*>[\s\S]*$/i, '');
-  // 4. Strip MVU / status / sync / details / style / script / comic-page HTML / comments
+  // 1. Strip HTML comments, comic-page divs, history markers, self-closing placeholders
   s = s
-    .replace(/<UpdateVariable\b[^>]*>[\s\S]*?<\/UpdateVariable>/gi, '')
-    .replace(/<status\b[^>]*>[\s\S]*?<\/status>/gi, '')
-    .replace(/<StatusPlaceHolder\s*\/?>/gi, '')
-    .replace(/<darkphone_sync\b[^>]*>[\s\S]*?<\/darkphone_sync>/gi, '')
-    .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<div\s+class="(?:custom-)?n5c-page"[\s\S]*?<\/div>/gi, '')
     .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\[\[N5C_HISTORY_[^\]]*\]\]/g, '')
-    // Strip fenced MVU JSON-patch / YAML variable update code blocks if any leaked outside tags
+    .replace(/<div\s+class="(?:custom-)?n5c-page"[\s\S]*?<\/div>/gi, '')
+    .replace(/<StatusPlaceHolder\s*\/?>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\[\[N5C_HISTORY_[^\]]*\]\]/g, '');
+  // 2. Iteratively strip ALL paired non-prose XML/pseudo-XML blocks (including <konatan_planning~>, <tucao>, <think>, <UpdateVariable>, <status>, <details>, etc.)
+  //    while unwrapping harmless prose/formatting wrappers like <story>, <content>, <p>, <i>
+  for (let pass = 0; pass < 8; pass++) {
+    const prev = s;
+    s = s.replace(/<([A-Za-z0-9_\u4e00-\u9fff~.:-]+)(?:\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/g, (_full, tagName, inner) => {
+      const low = String(tagName || '').toLowerCase();
+      if (PROSE_UNWRAP_TAGS.has(low)) return inner;
+      return '';
+    });
+    if (s === prev) break;
+  }
+  // 3. Strip orphan leading reasoning/planning block when model omitted opening tag (e.g. ... </think> or ... </konatan_planning~>)
+  const orphanEnd = s.match(/^([\s\S]*?)<\/(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason|meta)[A-Za-z0-9_~.-]*)\s*>/i);
+  if (orphanEnd) s = s.slice(orphanEnd[0].length);
+  // 4. Strip unclosed trailing reasoning/planning/status tags if truncated
+  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|UpdateVariable|status|details|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason)[A-Za-z0-9_~.-]*)\b[^>]*>[\s\S]*$/i, '');
+  // 5. Strip fenced MVU JSON-patch / YAML variable update code blocks if leaked outside tags
+  s = s
     .replace(/```(?:json|json_patch|yaml|yml)?\s*\n[\s\S]*?(?:stat_data|UpdateVariable|\"op\"\s*:\s*\"(?:replace|add|remove)\")[\s\S]*?```/gi, '')
-    // Strip standalone <darkmsg>/<wechat>/<wx> outer tags while keeping or omitting? Omit raw system wrappers
-    .replace(/<(?:darkmsg|wechat|wx)\b[^>]*>[\s\S]*?<\/(?:darkmsg|wechat|wx)>/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return s;
@@ -458,18 +467,19 @@ function buildComicCharContext(selectedChars, scriptText, sd) {
   return blocks.join('\n\n');
 }
 
-export async function apiGenerateComicPlan({ autoImage = false } = {}) {
+export async function apiGenerateComicPlan({ autoImage = false, onProgress = null } = {}) {
   const cfg = loadConfig();
   const st = loadPhoneState();
   const draft = getComicDraft(st);
   const sd = readMvuVars().stat_data;
 
+  if (onProgress) onProgress('1/3 正在整理台本、角色档案与全量世界书上下文...');
   let script = draft.script.trim();
   if (!script) {
     loadRecentChatIntoComicDraft(draft.ctxCount);
     script = getComicDraft().script.trim();
   }
-  if (!script) throw new Error('请先输入台本剧情，或点击「读取近期正文」');
+  if (!script) throw new Error('请先输入台本剧情，或点击「读取 AI 完整正文」');
 
   const genreSpec = COMIC_GENRES[draft.genre] || COMIC_GENRES.eromanga;
   const colorRule = draft.color === 'mono'
@@ -496,15 +506,29 @@ export async function apiGenerateComicPlan({ autoImage = false } = {}) {
     '\n【本轮待转译台本 / 剧情正文】\n' + script
   ].filter(Boolean).join('\n');
 
-  // Strictly preserve full worldbook context (never skipWorldbookContext); scale maxTokens with user-chosen page count
-  const rawReply = await callDarknetLLM(sysPrompt, userPrompt, {
-    jsonMode: false,
-    maxTokens: Math.max(4800, draft.pages * 1800, Number(cfg.maxTokens) || 4800)
+  const targetMaxTokens = Math.max(Number(cfg.maxTokens) || 4096, Math.min(16384, draft.pages * 1600));
+  const modelLabel = cfg.apiMode === 'st' ? '酒馆主连接' : (cfg.apiModel || '未填模型');
+  if (onProgress) onProgress('2/3 正在向 API 发送分镜请求（' + modelLabel + ' · ' + draft.pages + '页）...');
+
+  // Strictly preserve full worldbook context; use streamDarknetLLM for live progress & proxy compatibility (auto-falls back to callDarknetLLM when stream is off or st mode)
+  const msgs = [
+    { role: 'system', content: sysPrompt },
+    { role: 'user', content: userPrompt }
+  ];
+  let lastTick = 0;
+  const rawReply = await streamDarknetLLM(msgs, { maxTokens: targetMaxTokens }, (_delta, full) => {
+    const now = Date.now();
+    if (onProgress && now - lastTick > 250) {
+      lastTick = now;
+      const imgDone = (String(full || '').match(/<\/image>/gi) || []).length;
+      onProgress('2/3 API 正在流式生成分镜：已接收 ' + String(full || '').length + ' 字（已完成 ' + imgDone + '/' + draft.pages + ' 页）...');
+    }
   });
 
+  if (onProgress) onProgress('3/3 正在解析分镜区块并编译 NovelAI V5 提示词...');
   const parsed = parseComicReply(rawReply, draft);
   if (!parsed.pages.length) {
-    throw new Error('模型未返回有效的 <image> 分镜区块，请重试或检查提示词/模型输出');
+    throw new Error('模型已返回回复（' + String(rawReply || '').length + '字），但未包含有效的 <image> 或 @page 分镜区块，请检查回复或调整模型/提示词');
   }
 
   const firstLineTitle = script.split('\n').map(s => s.replace(/^\[.*?\]:\s*/, '').replace(/^【.*?】\s*/, '').trim()).find(Boolean) || '暗网漫画新作';
@@ -728,8 +752,8 @@ export function renderComicApp(ui) {
             <button class="dp-btn sm" data-act="comic-toggle-cfg">${ico('settings')}${ui.comicCfgOpen ? '收起参数' : '展开分镜参数'}</button>
           </div>
 
-          <div class="dp-sub" style="margin-bottom:5px;color:#cbd5e1">
-            当前：<b>${draft.pages} 页</b> · <b>${esc((COMIC_STYLES[draft.styleId] || {}).label || '自定义')}</b>${draft.styleId === 'chatu8_current' && c8Preset.connected ? `（${esc(c8Preset.presetName)}）` : ''} · 仅读取 AI 纯净正文（自动过滤用户输入与思维链）
+          <div class="dp-sub" id="dp-comic-summary-line" style="margin-bottom:5px;color:#cbd5e1">
+            当前：<b id="dp-comic-pages-lbl">${draft.pages}</b> 页 · <b>${esc((COMIC_STYLES[draft.styleId] || {}).label || '自定义')}</b>${draft.styleId === 'chatu8_current' && c8Preset.connected ? `（${esc(c8Preset.presetName)}）` : ''} · 仅读取 AI 纯净正文（自动过滤用户输入、思维链与吐槽/规划标签）
           </div>
 
           <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可直接粘贴剧情/台本，或点上方「读取 AI 完整正文」（仅读取完整 AI 正文，不读用户输入和思维链），或在「系统推演」点任意幕「转漫画」导入！">${esc(draft.script)}</textarea>
@@ -818,8 +842,13 @@ export function renderComicApp(ui) {
           ` : ''}
 
           <div class="dp-grid-2" style="margin-top:8px">
-            <button class="dp-btn primary sm" data-act="comic-plan-only">${ico('spark')}AI 规划分镜词</button>
-            <button class="dp-btn gold sm" data-act="comic-plan-and-draw">${ico('image')}规划并全部出图</button>
+            <button type="button" class="dp-btn primary sm" data-act="comic-plan-only">${ico('spark')}AI 规划分镜词</button>
+            <button type="button" class="dp-btn gold sm" data-act="comic-plan-and-draw">${ico('image')}规划并全部出图</button>
+          </div>
+
+          <div id="dp-comic-live-box" style="${(ui.comicStatusText || ui.comicErrorText) ? 'margin-top:7px' : 'display:none;margin-top:7px'}">
+            ${ui.comicStatusText ? `<div class="dp-kv" style="border-color:rgba(86,204,242,0.5);color:#bae6fd;font-size:11.5px;padding:7px 9px">${ico('pulse')} ${esc(ui.comicStatusText)}</div>` : ''}
+            ${ui.comicErrorText ? `<div class="dp-chat-err-box" style="margin-top:4px"><b>${ico('alert')} 漫画规划失败：</b>${esc(ui.comicErrorText)}</div>` : ''}
           </div>
         </div>
 

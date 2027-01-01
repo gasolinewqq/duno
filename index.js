@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.1 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.2 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -171,6 +171,8 @@ const ui = {
   comicReaderEpId: '',
   comicConfirmDelEp: '',
   comicConfirmDelPage: '',
+  comicStatusText: '',
+  comicErrorText: '',
   deduceEditIdx: -1,
   wbEditIdx: -1,
   fsChatMode: '',      // '' | 'deduce' | 'lorebook'
@@ -670,7 +672,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.1</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.2</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -3904,11 +3906,41 @@ async function handleAction(el) {
   }
   if (act === 'comic-plan-only' || act === 'comic-plan-and-draw') {
     const autoImage = act === 'comic-plan-and-draw';
+    // Sync live DOM values before runBusy re-renders so mobile edits are never lost
+    const scriptEl = document.getElementById('dp-comic-script');
+    const pagesEl = document.getElementById('dp-comic-pages-inp');
+    const ctxEl = document.getElementById('dp-comic-ctx-inp');
+    const syncPatch = {};
+    if (scriptEl) syncPatch.script = scriptEl.value || '';
+    if (pagesEl && Number(pagesEl.value) >= 1) syncPatch.pages = Math.floor(Number(pagesEl.value));
+    if (ctxEl && Number(ctxEl.value) >= 1) syncPatch.ctxCount = Math.floor(Number(ctxEl.value));
+    if (Object.keys(syncPatch).length) saveComicDraft(syncPatch);
+
+    ui.comicErrorText = '';
+    ui.comicStatusText = '正在准备发送分镜规划 API 请求...';
+    const updateComicLiveBox = (msg) => {
+      ui.comicStatusText = msg;
+      const box = document.getElementById('dp-comic-live-box');
+      if (box) {
+        box.style.display = 'block';
+        box.innerHTML = `<div class="dp-kv" style="border-color:rgba(86,204,242,0.5);color:#bae6fd;font-size:11.5px;padding:7px 9px">${ico('pulse')} ${esc(msg)}</div>`;
+      }
+      const pill = document.getElementById('dp-notch-pill');
+      if (pill && ui.busy) pill.textContent = msg.slice(0, 26);
+    };
     await runBusy(autoImage ? 'AI 正在规划 NovelAI V5 漫画分镜并排队制图...' : 'AI 正在规划 NovelAI V5 漫画分镜提示词...', async () => {
-      const ep = await apiGenerateComicPlan({ autoImage });
-      ui.comicTab = 'create';
-      ui.comicEditPageIdx = -1;
-      showToast(autoImage ? `已生成《${ep.title}》（${ep.pages.length}页），已送入智绘姬队列制图！` : `已规划《${ep.title}》（${ep.pages.length}页分镜），可微调提示词或点击出图`);
+      try {
+        const ep = await apiGenerateComicPlan({ autoImage, onProgress: updateComicLiveBox });
+        ui.comicTab = 'create';
+        ui.comicEditPageIdx = -1;
+        ui.comicStatusText = '';
+        ui.comicErrorText = '';
+        showToast(autoImage ? `已生成《${ep.title}》（${ep.pages.length}页），已送入智绘姬队列制图！` : `已规划《${ep.title}》（${ep.pages.length}页分镜），可微调提示词或点击出图`);
+      } catch (err) {
+        ui.comicStatusText = '';
+        ui.comicErrorText = err?.message || String(err);
+        throw err;
+      }
     });
     return;
   }
@@ -4244,7 +4276,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.1)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.2)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4583,14 +4615,16 @@ function mountDarkPhone() {
           const n = Math.max(1, Math.floor(Number(t.value) || 1));
           t.value = String(n);
           saveComicDraft({ pages: n });
-          await renderScreen({ force: true });
+          const lbl = document.getElementById('dp-comic-pages-lbl');
+          if (lbl) lbl.textContent = String(n);
           return;
         }
         if (t.id === 'dp-comic-ctx-inp') {
           const n = Math.max(1, Math.floor(Number(t.value) || 1));
           t.value = String(n);
           saveComicDraft({ ctxCount: n });
-          await renderScreen({ force: true });
+          const loadBtn = document.querySelector('[data-act="comic-load-chat"]');
+          if (loadBtn) loadBtn.innerHTML = `${ico('refresh')}读取 AI 完整正文(${n}轮)`;
           return;
         }
         if (t.id === 'dp-sync-bridge-on') {
@@ -4687,10 +4721,18 @@ function mountDarkPhone() {
           saveComicDraft({ script: e.target.value || '' });
         } else if (e.target.id === 'dp-comic-pages-inp') {
           const n = Math.floor(Number(e.target.value));
-          if (Number.isFinite(n) && n >= 1) saveComicDraft({ pages: n });
+          if (Number.isFinite(n) && n >= 1) {
+            saveComicDraft({ pages: n });
+            const lbl = document.getElementById('dp-comic-pages-lbl');
+            if (lbl) lbl.textContent = String(n);
+          }
         } else if (e.target.id === 'dp-comic-ctx-inp') {
           const n = Math.floor(Number(e.target.value));
-          if (Number.isFinite(n) && n >= 1) saveComicDraft({ ctxCount: n });
+          if (Number.isFinite(n) && n >= 1) {
+            saveComicDraft({ ctxCount: n });
+            const loadBtn = document.querySelector('[data-act="comic-load-chat"]');
+            if (loadBtn) loadBtn.innerHTML = `${ico('refresh')}读取 AI 完整正文(${n}轮)`;
+          }
         } else if (e.target.id === 'dp-comic-char-q') {
           ui.comicCharSearch = e.target.value;
           debounceSearch('dp-comic-char-q', 200);
@@ -4921,7 +4963,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.1] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.2] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
