@@ -314,8 +314,8 @@ function sanitizeComicBubbleText(rawText, lang = 'zh') {
   if (!t) return '';
   // Strip leaked English layout/bubble/panel sentences or direction tags after Text:
   t = t
-    .replace(/\b(?:This is (?:the |a )?[^\n.!?]*(?:panel|page)[^\n.!?]*\.?)/gi, '')
-    .replace(/\b(?:The (?:speech|thought) bubble[^\n.!?]*\.?)/gi, '')
+    .replace(/\b(?:This is (?:the |a )?[A-Za-z0-9\s,'"\-]*(?:panel|page)[A-Za-z0-9\s,'"\-]*\.?)/gi, '')
+    .replace(/\b(?:The (?:speech|thought) bubble[A-Za-z0-9\s,'"\-]*\.?)/gi, '')
     .replace(/\b(?:speech bubble|thought bubble|narration|sound effects|full color|monochrome|greyscale|screentone)\b/gi, '')
     .replace(/(?:縦書き|横書き|見開きページ)/g, '')
     .replace(/^\s*[「『"“]|["”」』]\s*$/g, '');
