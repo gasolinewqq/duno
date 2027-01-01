@@ -106,11 +106,11 @@ export function getComicDraft(stArg = null) {
   };
 }
 
-export function saveComicDraft(patch = {}) {
+export function saveComicDraft(patch = {}, opts = {}) {
   const st = loadPhoneState();
   const cur = getComicDraft(st);
   st.comicDraft = { ...cur, ...patch };
-  savePhoneState(st);
+  savePhoneState(st, opts);
   return st.comicDraft;
 }
 

@@ -1,6 +1,6 @@
 // Zero-intrusion read-only bridge to LittleWhiteBox (小白X) story summary + automatic <darkmsg> inbox harvester
 
-import { getSTContext } from './mvu.js';
+import { getSTContext, readMvuVars } from './mvu.js';
 import { loadConfig, loadPhoneState, savePhoneState } from './storage.js';
 
 function tryParseJson(v) {
@@ -79,12 +79,21 @@ function locateLwbSummaryObj(meta, ctx) {
   return null;
 }
 
+let _lwbCache = { sig: '', at: 0, val: null };
+
 export function readLittleWhiteBoxMemory() {
   const ctx = getSTContext();
   const meta = (ctx && (ctx.chatMetadata || ctx.chat_metadata)) || (typeof window !== 'undefined' && window.chat_metadata) || null;
+  const chatLen = Array.isArray(ctx?.chat) ? ctx.chat.length : 0;
+  const sig = String(ctx?.chatId || '') + '|' + chatLen;
+  if (_lwbCache.val && _lwbCache.sig === sig && (Date.now() - _lwbCache.at) < 1800) {
+    return _lwbCache.val;
+  }
   const raw = locateLwbSummaryObj(meta, ctx);
   if (!raw) {
-    return { connected: false, characters: [], events: [], facts: [], arcs: [] };
+    const emptyRes = { connected: false, characters: [], events: [], facts: [], arcs: [] };
+    _lwbCache = { sig, at: Date.now(), val: emptyRes };
+    return emptyRes;
   }
 
   const chars = [];
@@ -114,7 +123,9 @@ export function readLittleWhiteBoxMemory() {
     ? aRaw.map(a => typeof a === 'string' ? a : `${a.character || a.subject || ''}: ${a.summary || a.content || a.text || ''}`.trim()).filter(Boolean)
     : [];
 
-  return { connected: true, characters: chars, events, facts, arcs };
+  const out = { connected: true, characters: chars, events, facts, arcs };
+  _lwbCache = { sig, at: Date.now(), val: out };
+  return out;
 }
 
 export function getCharacterLwbMemory(targetName, aliases = []) {
@@ -183,9 +194,10 @@ export function buildCharacterMemoryContext(targetName, maxChars = 1800) {
   return parts.join('\n\n').slice(0, maxChars);
 }
 
-/* --- Automatic <darkmsg> & Main-Chat WeChat Harvester --- */
-const DARKMSG_TAG_RE = /<(?:darkmsg|wechat|wx)\b([^>]*)>([\s\S]*?)<\/(?:darkmsg|wechat|wx)>/gi;
+/* --- Automatic <darkmsg>/<微信> & Main-Chat WeChat Harvester --- */
+const DARKMSG_TAG_RE = /<(?:darkmsg|wechat|wx|微信)(?=\s|>)([^>]*)>([\s\S]*?)<\/(?:darkmsg|wechat|wx|微信)\s*>/gi;
 const PLAYER_NAMES = new Set(['我', '主角', 'user', '{{user}}', '玩家', 'me', 'self', '你']);
+const INVALID_PARTNER_NAMES = new Set(['她', '他', '它', '她们', '他们', '对方', '别人', '某人', '复', '消息', '信息', '微信', '私信', '私聊', '手机', '回信', '回复']);
 
 function parseAttrs(attrStr) {
   const out = {};
@@ -195,14 +207,19 @@ function parseAttrs(attrStr) {
   return out;
 }
 
-function cleanWeChatPartner(raw) {
+function cleanWeChatPartner(raw, knownPartners = []) {
   let n = String(raw || '')
     .replace(/^[\s@【\[「『"“'（）()]+|[\s】\]」』"”'（）()]+$/g, '')
-    .replace(/^(?:给|向|对|发给|来自|收到)\s*/, '')
-    .replace(/\s*(?:的(?:暗网|加密)?微信|微信|发来|回复)$/, '')
+    .replace(/^(?:给|向|对|发给|发向|致|来自|收到|回复|回信给|回信|回给|回|在|用)\s*/, '')
+    .replace(/\s*(?:的(?:暗网|加密)?(?:微信|私信|私聊|消息|回信)?|(?:暗网|加密)?(?:微信|私信|私聊|消息|回信)|发来|回复|回信|的)$/, '')
     .trim();
   if (!n || n.length > 24 || /[\n\r<>，,。！？!?]/.test(n)) return '';
-  if (PLAYER_NAMES.has(n.toLowerCase())) return '';
+  if (PLAYER_NAMES.has(n.toLowerCase()) || INVALID_PARTNER_NAMES.has(n)) return '';
+  if (Array.isArray(knownPartners) && knownPartners.length) {
+    if (knownPartners.includes(n)) return n;
+    const exactNoTitle = n.replace(/(?:学姐|学妹|老师|教授|教官|夫人|太太|小姐|同学)$/, '').trim();
+    if (exactNoTitle && knownPartners.includes(exactNoTitle)) return exactNoTitle;
+  }
   return n;
 }
 
@@ -211,25 +228,37 @@ function stripMainNoiseBlocks(raw) {
     .replace(/<status>[\s\S]*?<\/status>/gi, '')
     .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
     .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/<konatan_planning~?>[\s\S]*?<\/konatan_planning~?>/gi, '')
+    .replace(/<tucao>[\s\S]*?<\/tucao>/gi, '')
     .replace(/<darkphone_sync>[\s\S]*?<\/darkphone_sync>/gi, '');
 }
 
-export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbackSender = '' } = {}) {
+export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbackSender = '', fallbackPartner = '', knownPartners = [] } = {}) {
   const cleaned = stripMainNoiseBlocks(rawText);
   if (!cleaned.trim()) return [];
   const results = [];
 
-  // 1. Explicit XML-style tags: <darkmsg>, <wechat>, <wx>
   let remaining = cleaned.replace(DARKMSG_TAG_RE, (_full, attrRaw, bodyRaw) => {
     const attrs = parseAttrs(attrRaw);
-    const body = String(bodyRaw || '').trim();
+    let body = String(bodyRaw || '').trim();
     if (!body) return ' ';
     const channel = attrs.channel || '私聊';
     const group = attrs.group || '';
     const time = attrs.time || '';
     const tag = attrs.tag || '';
-    const rawFrom = String(attrs.from || attrs.sender || '').trim();
-    const rawTo = String(attrs.to || attrs.target || attrs.char || attrs.receiver || '').trim();
+    let rawFrom = String(attrs.from || attrs.sender || '').trim();
+    let rawTo = String(attrs.to || attrs.target || attrs.char || attrs.receiver || attrs.recipient || attrs.partner || attrs.with || '').trim();
+
+    if (!rawFrom && !rawTo && body.includes('|')) {
+      const segs = body.split('|');
+      if (segs.length >= 3) {
+        rawFrom = segs[0].trim();
+        rawTo = segs[1].trim();
+        body = segs.slice(2).join('|').trim();
+      }
+    }
+    if (!body) return ' ';
+
     const isPlayerFrom = !!(
       isUser
       || attrs.dir === 'out'
@@ -238,11 +267,11 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
     );
     let partner = '';
     if (group || channel.includes('群')) {
-      partner = cleanWeChatPartner(rawFrom) || String(fallbackSender || '').trim() || '匿名联系人';
+      partner = cleanWeChatPartner(rawFrom, knownPartners) || String(fallbackSender || '').trim() || '匿名联系人';
     } else if (isPlayerFrom) {
-      partner = cleanWeChatPartner(rawTo) || cleanWeChatPartner(attrs.name) || cleanWeChatPartner(rawFrom);
+      partner = cleanWeChatPartner(rawTo, knownPartners) || cleanWeChatPartner(attrs.name, knownPartners) || cleanWeChatPartner(rawFrom, knownPartners) || cleanWeChatPartner(fallbackPartner, knownPartners);
     } else {
-      partner = cleanWeChatPartner(rawFrom) || cleanWeChatPartner(attrs.name) || cleanWeChatPartner(fallbackSender);
+      partner = cleanWeChatPartner(rawFrom, knownPartners) || cleanWeChatPartner(attrs.name, knownPartners) || cleanWeChatPartner(fallbackSender, knownPartners);
     }
     if (partner) {
       results.push({ isMe: isPlayerFrom, partner, body, channel, group, time, tag });
@@ -250,27 +279,26 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
     return ' ';
   });
 
-  // 2. Bracketed / explicit WeChat headers (both user & AI turns)
   const bracketRes = [
     {
-      re: /(?:^|\n)\s*\[(?:暗网|加密)?微信(?:消息|私聊|私信|发送|聊天)?\s*(?:->|→|：|:|·|｜|\|)\s*([^\]\n]{1,24})\]\s*[:：]?\s*(.+)/g,
+      re: /(?:^|\n)\s*\[(?:暗网|加密)?微信(?:消息|私聊|私信|发送|回复|回信|聊天)?\s*(?:->|→|：|:|·|｜|\|)\s*([^\]\n]{1,24})\]\s*[:：]?\s*(.+)/g,
       dir: isUser ? 'me' : 'auto'
     },
     {
-      re: /(?:^|\n)\s*【(?:发给|致|对)?\s*([^】\n]{1,24}?)\s*(?:的)?(?:暗网|加密)?微信(?:消息|私信|私聊)?】\s*[:：]?\s*(.+)/g,
+      re: /(?:^|\n)\s*【(?:回复|回信给|回给|发给|致|对)\s*([^】\n]{1,24}?)\s*(?:的)?(?:暗网|加密)?(?:微信|私信|私聊|回信)?】\s*[:：]?\s*(.+)/g,
       dir: 'me'
     },
     {
-      re: /(?:^|\n)\s*【(?:来自|收到)?\s*([^】\n]{1,24}?)\s*的(?:暗网|加密)?微信(?:消息|私信|私聊)?】\s*[:：]?\s*(.+)/g,
+      re: /(?:^|\n)\s*【(?:来自|收到)\s*([^】\n]{1,24}?)\s*的(?:暗网|加密)?微信(?:消息|私信|私聊)?】\s*[:：]?\s*(.+)/g,
       dir: 'ai'
     },
     {
-      re: /(?:^|\n)\s*【(?:暗网|加密)?微信(?:消息|私信|私聊|回复)?[·：:\s｜|_-]+([^】\n]{1,24})】\s*[:：]?\s*(.+)/g,
-      dir: isUser ? 'me' : 'ai'
+      re: /(?:^|\n)\s*【(?:暗网|加密)?微信(?:消息|私信|私聊|回复|回信)?[·：:\s｜|_-]+([^】\n]{1,24})】\s*[:：]?\s*(.+)/g,
+      dir: isUser ? 'me' : 'auto'
     },
     {
-      re: /(?:^|\n)\s*(?:📱\s*)?(?:暗网|加密)?微信(?:消息|私信|私聊)?\s*[（(]\s*([^）)\n]{1,20})\s*[）)]\s*[:：]\s*(.+)/g,
-      dir: isUser ? 'me' : 'ai'
+      re: /(?:^|\n)\s*(?:📱\s*)?(?:暗网|加密)?微信(?:消息|私信|私聊|回复|回信)?\s*[（(]\s*([^）)\n]{1,20})\s*[）)]\s*[:：]\s*(.+)/g,
+      dir: isUser ? 'me' : 'auto'
     }
   ];
 
@@ -286,10 +314,13 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
           const lhs = arrow[1].trim();
           const rhs = arrow[2].trim();
           if (PLAYER_NAMES.has(lhs.toLowerCase())) { isMe = true; who = rhs; }
-          else { isMe = false; who = lhs; }
+          else if (PLAYER_NAMES.has(rhs.toLowerCase())) { isMe = false; who = lhs; }
+          else { isMe = isUser; who = isUser ? rhs : lhs; }
+        } else if (/^(?:回复|回给|发给|给|向|对)/.test(who)) {
+          isMe = true;
         }
       }
-      const partner = cleanWeChatPartner(who);
+      const partner = cleanWeChatPartner(who, knownPartners);
       if (partner) {
         results.push({ isMe, partner, body, channel: '私聊', group: '', time: '', tag: '' });
       }
@@ -297,16 +328,32 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
     });
   }
 
-  // 3. Natural-language WeChat sending syntax in user messages (supports inline & next-line quotes)
   if (isUser) {
+    const UPFX = '(?:^|[\\n。！？；;，,])\\s*(?:(?:我|主角)(?:\\s*(?:用|打开|拿起|掏出)?\\s*(?:暗网|加密)?(?:手机|微信))?[，,、\\s]*|(?:用|打开|拿起|掏出)\\s*(?:暗网|加密)?(?:手机|微信)[，,、\\s]*)?';
+    const WHO = '([^\\s，,。！？；;：:「」『』"“”()（）]{1,18}?)';
+    const MSG_KW = '(?:暗网|加密)?(?:微信|私信|私聊|消息|回信)';
     const userNaturalRes = [
-      /(?:^|[\n。！？])\s*(?:我|主角)?(?:打开(?:暗网)?(?:手机|微信)[，,、\s]*)?(?:给|向|对)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*发(?:送|了|条|一条|个)?(?:暗网|加密)?(?:微信|私信)(?:消息|说|道|问)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g,
-      /(?:^|[\n。！？])\s*(?:我|主角)?(?:打开(?:暗网)?(?:手机|微信)[，,、\s]*)?(?:给|向|对)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*发(?:送|了|条|一条|个)?(?:暗网|加密)?(?:微信|私信)(?:消息|说|道|问)?\s*[:：]\s*([^\n]{1,360})/g,
-      /(?:^|[\n。！？])\s*(?:我|主角)?发(?:暗网|加密)?微信给\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*(?:说|道|问)?\s*[:：]?\s*[\n\s]*[「『"“]?([^\n」』"”]{1,360})[」』"”]?/g
+      // 1. Target BEFORE verb (quoted): 给/向/对 XXX 回复/发 微信/回信：「...」
+      new RegExp(UPFX + '(?:给|向|对)\\s*' + WHO + '\\s*(?:回(?:复|信)|发(?:送|去|出)?)(?:了|了一条|条|个|了一句|句)?(?:的)?' + MSG_KW + '(?:说|道|问|内容)?\\s*[:：]?\\s*[\\n\\s]*[「『"“]([^」』"”\\n]{1,400})[」』"”]', 'g'),
+      // 2. Target BEFORE verb (colon): 给/向/对 XXX 回复/发 微信/回信：...
+      new RegExp(UPFX + '(?:给|向|对)\\s*' + WHO + '\\s*(?:回(?:复|信)|发(?:送|去|出)?)(?:了|了一条|条|个|了一句|句)?(?:的)?' + MSG_KW + '(?:说|道|问|内容)?\\s*[:：]\\s*([^\\n]{1,400})', 'g'),
+      // 3. Verb+Channel BEFORE target (quoted): 回微信给XXX：「...」 / 发微信给XXX：「...」 / 微信回复XXX：「...」
+      new RegExp(UPFX + '(?:(?:回(?:复)?|发(?:送|了一条|条|个)?)' + MSG_KW + '(?:给|向|对)|' + MSG_KW + '\\s*(?:回复|回信|回)(?:给|向|对)?)\\s*' + WHO + '\\s*(?:说|道|问)?\\s*[:：]?\\s*[\\n\\s]*[「『"“]([^」』"”\\n]{1,400})[」』"”]', 'g'),
+      // 4. Verb+Channel BEFORE target (colon): 回微信给XXX：... / 发微信给XXX说：...
+      new RegExp(UPFX + '(?:(?:回(?:复)?|发(?:送|了一条|条|个)?)' + MSG_KW + '(?:给|向|对)|' + MSG_KW + '\\s*(?:回复|回信|回)(?:给|向|对)?)\\s*' + WHO + '\\s*(?:说|道|问)?\\s*[:：]\\s*([^\\n]{1,400})', 'g'),
+      // 5. Reply target followed by explicit 微信/私信/回信 (quoted): 回复XXX的微信：「...」 / 回信给XXX：「...」
+      new RegExp(UPFX + '(?:回复|回信给|回给)\\s*' + WHO + '\\s*的(?:暗网|加密)?(?:微信|私信|私聊|消息)\\s*(?:说|道|问)?\\s*[:：]?\\s*[\\n\\s]*[「『"“]([^」』"”\\n]{1,400})[」』"”]', 'g'),
+      // 6. Reply target followed by explicit 微信/私信 (colon): 回复XXX的微信：...
+      new RegExp(UPFX + '(?:回复|回信给|回给)\\s*' + WHO + '\\s*的(?:暗网|加密)?(?:微信|私信|私聊|消息)\\s*(?:说|道|问)?\\s*[:：]\\s*([^\\n]{1,400})', 'g'),
+      // 7. Simple: 给XXX回信：「...」 or 回信给XXX：「...」
+      new RegExp(UPFX + '(?:(?:给|向|对)\\s*' + WHO + '\\s*回信|回信给\\s*' + WHO + ')\\s*[:：]?\\s*[\\n\\s]*[「『"“]([^」』"”\\n]{1,400})[」』"”]', 'g')
     ];
     for (const re of userNaturalRes) {
-      remaining = remaining.replace(re, (_full, rawWho, rawBody) => {
-        const partner = cleanWeChatPartner(rawWho);
+      remaining = remaining.replace(re, (_full, ...groups) => {
+        // Handle rule 7 having 2 WHO alternatives before body
+        const rawBody = groups[groups.length - 3];
+        const rawWho = groups.slice(0, -3).find(Boolean) || '';
+        const partner = cleanWeChatPartner(rawWho, knownPartners);
         const body = String(rawBody || '').replace(/^[「『"“]|[」』"”]$/g, '').trim();
         if (partner && body) {
           results.push({ isMe: true, partner, body, channel: '私聊', group: '', time: '', tag: '' });
@@ -314,15 +361,33 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
         return ' ';
       });
     }
+
+    // 3b. Unambiguous single-partner contextual reply (REQUIRES explicit 微信/私信/暗网手机/回信 keyword so face-to-face dialogue never triggers!)
+    if (fallbackPartner) {
+      const noNameReplyRes = [
+        /(?:^|[\n。！？；;，,])\s*(?:我|主角)?(?:用|打开|拿起|掏出)?(?:暗网|加密)?(?:手机|微信)\s*(?:回复|回信|回了一句|回了一条|回)(?:(?:她的|对方的)?(?:暗网|加密)?(?:微信|私信|消息))?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,400})[」』"”]/g,
+        /(?:^|[\n。！？；;，,])\s*(?:我|主角)?(?:用|打开|拿起|掏出)?(?:暗网|加密)?(?:手机|微信)\s*(?:回复|回信|回)(?:消息)?\s*[:：]\s*([^\n]{1,400})/g,
+        /(?:^|[\n。！？；;，,])\s*(?:我|主角)?(?:回复|回信|回了一句|回了一条)(?:她的|对方的)?(?:暗网|加密)?(?:微信|私信|回信)\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,400})[」』"”]/g
+      ];
+      for (const re of noNameReplyRes) {
+        remaining = remaining.replace(re, (_full, rawBody) => {
+          const body = String(rawBody || '').replace(/^[「『"“]|[」』"”]$/g, '').trim();
+          const partner = cleanWeChatPartner(fallbackPartner, knownPartners);
+          if (partner && body) {
+            results.push({ isMe: true, partner, body, channel: '私聊', group: '', time: '', tag: '' });
+          }
+          return ' ';
+        });
+      }
+    }
   } else {
-    // 4. Natural-language AI WeChat replies (strictly requires quoted message body to avoid narrative false positives)
     const aiNaturalRes = [
       /(?:^|[\n。！？])\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*(?:发来|回复|回|发来一条|回了一条)(?:了)?(?:暗网|加密)?微信(?:消息|说|道)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g,
       /(?:收到|弹出)\s*([^\s，,：:「」『』"“”()（）]{1,18})\s*的(?:暗网|加密)?微信(?:消息)?\s*[:：]?\s*[\n\s]*[「『"“]([^」』"”\n]{1,360})[」』"”]/g
     ];
     for (const re of aiNaturalRes) {
       remaining = remaining.replace(re, (_full, rawWho, rawBody) => {
-        const partner = cleanWeChatPartner(rawWho);
+        const partner = cleanWeChatPartner(rawWho, knownPartners);
         const body = String(rawBody || '').trim();
         if (partner && body) {
           results.push({ isMe: false, partner, body, channel: '私聊', group: '', time: '', tag: '' });
@@ -335,9 +400,20 @@ export function extractWeChatMessagesFromText(rawText, { isUser = false, fallbac
   return results;
 }
 
-export function harvestDarkmsgsFromChat() {
+let _lastHarvestSig = '';
+export function invalidateWeChatHarvestCache() { _lastHarvestSig = ''; }
+
+export function harvestDarkmsgsFromChat(force = false) {
   const ctx = getSTContext();
   if (!ctx || !Array.isArray(ctx.chat) || !ctx.chat.length) return 0;
+
+  const rawChatId = ctx.chatId || (typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : '') || (ctx.chatMetadata && ctx.chatMetadata.main_chat) || 'default';
+  const chatKey = String(rawChatId).slice(-24);
+  const tailM = ctx.chat[ctx.chat.length - 1];
+  const prevM = ctx.chat[ctx.chat.length - 2];
+  const fastSig = chatKey + '|' + ctx.chat.length + '|' + (tailM?.mes?.length || 0) + '|' + (tailM?.send_date || '') + '|' + (prevM?.mes?.length || 0);
+  if (!force && fastSig === _lastHarvestSig) return 0;
+  _lastHarvestSig = fastSig;
 
   const st = loadPhoneState();
   if (!Array.isArray(st.harvestedMsgIds)) st.harvestedMsgIds = [];
@@ -347,22 +423,39 @@ export function harvestDarkmsgsFromChat() {
   if (typeof st.unreadChatCount !== 'number') st.unreadChatCount = 0;
   const seen = new Set(st.harvestedMsgIds);
 
+  const knownSet = new Set();
+  for (const f of st.friends) if (f && f.name) knownSet.add(f.name);
+  for (const nm of Object.keys(st.characterArchive || {})) if (nm) knownSet.add(nm);
+  try {
+    const sd = readMvuVars().stat_data;
+    for (const nm of Object.keys(sd?.魔导士 || {})) if (nm) knownSet.add(nm);
+  } catch {}
+  const knownPartners = [...knownSet];
+
   let added = 0;
   let incomingCount = 0;
   const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const rawChatId = ctx.chatId || (typeof ctx.getCurrentChatId === 'function' ? ctx.getCurrentChatId() : '') || (ctx.chatMetadata && ctx.chatMetadata.main_chat) || 'default';
-  const chatKey = String(rawChatId).slice(-24);
   const start = Math.max(0, ctx.chat.length - 30);
   let upgraded = false;
+  let recentAiPartners = new Set();
 
   for (let i = start; i < ctx.chat.length; i++) {
     const m = ctx.chat[i];
     if (!m || !m.mes) continue;
     const isUserMsg = !!m.is_user;
+    const unambiguousPartner = (isUserMsg && recentAiPartners.size === 1) ? [...recentAiPartners][0] : '';
     const items = extractWeChatMessagesFromText(String(m.mes), {
       isUser: isUserMsg,
-      fallbackSender: m.name || ''
+      fallbackSender: m.name || '',
+      fallbackPartner: unambiguousPartner,
+      knownPartners
     });
+    if (!isUserMsg) {
+      const aiSet = new Set(items.filter(it => !it.isMe && it.partner && !it.group && !(it.channel && it.channel.includes('群'))).map(it => it.partner));
+      if (aiSet.size > 0) recentAiPartners = aiSet;
+    } else if (items.length > 0) {
+      recentAiPartners = new Set();
+    }
     if (!items.length) continue;
 
     const msgSig = String(m.send_date || String(m.mes).length);
@@ -398,6 +491,7 @@ export function harvestDarkmsgsFromChat() {
         if (!item.isMe) incomingCount++;
       } else {
         const partner = item.partner;
+        if (!knownSet.has(partner)) { knownSet.add(partner); knownPartners.push(partner); }
         const existIdx = st.friends.findIndex(f => f && f.name === partner);
         if (existIdx < 0) {
           const arc = (st.characterArchive && st.characterArchive[partner]) || {};

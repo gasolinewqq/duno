@@ -125,9 +125,42 @@ export function looksLikeRefusal(text) {
   return /^(?:i['’]?m sorry|sorry,|i cannot|i can't|i am unable|as an ai|抱歉|很抱歉|对不起.*无法|我不能|我无法|违反.*(?:政策|规范|准则)|安全准则|涉及色情|无法提供此类内容)/i.test(s);
 }
 
-export function explainApiError(rawMsg) {
+function sanitizeJsonText(str) {
+  let s = String(str ?? '');
+  if (typeof s.toWellFormed === 'function') s = s.toWellFormed();
+  else s = s.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g, '');
+  return s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+}
+
+function buildSafePayload(cfg, messages, opts, stream) {
+  const rawTemp = opts.temperature ?? cfg.temperature ?? 0.85;
+  const temp = Number.isFinite(Number(rawTemp)) ? Math.max(0, Math.min(2, Number(rawTemp))) : 0.85;
+  const rawMax = opts.maxTokens ?? cfg.maxTokens ?? 3200;
+  const maxTokens = Number.isFinite(Number(rawMax)) && Number(rawMax) >= 1 ? Math.round(Number(rawMax)) : 3200;
+  const cleanMsgs = (Array.isArray(messages) ? messages : []).map(m => ({
+    role: m.role === 'assistant' || m.role === 'system' ? m.role : 'user',
+    content: sanitizeJsonText(m.content)
+  }));
+  const payload = {
+    model: sanitizeJsonText(cfg.apiModel).trim(),
+    messages: cleanMsgs,
+    temperature: temp,
+    max_tokens: maxTokens,
+    stream: !!stream
+  };
+  const bodyStr = JSON.stringify(payload);
+  const bodyBytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(bodyStr).length : bodyStr.length;
+  return { payload, bodyStr, bodyBytes };
+}
+
+export function explainApiError(rawMsg, meta = null) {
   const msg = String(rawMsg || '');
   const hints = [];
+  const mb = meta && meta.bodyBytes ? (meta.bodyBytes / (1024 * 1024)).toFixed(2) : '';
+  if (/failed to read request body|invalid_json|413|payload too large|entity too large/i.test(msg)) {
+    const sizeNote = mb ? ('本次发送体约 ' + mb + ' MB' + (meta.wbCount ? ('，含世界书 ' + meta.wbCount + ' 条') : '')) : '';
+    hints.push('反代网关读取请求体失败' + (sizeNote ? '（' + sizeNote + '）' : '') + '：常见原因为 ①「世界书工坊」勾选过多/点了「全选」导致单次请求达数 MB 触发反代体大小或上传超时限制（建议改点「推荐核心(防爆Token)」保留核心条目）；② 手机上传大请求体中途网络波动断流，或可尝试改用「酒馆主连接」');
+  }
   if (/Failed to fetch|NetworkError|CORS|Load failed/i.test(msg)) {
     hints.push('浏览器直连遇到跨域(CORS)或网络拦截：请检查反代端点是否允许浏览器跨域、HTTPS/HTTP 是否一致，或改用支持 CORS 的反代地址');
   }
@@ -210,9 +243,11 @@ async function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
     rawMessages = normalizeMessages(systemOrMessages, typeof userOrOpts === 'string' ? userOrOpts : '');
     opts = (typeof userOrOpts === 'object' && userOrOpts !== null) ? userOrOpts : (maybeOpts || {});
   }
+  let wbCount = 0;
   if (!opts.skipWorldbookContext) {
     try {
       const wbCtx = await getSelectedContextForAPI();
+      wbCount = Number(wbCtx?.count) || 0;
       if (wbCtx && wbCtx.text && wbCtx.text.trim() && !messagesAlreadyContainWorldbook(rawMessages, wbCtx)) {
         const wbMsg = {
           role: 'system',
@@ -226,11 +261,11 @@ async function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
   }
   const wrapped = opts.skipJailbreak ? rawMessages : applyJailbreakWrapper(rawMessages, cfg);
   const messages = normalizeOutgoingMessages(wrapped, cfg.msgPostProc || 'auto');
-  return { cfg, messages, opts };
+  return { cfg, messages, opts, wbCount };
 }
 
 export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpts = {}) {
-  const { cfg, messages, opts } = await prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts);
+  const { cfg, messages, opts, wbCount } = await prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts);
   const isStMode = cfg.apiMode === 'st';
 
   if (isStMode) {
@@ -255,29 +290,25 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
-  const payload = {
-    model: cfg.apiModel.trim(),
-    messages,
-    temperature: opts.temperature ?? cfg.temperature ?? 0.85,
-    max_tokens: opts.maxTokens ?? cfg.maxTokens ?? 3200,
-    stream: false
-  };
+  const { bodyStr, bodyBytes } = buildSafePayload(cfg, messages, opts, false);
+  const errMeta = { bodyBytes, wbCount };
 
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
       mode: 'cors',
       headers: {
-        'Content-Type': 'application/json',
-        ...(cfg.apiKey ? { 'Authorization': 'Bearer ' + cfg.apiKey.trim() } : {})
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'application/json',
+        ...(cfg.apiKey ? { 'Authorization': 'Bearer ' + sanitizeJsonText(cfg.apiKey).trim() } : {})
       },
-      body: JSON.stringify(payload),
+      body: bodyStr,
       signal: controller.signal,
       [ACU_FETCH_MARK]: true
     });
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
-      throw new Error(explainApiError(`API HTTP ${res.status}: ${errTxt.slice(0, 220)}`));
+      throw new Error(explainApiError(`API HTTP ${res.status}: ${errTxt.slice(0, 260)}`, errMeta));
     }
     const json = await res.json();
     const content = json?.choices?.[0]?.message?.content || json?.choices?.[0]?.text || '';
@@ -289,7 +320,7 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
     return trimmed;
   } catch (err) {
     if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
-    throw new Error(explainApiError(err?.message || String(err)));
+    throw new Error(explainApiError(err?.message || String(err), errMeta));
   } finally {
     if (_activeAbort === controller) _activeAbort = null;
   }
@@ -297,7 +328,7 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
 
 // Streaming Direct Browser Fetch (SSE with seamless non-SSE JSON fallback, inspired by story-oracle)
 export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelta = null) {
-  const { cfg, messages, opts } = await prepareDirectRequest(systemOrMessages, userOrOpts, {});
+  const { cfg, messages, opts, wbCount } = await prepareDirectRequest(systemOrMessages, userOrOpts, {});
   const cb = typeof onDelta === 'function' ? onDelta : (typeof userOrOpts === 'function' ? userOrOpts : null);
 
   if (cfg.apiMode === 'st' || cfg.useStream === false) {
@@ -316,29 +347,25 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
-  const payload = {
-    model: cfg.apiModel.trim(),
-    messages,
-    temperature: opts.temperature ?? cfg.temperature ?? 0.85,
-    max_tokens: opts.maxTokens ?? cfg.maxTokens ?? 3200,
-    stream: true
-  };
+  const { bodyStr, bodyBytes } = buildSafePayload(cfg, messages, opts, true);
+  const errMeta = { bodyBytes, wbCount };
 
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
       mode: 'cors',
       headers: {
-        'Content-Type': 'application/json',
-        ...(cfg.apiKey ? { 'Authorization': 'Bearer ' + cfg.apiKey.trim() } : {})
+        'Content-Type': 'application/json; charset=utf-8',
+        'Accept': 'text/event-stream, application/json',
+        ...(cfg.apiKey ? { 'Authorization': 'Bearer ' + sanitizeJsonText(cfg.apiKey).trim() } : {})
       },
-      body: JSON.stringify(payload),
+      body: bodyStr,
       signal: controller.signal,
       [ACU_FETCH_MARK]: true
     });
     if (!res.ok || !res.body) {
       const errTxt = await res.text().catch(() => '');
-      throw new Error(explainApiError(`API HTTP ${res.status}: ${errTxt.slice(0, 220)}`));
+      throw new Error(explainApiError(`API HTTP ${res.status}: ${errTxt.slice(0, 260)}`, errMeta));
     }
 
     const reader = res.body.getReader();
@@ -404,7 +431,7 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
     return trimmed;
   } catch (err) {
     if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
-    throw new Error(explainApiError(err?.message || String(err)));
+    throw new Error(explainApiError(err?.message || String(err), errMeta));
   } finally {
     if (_activeAbort === controller) _activeAbort = null;
   }

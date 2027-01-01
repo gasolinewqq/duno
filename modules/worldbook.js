@@ -10,6 +10,8 @@ function safeClone(obj) {
 let _wiMod = null;
 let _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
 let _cachedWbChars = { key: null, list: [] };
+let _wbCacheSeq = 1;
+export function getWorldbookCacheSeq() { return _wbCacheSeq; }
 
 export async function getWorldInfoApi() {
   if (_wiMod !== null) return _wiMod;
@@ -126,6 +128,7 @@ export async function listWorldbooks() {
 export function clearWorldbookCaches() {
   _cachedParsed = { book: '', pools: null, builtin: null, meta: null };
   _cachedWbChars = { key: null, list: [] };
+  _wbCacheSeq++;
 }
 
 // Auto-discover active worldbooks ONLY if user hasn't configured worldbook selection yet
@@ -736,6 +739,11 @@ export async function refreshParsedWorldbook(force = false) {
 
 /* --- Worldbook Character Scanner (for 人物档案库) --- */
 export async function scanWorldbookCharacters(force = false) {
+  const cfg = loadConfig();
+  if (!force && _cachedWbChars.key !== null && cfg.hasConfiguredBooks) {
+    const cfgKey = (Array.isArray(cfg.selectedBooks) ? cfg.selectedBooks.filter(Boolean) : []).join('|');
+    if (cfgKey === _cachedWbChars.key) return _cachedWbChars.list;
+  }
   const books = await resolveActiveBookNames();
   const key = books.join('|');
   if (!force && _cachedWbChars.key === key) return _cachedWbChars.list;
@@ -850,6 +858,7 @@ export async function scanWorldbookCharacters(force = false) {
 
   const list = [...out.values()];
   _cachedWbChars = { key, list };
+  _wbCacheSeq++;
   return list;
 }
 

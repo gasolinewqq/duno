@@ -1,18 +1,24 @@
 // Unified Character Archive App — MVU StatusBar Priority #1 + Worldbook Character Entry Extraction + Bounties/Intel/Live/LWB, Avatar/Photo Import & One-Click YAML Mother-Sow Rewrite
 
 import { ico, esc } from './icons.js';
-import { loadConfig, loadPhoneState, savePhoneState, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
-import { readMvuVars, writeMvuVars, removeMvuCharacter } from './mvu.js';
+import { loadConfig, loadPhoneState, savePhoneState, getPhoneStateRev, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
+import { readMvuVars, writeMvuVars, removeMvuCharacter, getMvuRev } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
+import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton } from './worldbook.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
 let _wbCharListCache = [];
+let _wbCharLoadedSeq = -1;
+let _unifiedCharCache = { key: '', list: [] };
 
 export async function preloadWorldbookCharacters(force = false) {
+  const curSeq = getWorldbookCacheSeq();
+  if (!force && _wbCharLoadedSeq === curSeq) return _wbCharListCache;
   try {
     _wbCharListCache = await scanWorldbookCharacters(force);
+    _wbCharLoadedSeq = getWorldbookCacheSeq();
+    _unifiedCharCache = { key: '', list: [] };
   } catch (e) {
     console.warn('[DarkPhone] scanWorldbookCharacters failed:', e);
   }
@@ -86,6 +92,10 @@ export function collectUnifiedCharacters() {
   const st = loadPhoneState();
   const sd = readMvuVars().stat_data;
   const lwb = readLittleWhiteBoxMemory();
+  const cacheKey = getPhoneStateRev() + '|' + getMvuRev() + '|' + getWorldbookCacheSeq() + '|' + _wbCharListCache.length + '|' + (lwb.characters ? lwb.characters.length : 0);
+  if (_unifiedCharCache.key === cacheKey && _unifiedCharCache.list.length) {
+    return _unifiedCharCache.list;
+  }
   const map = new Map();
 
   const merge = (name, patch, priority = 3) => {
@@ -351,7 +361,7 @@ export function collectUnifiedCharacters() {
     merge(c.name, { source: '小白X记忆', isLwbOnly: true, role: c.role || c.summary || '' }, 5);
   }
 
-  return [...map.values()].map(ch => ({
+  const list = [...map.values()].map(ch => ({
     ...ch,
     isCrossover: !!(ch.isCrossover || findCrossoverCharTag(ch.name)),
     naiPrompt: ensureCrossoverTagInPrompt(ch.naiPrompt || buildCharacterNaiFromWorldbook(ch), ch.name)
@@ -359,6 +369,9 @@ export function collectUnifiedCharacters() {
     if (a.priority !== b.priority) return a.priority - b.priority;
     return (b.updatedAt || 0) - (a.updatedAt || 0);
   });
+  const finalKey = getPhoneStateRev() + '|' + getMvuRev() + '|' + getWorldbookCacheSeq() + '|' + _wbCharListCache.length + '|' + (lwb.characters ? lwb.characters.length : 0);
+  _unifiedCharCache = { key: finalKey, list };
+  return list;
 }
 
 export function classifyCharacter(ch) {

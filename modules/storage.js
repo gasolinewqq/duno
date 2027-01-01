@@ -355,6 +355,10 @@ Text: 台词原句（多句空行分隔，没有台词则不写Text:）
 
 let _cfgCache = null;
 let _stateCache = null;
+let _stateRev = 1;
+let _saveStateTimer = null;
+
+export function getPhoneStateRev() { return _stateRev; }
 
 function normalizeConfig(raw) {
   const r = raw && typeof raw === 'object' ? raw : {};
@@ -503,14 +507,7 @@ export function loadPhoneState() {
   return _stateCache;
 }
 
-export function savePhoneState(st) {
-  const safe = normalizeState(st);
-  safe.loreUndoStack = (safe.loreUndoStack || []).slice(-4);
-  safe.historyLog = (safe.historyLog || []).slice(-60);
-  safe.pendingMainEvents = (safe.pendingMainEvents || []).slice(-12);
-  safe.comicEpisodes = (safe.comicEpisodes || []).slice(0, 25);
-  safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-600);
-  _stateCache = safe;
+function persistPhoneStateNow(safe) {
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(safe));
   } catch (e) {
@@ -519,12 +516,41 @@ export function savePhoneState(st) {
       safe.loreUndoStack = [];
       try {
         localStorage.setItem(STATE_KEY, JSON.stringify(safe));
-        return safe;
+        return;
       } catch (e2) {
         console.warn('[DarkPhone] savePhoneState retry after stripping undo stack failed', e2);
       }
     }
     try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-storage-error', { detail: { key: 'state', error: e } })); } catch {}
+  }
+}
+
+export function flushPhoneState() {
+  if (_saveStateTimer) {
+    clearTimeout(_saveStateTimer);
+    _saveStateTimer = null;
+  }
+  if (_stateCache) persistPhoneStateNow(_stateCache);
+}
+
+export function savePhoneState(st, opts = {}) {
+  const safe = normalizeState(st);
+  safe.loreUndoStack = (safe.loreUndoStack || []).slice(-4);
+  safe.historyLog = (safe.historyLog || []).slice(-60);
+  safe.pendingMainEvents = (safe.pendingMainEvents || []).slice(-12);
+  safe.comicEpisodes = (safe.comicEpisodes || []).slice(0, 25);
+  safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-600);
+  _stateCache = safe;
+  _stateRev++;
+  if (opts && opts.defer) {
+    clearTimeout(_saveStateTimer);
+    _saveStateTimer = setTimeout(() => {
+      _saveStateTimer = null;
+      if (_stateCache) persistPhoneStateNow(_stateCache);
+    }, 360);
+  } else {
+    if (_saveStateTimer) { clearTimeout(_saveStateTimer); _saveStateTimer = null; }
+    persistPhoneStateNow(safe);
   }
   return safe;
 }

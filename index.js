@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.4 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.5 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -8,10 +8,10 @@ import {
   isNonCharacterName, pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
-  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount
+  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount, flushPhoneState
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
-import { harvestDarkmsgsFromChat } from './modules/lwb.js';
+import { harvestDarkmsgsFromChat, invalidateWeChatHarvestCache } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
 import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
 import {
@@ -688,7 +688,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.4</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.5</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -771,25 +771,42 @@ async function preloadVisibleMedia() {
       }
     }
   }
-  for (const rec of Object.values(st.characterArchive || {})) {
-    if (rec.avatarId) ids.push(rec.avatarId);
-    else if (Array.isArray(rec.photoIds) && rec.photoIds[0]) ids.push(rec.photoIds[0]);
-    if (ui.app === 'archive' && ui.archiveChar === rec.name && Array.isArray(rec.photoIds)) {
-      ids.push(...rec.photoIds);
+  if (ui.app === 'archive' || ui.app === 'chat' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'cad' || ui.app === 'rankings' || ui.app === 'deduce') {
+    const limit = ui.app === 'archive' ? Math.max(60, Number(ui.archiveLimit) || 60) : 60;
+    let cnt = 0;
+    for (const rec of Object.values(st.characterArchive || {})) {
+      if (rec.avatarId) ids.push(rec.avatarId);
+      else if (Array.isArray(rec.photoIds) && rec.photoIds[0]) ids.push(rec.photoIds[0]);
+      if (ui.app === 'archive' && ui.archiveChar === rec.name && Array.isArray(rec.photoIds)) {
+        ids.push(...rec.photoIds);
+      }
+      if (++cnt >= limit && !(ui.app === 'archive' && ui.archiveChar === rec.name)) break;
     }
   }
   if (ui.app === 'chat' && ui.activeChatTarget) {
     for (const m of st.chats[ui.activeChatTarget] || []) if (m.imgId) ids.push(m.imgId);
   }
-  if (ui.app === 'comic' || ui.comicReaderEpId) {
-    for (const ep of st.comicEpisodes || []) {
-      if (!ep || !Array.isArray(ep.pages)) continue;
-      if (ui.comicReaderEpId === ep.id || ui.app === 'comic') {
-        for (const pg of ep.pages) {
-          if (!pg) continue;
-          if (pg.imgId) ids.push(pg.imgId);
-          for (const v of pg.variants || []) if (v && v.imgId) ids.push(v.imgId);
-        }
+  if (ui.comicReaderEpId) {
+    const ep = (st.comicEpisodes || []).find(x => x && x.id === ui.comicReaderEpId);
+    for (const pg of ep?.pages || []) {
+      if (!pg) continue;
+      if (pg.imgId) ids.push(pg.imgId);
+      for (const v of pg.variants || []) if (v && v.imgId) ids.push(v.imgId);
+    }
+  } else if (ui.app === 'comic') {
+    const eps = st.comicEpisodes || [];
+    if (ui.comicTab === 'library') {
+      for (const ep of eps) {
+        const cov = (ep?.pages || []).find(p => p && p.imgId);
+        if (cov && cov.imgId) ids.push(cov.imgId);
+      }
+    } else {
+      const actId = st.comicDraft?.activeEpisodeId || eps[0]?.id;
+      const ep = eps.find(x => x && x.id === actId);
+      for (const pg of ep?.pages || []) {
+        if (!pg) continue;
+        if (pg.imgId) ids.push(pg.imgId);
+        for (const v of pg.variants || []) if (v && v.imgId) ids.push(v.imgId);
       }
     }
   }
@@ -1402,7 +1419,7 @@ async function handleAction(el) {
     await openDarkPhoneLightbox(el);
     return;
   }
-  if (act === 'refresh-ui') { invalidateMvuCache(); harvestDarkmsgsFromChat(); showToast('已同步最新 MVU 与暗网状态'); await renderScreen(); return; }
+  if (act === 'refresh-ui') { invalidateMvuCache(); harvestDarkmsgsFromChat(true); showToast('已同步最新 MVU 与暗网状态'); await renderScreen(); return; }
   if (act === 'abort-api') { abortActiveRequest(); ui.busy = false; showToast('已中止当前请求'); await renderScreen(); return; }
   if (act === 'copy-text') {
     const fromId = el.dataset.fromId || '';
@@ -2323,7 +2340,7 @@ async function handleAction(el) {
   }
   if (act === 'chat-close-group') { ui.activeChatGroupId = ''; await renderScreen(); return; }
   if (act === 'chat-harvest-main') {
-    const added = harvestDarkmsgsFromChat();
+    const added = harvestDarkmsgsFromChat(true);
     showToast(added > 0 ? `已从正文收取 ${added} 条微信消息！` : '暂未在最近正文中发现新的微信消息');
     await renderScreen({ force: true });
     return;
@@ -4384,7 +4401,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.4)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.5)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4838,27 +4855,27 @@ function mountDarkPhone() {
           ui.addFriendSearch = e.target.value;
           debounceSearch('dp-add-friend-q', 200);
         } else if (e.target.id === 'dp-comic-script') {
-          saveComicDraft({ script: e.target.value || '' });
+          saveComicDraft({ script: e.target.value || '' }, { defer: true });
         } else if (e.target.id === 'dp-comic-pages-inp') {
           const n = Math.floor(Number(e.target.value));
           if (Number.isFinite(n) && n >= 1) {
-            saveComicDraft({ pages: n });
+            saveComicDraft({ pages: n }, { defer: true });
             const lbl = document.getElementById('dp-comic-pages-lbl');
             if (lbl) lbl.textContent = String(n);
           }
         } else if (e.target.id === 'dp-comic-ctx-inp') {
           const n = Math.floor(Number(e.target.value));
           if (Number.isFinite(n) && n >= 1) {
-            saveComicDraft({ ctxCount: n });
+            saveComicDraft({ ctxCount: n }, { defer: true });
             const loadBtn = document.querySelector('[data-act="comic-load-chat"]');
-            if (loadBtn) loadBtn.innerHTML = `${ico('refresh')}读取 AI 完整正文(${n}轮)`;
+            if (loadBtn) loadBtn.innerHTML = `${ico('refresh')}读最新AI正文(${n}轮)`;
           }
         } else if (e.target.id === 'dp-comic-char-q') {
           ui.comicCharSearch = e.target.value;
           debounceSearch('dp-comic-char-q', 200);
         } else if (e.target.classList && e.target.classList.contains('dp-comic-custom-inp')) {
           const k = e.target.dataset.key;
-          if (k) saveComicDraft({ [k]: e.target.value || '' });
+          if (k) saveComicDraft({ [k]: e.target.value || '' }, { defer: true });
         } else if (e.target.classList && (e.target.classList.contains('dp-comic-pg-prompt') || e.target.classList.contains('dp-comic-pg-neg'))) {
           const epId = e.target.dataset.id;
           const idx = Number(e.target.dataset.idx);
@@ -4867,7 +4884,7 @@ function mountDarkPhone() {
           if (ep && ep.pages && ep.pages[idx]) {
             if (e.target.classList.contains('dp-comic-pg-prompt')) { ep.pages[idx].compiledPrompt = e.target.value || ''; ep.pages[idx].promptEditedPresetKey = resolveCurrentComicPresetMeta().presetKey; }
             else ep.pages[idx].compiledNegative = e.target.value || '';
-            savePhoneState(st);
+            savePhoneState(st, { defer: true });
           }
         }
       });
@@ -5030,6 +5047,8 @@ function mountDarkPhone() {
       });
       const ctx = getSTContext();
       let _chatEventTimer = null;
+      window.addEventListener('pagehide', () => { try { flushPhoneState(); } catch {} });
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') try { flushPhoneState(); } catch {} });
       const runChatEventSync = () => {
         invalidateMvuCache();
         try {
@@ -5091,7 +5110,7 @@ function mountDarkPhone() {
       };
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
-        ctx.eventSource.on('CHAT_CHANGED', () => { clearTimeout(_chatEventTimer); runChatEventSync(); renderGuideHud(); });
+        ctx.eventSource.on('CHAT_CHANGED', () => { clearTimeout(_chatEventTimer); invalidateWeChatHarvestCache(); runChatEventSync(); renderGuideHud(); });
         ctx.eventSource.on('MESSAGE_SENT', onChatEvent);
         ctx.eventSource.on('USER_MESSAGE_RENDERED', onChatEvent);
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
@@ -5102,7 +5121,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.4] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.5] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

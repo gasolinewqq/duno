@@ -47,10 +47,14 @@ export function resolveTargetMvuMessageIndex(ctxInput = null) {
 
 let _mvuCache = null;
 let _mvuCacheAt = 0;
+let _mvuRev = 1;
+
+export function getMvuRev() { return _mvuRev; }
 
 export function invalidateMvuCache() {
   _mvuCache = null;
   _mvuCacheAt = 0;
+  _mvuRev++;
 }
 
 export function readMvuVars(forceFresh = false) {
@@ -89,6 +93,7 @@ export function readMvuVars(forceFresh = false) {
   ensureDarknetShape(vars.stat_data);
   _mvuCache = vars;
   _mvuCacheAt = Date.now();
+  _mvuRev++;
   return vars;
 }
 
@@ -360,6 +365,7 @@ async function writeMvuVarsImpl(mutatorFn) {
   sanitizeStatDataForMvuZod(vars.stat_data);
   _mvuCache = vars;
   _mvuCacheAt = Date.now();
+  _mvuRev++;
 
   // Sync token display automatically with prestige
   const rep = Number(vars.stat_data.主角.暗网声望) || 0;
