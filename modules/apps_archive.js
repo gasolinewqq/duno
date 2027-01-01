@@ -93,7 +93,7 @@ export function collectUnifiedCharacters() {
   const sd = readMvuVars().stat_data;
   const lwb = readLittleWhiteBoxMemory();
   const cacheKey = getPhoneStateRev() + '|' + getMvuRev() + '|' + getWorldbookCacheSeq() + '|' + _wbCharListCache.length + '|' + (lwb.characters ? lwb.characters.length : 0);
-  if (_unifiedCharCache.key === cacheKey && _unifiedCharCache.list.length) {
+  if (_unifiedCharCache.key === cacheKey) {
     return _unifiedCharCache.list;
   }
   const map = new Map();
