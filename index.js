@@ -54,7 +54,7 @@ import {
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
   DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
   apiGenerateIntelSandtable, apiPlanIntelPhaseSessions, apiExpandIntelSession, loadIntelSessionIntoExpanded, apiExpandIntelPhase, loadIntelPhaseIntoExpanded,
-  apiSyncIntelOfflineLife, toggleIntelOfflineInjectToHud, getIntelCampaignState,
+  apiSyncIntelOfflineLife, apiReanchorIntelAfterGap, toggleIntelOfflineInjectToHud, getIntelCampaignState,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -3069,6 +3069,16 @@ async function handleAction(el) {
       ui.intelCollapseTopo = false;
       ui.intelCollapsedPhases = {};
       showToast(`【${key}】第1层战略沙盘与最弱一环已生成！请任选阶段拆解「4~5个慢热攻略场次」`);
+    });
+    return;
+  }
+  if (act === 'intel-reanchor-gap') {
+    const key = el.dataset.key || document.getElementById('dp-intel-deduce-sel')?.value || getDeduceConfig().intelTargetKey || '';
+    await runBusy(`正在模拟离场期间【${key}】的变化并将当前场次重锚到今天...`, async () => {
+      const br = await apiReanchorIntelAfterGap(key);
+      ui.intelCollapseOffline = false;
+      renderGuideHud();
+      showToast(`已模拟离线${br?.elapsedDays ? `${br.elapsedDays}天` : ''}变化并把当前场次重锚到今日局势！`);
     });
     return;
   }
