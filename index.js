@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.7.3 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.8.0 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -26,12 +26,14 @@ import {
   renderIntelApp, buyCustomIntel, resolveRankRange,
   renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, sellAnyBagItem, addManualLootToBag, apiGenerateCustomItem,
   renderAuctionApp, apiRefreshAuction,
-  writeIntelToWorldbook, generateIntelPortrait
+  writeIntelToWorldbook, generateIntelPortrait,
+  claimIntelTripleCorruptionReward, apiSupplementIntelThirdMember
 } from './modules/apps_darknet.js';
 import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
   preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushExistingYamlToWorldbook, pushArchiveCharToMvu, removeArchiveCharFromMvu,
-  matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags, apiRegenerateSingleCharNai5
+  matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags, apiRegenerateSingleCharNai5,
+  saveCharacterManualEdits, resetCharacterManualOverrides
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
@@ -51,6 +53,8 @@ import {
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
   DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
+  apiGenerateIntelSandtable, apiExpandIntelPhase, loadIntelPhaseIntoExpanded,
+  apiSyncIntelOfflineLife, toggleIntelOfflineInjectToHud, getIntelCampaignState,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
 import {
@@ -119,6 +123,10 @@ const ui = {
   bountyExpanded: {},
   intelTrack: 'noble',
   intelRanks: [1, 2], // Parallel multi-select range [min..max]
+  intelExpandedMap: {},
+  intelCollapseTopo: false,
+  intelCollapseOffline: false,
+  intelCollapsedPhases: {},
   marketTab: 'shop',
   marketCat: '全部',
   archiveFilter: 'all',
@@ -127,6 +135,10 @@ const ui = {
   archiveSelected: [],
   archiveNai5Note: '',
   charNaiNote: '',
+  charYamlNote: '',
+  archiveEditProfile: false,
+  archiveEditYaml: false,
+  wdEditChar: false,
   archiveLimit: 60,
   archiveChar: '',
   archiveReturnApp: '',
@@ -140,7 +152,7 @@ const ui = {
   addFriendLimit: 60,
   activeChatTarget: '',
   activeChatGroupId: '',
-  deduceExtendDirByMode: { bounty: '', character: '', story: '' },
+  deduceExtendDirByMode: { bounty: '', intel: '', character: '', story: '' },
   activeForumPostId: '',
   forumBoard: '全部',
   forumComposeOpen: false,
@@ -163,10 +175,10 @@ const ui = {
   cadCharSearch: '',
   vaultPickCtx: null,
   deduceFocus: '',
-  deduceFocusByMode: { bounty: '', character: '', story: '' },
-  deduceCollapsedRoutesByMode: { bounty: {}, character: {}, story: {} },
-  deduceCollapsedStagesByMode: { bounty: {}, character: {}, story: {} },
-  deducePickedStagesByMode: { bounty: {}, character: {}, story: {} },
+  deduceFocusByMode: { bounty: '', intel: '', character: '', story: '' },
+  deduceCollapsedRoutesByMode: { bounty: {}, intel: {}, character: {}, story: {} },
+  deduceCollapsedStagesByMode: { bounty: {}, intel: {}, character: {}, story: {} },
+  deducePickedStagesByMode: { bounty: {}, intel: {}, character: {}, story: {} },
   comicTab: 'create',
   comicCfgOpen: false,
   comicCharSearch: '',
@@ -691,7 +703,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.7.3</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.8.0</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -1873,6 +1885,54 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'intel-toggle-scroll') {
+    const nm = el.dataset.name || '';
+    if (!ui.intelExpandedMap) ui.intelExpandedMap = {};
+    ui.intelExpandedMap[nm] = !ui.intelExpandedMap[nm];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-expand-all' || act === 'intel-collapse-all') {
+    const sd = readMvuVars().stat_data;
+    const expand = act === 'intel-expand-all';
+    if (!ui.intelExpandedMap) ui.intelExpandedMap = {};
+    Object.keys(sd.暗网情报库 || {}).forEach(k => { ui.intelExpandedMap[k] = expand; });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-send-to-deduce') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    saveDeduceConfig({ mode: 'intel', intelTargetKey: nm });
+    const camp = getIntelCampaignState(nm);
+    if (camp?.phaseExpansions && camp.phaseExpansions[camp.activePhaseIdx ?? 0]) {
+      try { loadIntelPhaseIntoExpanded(nm, camp.activePhaseIdx ?? 0); } catch {}
+    }
+    ui.app = 'deduce';
+    await renderScreen({ force: true });
+    showToast(`已将【${nm}】3人情报网送入「机密情报 · 长线多米诺战略推演」！`);
+    return;
+  }
+  if (act === 'intel-claim-reward') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    await runBusy(`正在验收【${nm}】3人满堕落(≥50) 10倍暗网赏金...`, async () => {
+      const res = await claimIntelTripleCorruptionReward(nm);
+      showToast(`🏆 验收成功！入账 +${res.rewardPts} 暗网点、+${res.prestigeGain} 暗网声望，并发放 ${res.grantedItems.length} 种豪华奖励道具进背包！`);
+    });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-supplement-rel') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    await runBusy(`正在通过 API 为【${nm}】补齐第 3 名关联人物关系网...`, async () => {
+      const res = await apiSupplementIntelThirdMember(nm);
+      showToast(`已成功补全关联人物【${res.added?.姓名 || ''}】，现已凑齐 3 人完整关系网！`);
+    });
+    await renderScreen({ force: true });
+    return;
+  }
 
   /* --- Market & Specialty Sell (Strict Inventory Verification) --- */
   if (act === 'market-tab') { ui.marketTab = el.dataset.val; await renderScreen(); return; }
@@ -2094,6 +2154,9 @@ async function handleAction(el) {
     ui.archiveReturnApp = el.dataset.from || (ui.app !== 'archive' ? ui.app : '');
     ui.app = 'archive';
     ui.archiveChar = el.dataset.name || '';
+    ui.archiveEditProfile = false;
+    ui.archiveEditYaml = false;
+    ui.charYamlNote = '';
     await renderScreen();
     return;
   }
@@ -2144,10 +2207,59 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'archive-toggle-edit-profile') {
+    ui.archiveEditProfile = !ui.archiveEditProfile;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-save-profile' || act === 'archive-save-profile-mvu') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    const syncMvu = act === 'archive-save-profile-mvu';
+    const patch = {
+      age: document.getElementById('dp-arc-ed-age')?.value ?? undefined,
+      rank: document.getElementById('dp-arc-ed-rank')?.value ?? undefined,
+      role: document.getElementById('dp-arc-ed-role')?.value ?? undefined,
+      raceLabel: document.getElementById('dp-arc-ed-race')?.value ?? undefined,
+      will: document.getElementById('dp-arc-ed-will')?.value ?? undefined,
+      relation: document.getElementById('dp-arc-ed-relation')?.value ?? undefined,
+      body: document.getElementById('dp-arc-ed-body')?.value ?? undefined,
+      faceHair: document.getElementById('dp-arc-ed-face')?.value ?? undefined,
+      personality: document.getElementById('dp-arc-ed-pers')?.value ?? undefined,
+      outfit: document.getElementById('dp-arc-ed-outfit')?.value ?? undefined,
+      meiki5d: document.getElementById('dp-arc-ed-meiki')?.value ?? undefined,
+      routine: document.getElementById('dp-arc-ed-routine')?.value ?? undefined,
+      weakness: document.getElementById('dp-arc-ed-weak')?.value ?? undefined
+    };
+    const res = await saveCharacterManualEdits(nm, patch, syncMvu);
+    ui.archiveEditProfile = false;
+    showToast(res.syncedMvu
+      ? `已保存【${nm}】角色介绍修改并同步覆写 MVU 状态栏（手动覆盖最高优先级）！`
+      : `已保存【${nm}】角色介绍修改（手动覆盖已置为最高显示优先级）！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-reset-overrides') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    resetCharacterManualOverrides(nm);
+    ui.archiveEditProfile = false;
+    showToast(`已清除【${nm}】的手动覆盖字段，恢复默认 MVU/世界书读取`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'archive-toggle-yaml-edit') {
+    ui.archiveEditYaml = !ui.archiveEditYaml;
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'archive-rewrite-yaml') {
     const nm = el.dataset.name;
+    const extraNote = (document.getElementById('dp-char-yaml-note')?.value ?? ui.charYamlNote ?? '').trim();
+    ui.charYamlNote = extraNote;
     await runBusy(`正在按母猪化立体 YAML 扩写【${nm}】并写入世界书...`, async () => {
-      const res = await rewriteCharacterYamlAndSave(nm);
+      const res = await rewriteCharacterYamlAndSave(nm, extraNote);
+      ui.archiveEditYaml = true;
       if (res.wroteBook) {
         showToast(`【${nm}】母猪化 YAML 已${res.writeMode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.wroteBook}》！`);
       } else {
@@ -2156,10 +2268,22 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'archive-save-yaml') {
+    const nm = el.dataset.name;
+    const ta = document.getElementById('dp-char-yaml-editor');
+    if (!nm || !ta) return;
+    const txt = (ta.value || '').trim();
+    if (!txt) { showToast('YAML 内容不能为空'); return; }
+    await saveCharacterManualEdits(nm, { rawYaml: txt }, false);
+    showToast(`已保存【${nm}】编辑后的 YAML 文本！`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'archive-push-yaml-wb') {
     const nm = el.dataset.name;
-    await runBusy(`正在把【${nm}】已有 YAML 写入/同步到世界书...`, async () => {
-      const res = await pushExistingYamlToWorldbook(nm);
+    const editedYaml = document.getElementById('dp-char-yaml-editor')?.value ?? null;
+    await runBusy(`正在把【${nm}】YAML 写入/同步到世界书...`, async () => {
+      const res = await pushExistingYamlToWorldbook(nm, editedYaml);
       showToast(`【${nm}】YAML 已${res.mode === 'updated' ? '覆盖更新' : '新建写入'}世界书《${res.bookName}》！`);
     });
     return;
@@ -2787,7 +2911,7 @@ async function handleAction(el) {
       ...(seedEl ? { storySeed: seedEl.value || '' } : {}),
       focusByMode: { [curMode]: focusTxt }
     });
-    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', intel: '', character: '', story: '' };
     ui.deduceFocusByMode[curMode] = focusTxt;
     const mLabel = (DEDUCE_MODE_META[curMode] || {}).label || curMode;
     await runBusy(`第1步：正在推演「${mLabel}」4 条互不重复的战略路线（其它模式存档不受影响）...`, async () => {
@@ -2888,7 +3012,7 @@ async function handleAction(el) {
     const focusEl = document.getElementById('dp-deduce-focus');
     const seedEl = document.getElementById('dp-deduce-story-seed');
     const mode = el.dataset.val || 'bounty';
-    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', intel: '', character: '', story: '' };
     if (focusEl) ui.deduceFocusByMode[prevMode] = focusEl.value || '';
     saveDeduceConfig({
       mode,
@@ -2900,6 +3024,101 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     const mMeta = DEDUCE_MODE_META[mode] || DEDUCE_MODE_META.bounty;
     showToast(`已切入独立界面：${mMeta.label}（其它模式路线与幕数完好保留！）`);
+    return;
+  }
+  if (act === 'intel-toggle-strategy') {
+    const sid = el.dataset.val || '';
+    if (!sid) return;
+    const dc = getDeduceConfig();
+    const set = new Set(dc.intelStrategies || []);
+    if (set.has(sid)) set.delete(sid); else set.add(sid);
+    saveDeduceConfig({ intelStrategies: [...set] });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-gen-sandtable') {
+    const key = el.dataset.key || document.getElementById('dp-intel-deduce-sel')?.value || getDeduceConfig().intelTargetKey || '';
+    const focusEl = document.getElementById('dp-deduce-focus');
+    const focusTxt = (focusEl?.value ?? ui.deduceFocusByMode?.intel ?? '').trim();
+    const firstVal = document.getElementById('dp-intel-first-target')?.value ?? getDeduceConfig().intelFirstTarget ?? '';
+    saveDeduceConfig({ mode: 'intel', intelTargetKey: key, intelFirstTarget: firstVal, focusByMode: { intel: focusTxt } });
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', intel: '', character: '', story: '' };
+    ui.deduceFocusByMode.intel = focusTxt;
+    await runBusy(`正在为【${key}】构建 3 人多米诺战略沙盘与女方对女方谋略拓扑...`, async () => {
+      await apiGenerateIntelSandtable(key, focusTxt);
+      ui.intelCollapseTopo = false;
+      ui.intelCollapsedPhases = {};
+      showToast(`【${key}】多米诺战略沙盘已生成！可按阶段展开 120 帧八微链细纲`);
+    });
+    return;
+  }
+  if (act === 'intel-sync-offline') {
+    const key = el.dataset.key || document.getElementById('dp-intel-deduce-sel')?.value || getDeduceConfig().intelTargetKey || '';
+    await runBusy(`正在模拟主角缺席期间【${key}】三人的离线生活与私下暗涌...`, async () => {
+      await apiSyncIntelOfflineLife(key);
+      ui.intelCollapseOffline = false;
+      showToast(`【${key}】离线生活简报与当下切入契机已同步重锚！`);
+    });
+    return;
+  }
+  if (act === 'intel-toggle-offline') {
+    ui.intelCollapseOffline = !ui.intelCollapseOffline;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-toggle-offline-hud') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const on = toggleIntelOfflineInjectToHud(key);
+    showToast(on ? '已将离线生活简报附入悬浮引导背景锚定' : '已关闭离线生活简报附入引导');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-apply-hook') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const idx = Number(el.dataset.idx);
+    const camp = getIntelCampaignState(key);
+    const hk = camp?.offlineBriefing?.当下切入契机?.[idx];
+    if (!hk) return;
+    const text = `【当下切入契机·${hk.标题 || ''}】场景：${hk.切入场景 || ''}｜推进：${hk.行动建议 || ''}`;
+    if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', intel: '', character: '', story: '' };
+    ui.deduceFocusByMode.intel = text;
+    saveDeduceConfig({ focusByMode: { intel: text } });
+    showToast('已将该切入契机写入「战略补充方向」，展开阶段时将优先衔接！');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-toggle-topo') {
+    ui.intelCollapseTopo = !ui.intelCollapseTopo;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-toggle-phase') {
+    const idx = Number(el.dataset.idx);
+    if (!ui.intelCollapsedPhases) ui.intelCollapsedPhases = {};
+    ui.intelCollapsedPhases[idx] = !ui.intelCollapsedPhases[idx];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-expand-phase') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const idx = Number(el.dataset.idx) || 0;
+    const targetVal = document.getElementById(`dp-intel-ph-target-${idx}`)?.value || '';
+    const noteVal = document.getElementById(`dp-intel-ph-note-${idx}`)?.value || '';
+    await runBusy(`正在展开【${key}】阶段 ${idx + 1} 的 120 帧 4K 八微链细纲...`, async () => {
+      await apiExpandIntelPhase(key, idx, targetVal, noteVal);
+      if (ui.deduceCollapsedStagesByMode) ui.deduceCollapsedStagesByMode.intel = {};
+      showToast(`阶段 ${idx + 1} 的 120 帧八微链细纲已展开，可直接一键注入悬浮引导！`);
+    });
+    return;
+  }
+  if (act === 'intel-load-phase') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const idx = Number(el.dataset.idx) || 0;
+    try {
+      loadIntelPhaseIntoExpanded(key, idx);
+      showToast(`已载入阶段 ${idx + 1} 的已展 120 帧细纲`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message || String(e)); }
     return;
   }
   if (act === 'deduce-guide-switch-mode') {
@@ -3567,6 +3786,31 @@ async function handleAction(el) {
   if (act === 'wd-closet-remove') {
     removeItemFromCharCloset(el.dataset.name, el.dataset.id);
     showToast(`已从【${el.dataset.name}】的专属衣柜移出该套装`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-toggle-edit-char') {
+    ui.wdEditChar = !ui.wdEditChar;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'wd-save-char-meta' || act === 'wd-save-char-meta-mvu') {
+    const nm = el.dataset.name || '';
+    if (!nm) return;
+    const syncMvu = act === 'wd-save-char-meta-mvu';
+    const patch = {
+      role: document.getElementById('dp-wd-ed-role')?.value ?? undefined,
+      body: document.getElementById('dp-wd-ed-body')?.value ?? undefined,
+      faceHair: document.getElementById('dp-wd-ed-face')?.value ?? undefined,
+      personality: document.getElementById('dp-wd-ed-pers')?.value ?? undefined,
+      outfit: document.getElementById('dp-wd-ed-outfit')?.value ?? undefined,
+      naiPrompt: document.getElementById('dp-wd-ed-anchor-nai')?.value ?? undefined
+    };
+    const res = await saveCharacterManualEdits(nm, patch, syncMvu);
+    ui.wdEditChar = false;
+    showToast(res.syncedMvu
+      ? `已保存【${nm}】角色介绍与内置锚点 NAI 词并同步 MVU！`
+      : `已保存【${nm}】角色介绍与内置锚点 NAI 词（全局通用生效）！`);
     await renderScreen({ force: true });
     return;
   }
@@ -4502,7 +4746,7 @@ function renderGuideHud() {
       if (t && t.id === 'dp-guide-extend-dir') {
         const gMode = t.dataset.mode || getDeduceConfig().mode;
         const v = t.value || '';
-        if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+        if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', intel: '', character: '', story: '' };
         ui.deduceExtendDirByMode[gMode] = v;
         saveDeduceConfig({ extendDirByMode: { [gMode]: v } });
         document.querySelectorAll(`.dp-deduce-extend-dir-input[data-mode="${gMode}"]`).forEach(el => {
@@ -4615,7 +4859,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.7.3)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.8.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4975,6 +5219,26 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.id === 'dp-intel-deduce-sel') {
+          const k = t.value || '';
+          saveDeduceConfig({ intelTargetKey: k, intelFirstTarget: '' });
+          const camp = getIntelCampaignState(k);
+          const stNow = loadPhoneState();
+          const prevSlot = getDeduceModeState(stNow, 'intel');
+          setDeduceModeState(stNow, 'intel', {
+            ...prevSlot,
+            mode: 'intel',
+            intelKey: k,
+            expanded: (camp?.phaseExpansions && camp.phaseExpansions[camp.activePhaseIdx ?? 0]) || null
+          });
+          savePhoneState(stNow);
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-intel-first-target') {
+          saveDeduceConfig({ intelFirstTarget: t.value || '' });
+          return;
+        }
         if (t.id === 'dp-chat-slot-iso-on') {
           const c = loadConfig();
           c.chatSlotIsolation = !!t.checked;
@@ -5089,7 +5353,7 @@ function mountDarkPhone() {
         } else if (e.target.id === 'dp-deduce-focus') {
           const curMode = getDeduceConfig().mode;
           const v = e.target.value || '';
-          if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', character: '', story: '' };
+          if (!ui.deduceFocusByMode) ui.deduceFocusByMode = { bounty: '', intel: '', character: '', story: '' };
           ui.deduceFocusByMode[curMode] = v;
           saveDeduceConfig({ focusByMode: { [curMode]: v } });
           // Auto-grow textarea vertically while still allowing manual drag-resize
@@ -5098,7 +5362,7 @@ function mountDarkPhone() {
         } else if (e.target.classList && e.target.classList.contains('dp-deduce-extend-dir-input')) {
           const m = e.target.dataset.mode || getDeduceConfig().mode;
           const v = e.target.value || '';
-          if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+          if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', intel: '', character: '', story: '' };
           ui.deduceExtendDirByMode[m] = v;
           saveDeduceConfig({ extendDirByMode: { [m]: v } });
           const hudInp = document.getElementById('dp-guide-extend-dir');
@@ -5115,6 +5379,8 @@ function mountDarkPhone() {
           ui.archiveNai5Note = e.target.value || '';
         } else if (e.target.id === 'dp-char-nai-note') {
           ui.charNaiNote = e.target.value || '';
+        } else if (e.target.id === 'dp-char-yaml-note') {
+          ui.charYamlNote = e.target.value || '';
         } else if (e.target.id === 'dp-wd-search') {
           ui.wardrobeSearch = e.target.value;
           debounceSearch('dp-wd-search', 200);
@@ -5228,7 +5494,7 @@ function mountDarkPhone() {
           if (t && t.classList && t.classList.contains('dp-deduce-extend-dir-input')) {
             const m = t.dataset.mode || getDeduceConfig().mode;
             const v = t.value || '';
-            if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', character: '', story: '' };
+            if (!ui.deduceExtendDirByMode) ui.deduceExtendDirByMode = { bounty: '', intel: '', character: '', story: '' };
             ui.deduceExtendDirByMode[m] = v;
             saveDeduceConfig({ extendDirByMode: { [m]: v } });
             const hudInp = document.getElementById('dp-guide-extend-dir');
@@ -5426,7 +5692,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.7.3] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.8.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

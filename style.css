@@ -2298,3 +2298,65 @@
   color: #e2e8f0;
   overflow-wrap: anywhere;
 }
+
+
+/* === v3.8.0 Intel Secret Scrolls & Domino Deduce === */
+.dp-intel-scroll {
+  border-color: rgba(167, 139, 250, 0.34);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.dp-intel-scroll.open {
+  border-color: rgba(244, 114, 182, 0.48);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+.dp-intel-scroll-head {
+  cursor: pointer;
+  user-select: none;
+}
+.dp-intel-members-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+@media (max-width: 520px) {
+  .dp-intel-members-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.dp-intel-member-pill {
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  min-width: 0;
+}
+.dp-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+  margin-top: 3px;
+}
+.dp-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a855f7, #ec4899);
+  transition: width 0.25s ease;
+}
+.dp-progress-fill.done {
+  background: linear-gradient(90deg, #10b981, #fbbf24);
+}
+.dp-intel-edge-card {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 1px solid rgba(244, 114, 182, 0.28);
+  line-height: 1.5;
+}
+.dp-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 5px;
+}

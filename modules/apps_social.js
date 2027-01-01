@@ -308,6 +308,7 @@ export async function refreshLiveRooms(append = true) {
     upsertCharacterArchive({
       name: sk.name,
       source: '夜场直播主播(EJS)',
+      originKinds: ['live'],
       rank,
       age,
       role: `${sk.identitySummary} · 暗网主播(${theme.tag})`,
@@ -415,6 +416,7 @@ export async function appendApiLiveRooms(pref = '') {
     upsertCharacterArchive({
       name: room.streamer,
       source: '夜场直播主播(API+EJS)',
+      originKinds: ['live'],
       isApiGenerated: true,
       rank: room.rank,
       age: room.age,

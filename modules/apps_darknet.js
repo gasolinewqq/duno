@@ -574,6 +574,7 @@ export async function apiRefreshBountyBatch() {
       // Automatically save core target & every related person with FULL EJS + MVU fields into unified Character Archive!
       upsertCharacterArchive({
         name: targetName,
+        originKinds: ['bounty'],
         source: `悬赏目标(${item.等级 || b.tier}级)`,
         role: profile.身份职业 || '',
         combatClass: b.sk.combatClass,
@@ -606,6 +607,7 @@ export async function apiRefreshBountyBatch() {
       for (const rp of relProfiles) {
         upsertCharacterArchive({
           name: rp.姓名,
+          originKinds: ['bounty'],
           source: `悬赏相关人员(${targetName}·${rp.关系})`,
           relation: `${targetName}的${rp.关系}`,
           rank: rp.魔导阶级,
@@ -642,6 +644,264 @@ export async function apiRefreshBountyBatch() {
 }
 
 /* ==================== 2. 情报档案 (Intel Broker — Parallel Rank Range + 6 Tracks) ==================== */
+const INTEL_LUXURY_FIXED_ITEMS = [
+  { name: '高定全套礼盒', qty: 2, desc: '暗网顶奢定制礼盒（真丝晚礼服/超薄吊带丝袜/细高跟/蕾丝情趣内衣成套），赠予或强制换装极易拉高羞耻与好感' },
+  { name: 'CAD暗频全套情趣玩具箱', qty: 1, desc: '含暗频遥控跳蛋、震动肛塞、乳夹与束缚环的全套魔导情趣调教箱，可直接接入CAD暗频遥控' },
+  { name: '暴乳泌乳刺激精油', qty: 2, desc: '黑市高纯度草本魔导精油，涂抹胸乳可迅速令乳晕充血敏感、诱发饱满涨奶与泌乳潮吹反应' },
+  { name: '高浓度催情润滑油', qty: 2, desc: '无色无味速效催情润滑液，接触黏膜30秒即令下体滚烫泛滥、理性松动' },
+  { name: '超频暗网调校芯片', qty: 1, desc: '高阶魔导暗频增幅芯片，可令CAD催情脉冲与傀儡印记穿透高阶魔导士意志防线' },
+  { name: '加密免检通行令', qty: 1, desc: '圣樱院安保暗门与VIP私密密室通用免检凭证，夜间跨区潜入与封闭审讯零阻力' }
+];
+
+const INTEL_LUXURY_RANDOM_POOL = [
+  { name: '暗频远程双频跳蛋套装', qty: 1, desc: '可同时植入两位目标体内的双通道隐蔽遥控跳蛋，支持同步震频共鸣' },
+  { name: '极薄透肉油光丝袜礼盒', qty: 2, desc: '0D超薄油光亮面连裤丝袜与开档吊带袜组合，撕扯手感极佳' },
+  { name: '魅魔费洛蒙香薰蜡烛', qty: 2, desc: '密室点燃10分钟内释放高浓度催情费洛蒙，令室内女性呼吸急促、主动贴近' },
+  { name: '魔导丝绸拘束绳套', qty: 1, desc: '吸魔柔韧真丝捆绑绳，越挣扎越贴合曲线并微微传导酥麻电流' },
+  { name: '深喉脱敏蜜桃喷雾', qty: 2, desc: '瞬间消除咽喉干呕反射并强化口腔敏感度，令口交吞吐更深更持久' },
+  { name: '隐形微针留影魔导镜', qty: 1, desc: '可悄无声息记录密室调教高清画面的隐蔽留影装置，专治嘴硬目标的终极把柄' }
+];
+
+export function inferIntelPurchaseCost(d = {}) {
+  const direct = Number(d?.购买价格 ?? d?.cost ?? 0);
+  if (Number.isFinite(direct) && direct > 0) return Math.round(direct);
+  const label = String(d?.赛道标签 || d?.职业类别 || '');
+  const matched = INTEL_TRACKS.find(tr => label && (label.includes(tr.label) || label.includes(tr.cat) || tr.label.includes(label)));
+  return matched ? matched.cost : 10;
+}
+
+export function getIntelRelatedProfiles(nm, d = {}, stPhone = null) {
+  const st = stPhone || loadPhoneState();
+  if (Array.isArray(d?.相关人员档案) && d.相关人员档案.length) {
+    return d.相关人员档案;
+  }
+  return Object.values(st.characterArchive || {})
+    .filter(x => x && x.name && x.name !== nm && String(x.relation || '').startsWith(`${nm}的`))
+    .map(x => ({
+      姓名: x.name,
+      关系: String(x.relation || '').replace(`${nm}的`, ''),
+      年龄: x.age || '',
+      魔导阶级: x.rank || '',
+      身份职业: x.role || '',
+      外貌身材: x.faceHair || x.body || '',
+      性格特点: x.personality || '',
+      隐秘弱点: x.weakness || '',
+      生图提示词: x.naiPrompt || ''
+    }));
+}
+
+export function getIntelThreePersonProgress(nm, d = {}, sdArg = null, stArg = null) {
+  const sd = sdArg || readMvuVars().stat_data;
+  const st = stArg || loadPhoneState();
+  const rels = getIntelRelatedProfiles(nm, d, st);
+  const mvuMap = sd.魔导士 || {};
+  const makeMember = (name, relation, isCore, fallbackObj = {}) => {
+    const m = mvuMap[name] || null;
+    const inMvu = !!m;
+    const corruption = inMvu ? (Number(m.堕落值 ?? m.堕落度 ?? 0) || 0) : 0;
+    const favor = inMvu ? (Number(m.好感值 ?? m.好感度 ?? 0) || 0) : 0;
+    const lust = inMvu ? (Number(m.性欲值 ?? 0) || 0) : 0;
+    return {
+      name,
+      relation,
+      isCore,
+      inMvu,
+      corruption,
+      favor,
+      lust,
+      reached50: inMvu && corruption >= 50,
+      breached25: inMvu && corruption >= 25,
+      role: m?.身份 || fallbackObj.role || '',
+      rank: m?.境界 || m?.魔导阶级 || fallbackObj.rank || '',
+      weakness: m?.把柄 || fallbackObj.weakness || '',
+      personality: (typeof m?.性格 === 'string' ? m.性格 : [m?.性格?.底色, m?.性格?.主色调, m?.性格?.反差主打方向].filter(Boolean).join('/')) || fallbackObj.personality || ''
+    };
+  };
+  const members = [
+    makeMember(nm, '核心目标', true, {
+      role: d.具体职业 || d.赛道标签 || '',
+      rank: d.魔导阶级 || '',
+      weakness: d.隐秘弱点与背景 || '',
+      personality: d.性格 || ''
+    }),
+    ...rels.slice(0, 2).map(rp => makeMember(rp.姓名 || '关联人物', rp.关系 || '关联人员', false, {
+      role: rp.身份职业 || '',
+      rank: rp.魔导阶级 || '',
+      weakness: rp.隐秘弱点 || '',
+      personality: rp.性格特点 || ''
+    }))
+  ];
+  const purchaseCost = inferIntelPurchaseCost(d);
+  const rewardPts = purchaseCost * 10;
+  const claimedInfo = (st.intelClaimedRewards && st.intelClaimedRewards[nm]) || null;
+  const reachedCount = members.filter(m => m.reached50).length;
+  const hasFullThree = members.length >= 3;
+  return {
+    key: nm,
+    members,
+    hasFullThree,
+    reachedCount,
+    totalCount: members.length,
+    purchaseCost,
+    rewardPts,
+    claimed: !!claimedInfo,
+    claimedInfo,
+    canClaim: hasFullThree && reachedCount >= 3 && !claimedInfo
+  };
+}
+
+export async function claimIntelTripleCorruptionReward(nm) {
+  const sd = readMvuVars().stat_data;
+  const st = loadPhoneState();
+  const d = sd.暗网情报库 && sd.暗网情报库[nm];
+  if (!d) throw new Error('未在暗网情报库中找到该情报卷宗');
+  const prog = getIntelThreePersonProgress(nm, d, sd, st);
+  if (prog.claimed) throw new Error('该情报卷宗的 10 倍全员堕落赏金已经领取过了');
+  if (!prog.hasFullThree) throw new Error('当前卷宗不足 3 人，请先补全第 3 名关联人物');
+  if (prog.reachedCount < 3) {
+    const pending = prog.members.filter(m => !m.reached50).map(m => `${m.name}(${m.inMvu ? m.corruption + '/50' : '未入MVU'})`).join('、');
+    throw new Error(`尚未达成全员 3 人堕落≥50，待攻略：${pending}`);
+  }
+
+  // Pick 2 distinct random rare black-market items
+  const shuffled = [...INTEL_LUXURY_RANDOM_POOL].sort(() => cryptoRandomFloat() - 0.5);
+  const randomBonus = shuffled.slice(0, 2);
+  const allLoot = [...INTEL_LUXURY_FIXED_ITEMS, ...randomBonus];
+
+  await writeMvuVars((draft) => {
+    if (!draft.主角) draft.主角 = {};
+    draft.主角.暗网点数 = (Number(draft.主角.暗网点数) || 0) + prog.rewardPts;
+    draft.主角.暗网声望 = (Number(draft.主角.暗网声望) || 0) + 40;
+    if (!draft.主角.物品栏 || typeof draft.主角.物品栏 !== 'object') draft.主角.物品栏 = {};
+    for (const item of allLoot) {
+      const prev = draft.主角.物品栏[item.name];
+      const prevQty = (prev && typeof prev === 'object') ? (Number(prev.数量) || 0) : 0;
+      draft.主角.物品栏[item.name] = {
+        数量: prevQty + item.qty,
+        描述: item.desc
+      };
+    }
+  });
+
+  const stNow = loadPhoneState();
+  if (!stNow.intelClaimedRewards || typeof stNow.intelClaimedRewards !== 'object') stNow.intelClaimedRewards = {};
+  const lootSummary = allLoot.map(x => `${x.name}×${x.qty}`).join('、');
+  stNow.intelClaimedRewards[nm] = {
+    claimedAt: Date.now(),
+    cost: prog.purchaseCost,
+    rewardPts: prog.rewardPts,
+    prestige: 40,
+    members: prog.members.map(m => `${m.name}(堕落${m.corruption})`),
+    loot: lootSummary
+  };
+  stNow.arenaNotes = stNow.arenaNotes || [];
+  stNow.arenaNotes.unshift({
+    ts: Date.now(),
+    text: `🏆 情报密卷【${nm}】三人组（${prog.members.map(m => m.name).join(' / ')}）全员堕落≥50验收通过！获得 10 倍返点 +${prog.rewardPts} 暗网点、+40 暗网声望及暗网豪华礼包（${lootSummary}）。`
+  });
+  stNow.arenaNotes = stNow.arenaNotes.slice(0, 60);
+  savePhoneState(stNow);
+  return stNow.intelClaimedRewards[nm];
+}
+
+export async function apiSupplementIntelThirdMember(nm) {
+  const sd = readMvuVars().stat_data;
+  const st = loadPhoneState();
+  const d = sd.暗网情报库 && sd.暗网情报库[nm];
+  if (!d) throw new Error('未找到该情报卷宗');
+  const existingRels = getIntelRelatedProfiles(nm, d, st);
+  const needCount = Math.max(0, 2 - existingRels.length);
+  if (needCount === 0) return { added: 0, members: existingRels };
+
+  const pools = await getLiveEjsPools();
+  const usedNames = new Set([nm, ...existingRels.map(r => r.姓名), ...Object.keys(sd.魔导士 || {})]);
+  const newSkels = [];
+  for (let i = 0; i < needCount; i++) {
+    const rs = rollFullSkeleton(pools, { forceTier: '普通' });
+    let tries = 0;
+    while (usedNames.has(rs.name) && tries < 6) {
+      rs.name = rollFullSkeleton(pools).name;
+      tries++;
+    }
+    usedNames.add(rs.name);
+    newSkels.push(rs);
+  }
+  const sys = `你是《现代魔导学院》暗网情报补全官。请为核心目标【${nm}】补全 ${needCount} 位女性关联人物，必须与核心人物及已有亲友构成强情感/利益/伦理纠葛，方便长线连锁攻略！返回单个合法 JSON：{"补全人员":[{"姓名":"...","关系":"闺蜜/姐姐/母亲/学生/女上司/对手等","年龄":"...","魔导阶级":"...","身份职业":"...","隐秘弱点":"具体可被利用的秘密与对核心目标的微妙心结","生图提示词":"完整英文NAI标签"}]}`;
+  const userMsg = JSON.stringify({
+    核心目标: { 姓名: nm, 职业: d.具体职业, 性格: d.性格, 弱点: d.隐秘弱点与背景, 家庭: d.配偶与家庭 },
+    已有关联人物: existingRels.map(r => ({ 姓名: r.姓名, 关系: r.关系, 身份: r.身份职业 })),
+    强制套用骨架: newSkels.map(s => ({ 姓名: s.name, 年龄: s.age, 身份: s.identitySummary, 身材: s.body, 五官肌发: s.faceHair, 性格: s.personality, 穿搭: s.outfit, 名器: s.meiki5d }))
+  });
+  const raw = await callDarknetLLM(sys, userMsg, { jsonMode: true, maxTokens: 2000 });
+  const parsed = extractJsonBlock(raw) || {};
+  const arr = Array.isArray(parsed.补全人员) ? parsed.补全人员 : [];
+  const addedProfiles = newSkels.map((rs, idx) => {
+    const rp = arr[idx] || {};
+    const rName = rp.姓名 || rs.name;
+    return {
+      姓名: rName,
+      关系: rp.关系 || '闺蜜兼密友',
+      年龄: rp.年龄 || rs.age || '',
+      发育阶段: rs.devStage || '成型期',
+      魔导阶级: rp.魔导阶级 || '一阶魔导士',
+      身份职业: rp.身份职业 || rs.identitySummary || '',
+      战斗职业: rs.combatClass,
+      社会身份或副职: rs.socialJob,
+      出身: rs.origin,
+      家族名: rs.familyName,
+      血统人种: rs.raceLabel || '',
+      skin: rs.skin,
+      身材体型: rs.body,
+      heightCm: rs.heightCm,
+      bwh: rs.bwh,
+      cup: rs.cup,
+      hipLv: rs.hipLv,
+      bodyTemplate: rs.bodyTemplate,
+      意志等级: rs.will || '普通',
+      五官肌发: rs.faceHair || '',
+      外貌身材: `${rs.body} · ${rs.faceHair}`,
+      日常穿搭: rs.outfit || '',
+      五维预备名器: rs.meiki5d || '',
+      meikiObj: rs.meikiObj,
+      personalityObj: rs.personalityObj,
+      appearanceObj: rs.appearanceObj,
+      性格特点: rs.personality || '',
+      隐秘弱点: rp.隐秘弱点 || '暗中嫉妒并攀比核心目标，渴望被秘密偏爱',
+      生图提示词: applyRaceWeightsToPrompt(rp.生图提示词 || rs.imgPromptHint || '', `${rs.raceLabel || ''} ${rs.skin || ''}`, rName)
+    };
+  });
+
+  const mergedRels = [...existingRels, ...addedProfiles];
+  await writeMvuVars((draft) => {
+    if (draft.暗网情报库 && draft.暗网情报库[nm]) {
+      draft.暗网情报库[nm].相关人员档案 = mergedRels;
+      draft.暗网情报库[nm].相关人员 = [nm, ...mergedRels.map(x => `${x.姓名}（${x.关系}）`)];
+    }
+  });
+  for (const rp of addedProfiles) {
+    upsertCharacterArchive({
+      name: rp.姓名,
+      originKinds: ['intel'],
+      source: `情报相关人员(${nm}·${rp.关系})`,
+      relation: `${nm}的${rp.关系}`,
+      rank: rp.魔导阶级,
+      age: rp.年龄,
+      role: rp.身份职业,
+      raceLabel: rp.血统人种,
+      skin: rp.skin,
+      body: rp.身材体型,
+      will: rp.意志等级,
+      faceHair: rp.五官肌发,
+      outfit: rp.日常穿搭,
+      meiki5d: rp.五维预备名器,
+      personality: rp.性格特点,
+      weakness: rp.隐秘弱点,
+      naiPrompt: rp.生图提示词
+    });
+  }
+  return { added: addedProfiles.length, members: mergedRels };
+}
+
 export function renderIntelApp(ui) {
   const sd = readMvuVars().stat_data;
   const pts = sd.主角.暗网点数;
@@ -697,7 +957,15 @@ export function renderIntelApp(ui) {
       ${pts < track.cost ? `<div class="dp-sub" style="color:#fecdd3;margin-top:5px">暗网点不足（当前 ${pts} 暗网点，需 ${track.cost} 暗网点）</div>` : ''}
     </div>
 
-    <div class="dp-sub" style="margin:6px 2px 8px">已购机密情报（共 ${intels.length} 份 · 已同步写入统一人物档案库）</div>
+    <div class="dp-row" style="justify-content:space-between;align-items:center;margin:6px 2px 8px">
+      <div class="dp-sub" style="margin:0">已购机密情报密卷（共 ${intels.length} 份 · 3人组全员堕落≥50可领 10 倍赏金+豪礼）</div>
+      ${intels.length > 0 ? `
+        <div class="dp-row" style="gap:4px">
+          <button class="dp-btn sm" style="padding:3px 7px;font-size:10px" data-act="intel-expand-all">全部展开</button>
+          <button class="dp-btn sm" style="padding:3px 7px;font-size:10px" data-act="intel-collapse-all">全部折叠</button>
+        </div>
+      ` : ''}
+    </div>
     ${intels.length === 0 ? `<div class="dp-empty">暂无已购情报档案<br>选择赛道与阶级范围即可定制全套人物档案</div>` : intels.map(([nm, d], iIdx) => {
       const stPhone = loadPhoneState();
       const renderCharAv = (charNm, sizeCls = '') => {
@@ -717,30 +985,52 @@ export function renderIntelApp(ui) {
         faceHair: d.五官肌发 || '',
         outfit: d.日常穿搭 || ''
       }), nm);
-      const relProfiles = Array.isArray(d.相关人员档案) && d.相关人员档案.length
-        ? d.相关人员档案
-        : Object.values(stPhone.characterArchive || {})
-            .filter(x => x && x.name && x.name !== nm && String(x.relation || '').startsWith(`${nm}的`))
-            .map(x => ({
-              姓名: x.name,
-              关系: String(x.relation || '').replace(`${nm}的`, ''),
-              年龄: x.age || '',
-              魔导阶级: x.rank || '',
-              身份职业: x.role || '',
-              外貌身材: x.faceHair || x.body || '',
-              性格特点: x.personality || '',
-              隐秘弱点: x.weakness || '',
-              生图提示词: x.naiPrompt || ''
-            }));
+      const relProfiles = getIntelRelatedProfiles(nm, d, stPhone);
+      const prog = getIntelThreePersonProgress(nm, d, sd, stPhone);
+      const isExpanded = !!(ui.intelExpandedMap && ui.intelExpandedMap[nm]);
       return `
-      <div class="dp-card">
-        <div class="dp-card-head">
+      <div class="dp-card dp-intel-scroll ${isExpanded ? 'is-open' : ''}">
+        <div class="dp-card-head" style="cursor:pointer" data-act="intel-toggle-scroll" data-name="${esc(nm)}">
           ${renderCharAv(nm)}
           <div style="flex:1;min-width:0">
-            <div class="dp-card-title">${esc(nm)} <span class="dp-badge rose">${esc(d.魔导阶级 || '一阶魔导士')}</span></div>
-            <div class="dp-sub">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(d.具体职业 || '')} · ${esc(d.身材体型 || '')}</div>
+            <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+              <span>${isExpanded ? '▼' : '▶'} ${esc(nm)}</span>
+              <span class="dp-badge rose">${esc(d.魔导阶级 || '一阶魔导士')}</span>
+              <span class="dp-badge gold">购价 ${prog.purchaseCost}点 → 10倍奖 ${prog.rewardPts}点</span>
+            </div>
+            <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(d.具体职业 || '')} · ${esc(d.身材体型 || '')}</div>
+            <div class="dp-row" style="gap:4px;margin-top:5px">
+              ${prog.members.map(m => {
+                const cls = m.reached50 ? 'emerald' : (m.breached25 ? 'gold' : (m.inMvu ? 'cyan' : ''));
+                const txt = m.inMvu ? `${m.name} ${m.corruption}/50` : `${m.name} 未入MVU`;
+                return `<span class="dp-badge ${cls}" style="font-size:9.5px">${m.isCore ? '★' : '•'}${esc(txt)}</span>`;
+              }).join('')}
+              ${!prog.hasFullThree ? `<span class="dp-badge danger" style="font-size:9.5px">缺关联人</span>` : ''}
+            </div>
           </div>
-          <span class="dp-badge ${d.同步正文 === false ? '' : 'emerald'}" style="flex:0 0 auto">${d.同步正文 === false ? '未同步正文' : '正文同步中'}</span>
+          <span class="dp-badge ${d.同步正文 === false ? '' : 'emerald'}" style="flex:0 0 auto">${d.同步正文 === false ? '暂停' : '同步中'}</span>
+        </div>
+
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <button class="dp-btn sm" data-act="intel-toggle-scroll" data-name="${esc(nm)}">${isExpanded ? '▲ 收起密卷详情' : '▼ 展开密卷与关联人'}</button>
+          <button class="dp-btn primary sm" data-act="intel-send-to-deduce" data-name="${esc(nm)}">${ico('compass')}送入机密情报推演</button>
+          ${prog.claimed
+            ? `<span class="dp-badge emerald">✅ 10倍赏金已领(+${prog.rewardPts}点)</span>`
+            : (prog.canClaim
+              ? `<button class="dp-btn gold sm" data-act="intel-claim-reward" data-name="${esc(nm)}">${ico('award')}验收领10倍赏金(+${prog.rewardPts}点+豪礼)</button>`
+              : `<span class="dp-badge" style="opacity:0.8">验收进度 ${prog.reachedCount}/3人堕落≥50</span>`)}
+          ${!prog.hasFullThree ? `<button class="dp-btn violet sm" data-act="intel-supplement-rel" data-name="${esc(nm)}">${ico('spark')}补全3人网</button>` : ''}
+        </div>
+
+        ${isExpanded ? `
+        <div class="dp-intel-scroll-body" style="margin-top:8px">
+        <div class="dp-kv" style="margin-bottom:7px;border-color:${prog.canClaim ? 'rgba(251,191,36,0.55)' : 'rgba(167,139,250,0.28)'};background:${prog.canClaim ? 'rgba(251,191,36,0.08)' : 'rgba(167,139,250,0.05)'}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+            <b style="color:#fde68a">🏆 全员三人堕落验收悬赏（核心 + 2名关联人物全部堕落值 ≥ 50）</b>
+            <span class="dp-badge ${prog.claimed ? 'emerald' : (prog.canClaim ? 'gold' : 'violet')}">${prog.claimed ? '已验收领奖' : `${prog.reachedCount}/3 达成`}</span>
+          </div>
+          <div class="dp-sub" style="margin-top:4px">达标一键领取：<b>+${prog.rewardPts} 暗网点</b>（原购价 ${prog.purchaseCost} × 10）+ <b>+40 暗网声望</b> + 暗网豪华物品礼包（高定全套礼盒×2、CAD暗频情趣玩具箱×1、暴乳泌乳刺激精油×2、高浓度催情润滑油×2、超频调校芯片×1、免检通行令×1 + 2件随机黑市稀有物品，严格按 Zod 格式写入主角物品栏）。</div>
+          ${prog.claimedInfo ? `<div class="dp-sub" style="color:#a7f3d0;margin-top:4px">已发放：${esc(prog.claimedInfo.loot || '')}</div>` : ''}
         </div>
         <div class="dp-kv">
           ${d.性格 ? `<div><b>性格：</b>${esc(d.性格)}</div>` : ''}
@@ -826,6 +1116,7 @@ export function renderIntelApp(ui) {
           <button class="dp-btn sm" data-act="intel-write-wb" data-name="${esc(nm)}">${ico('lorebook')}写世界书</button>
           <button class="dp-btn danger sm" data-act="intel-delete" data-name="${esc(nm)}">${ico('trash')}</button>
         </div>
+        </div>` : ''}
       </div>`;
     }).join('')}
   `;
@@ -925,6 +1216,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
     年龄: age,
     发育阶段: sk.devStage || '成型期',
     魔导阶级: pickedRank.full,
+    购买价格: track.cost,
     赛道标签: data.赛道标签 || track.label,
     职业类别: sk.jobType || track.cat,
     具体职业: sk.identitySummary || data.具体职业 || track.label,
@@ -958,6 +1250,7 @@ export async function buyCustomIntel(trackId, selectedRankIndices, sourceMode = 
 
   upsertCharacterArchive({
     name: sk.name,
+    originKinds: ['intel'],
     source: `情报错位定制(${track.label})`,
     role: entry.具体职业,
     combatClass: sk.combatClass,

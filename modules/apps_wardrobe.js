@@ -927,7 +927,9 @@ export function renderWardrobeApp(ui) {
     ['hs', `高中(${filterCharactersByBucket(allChars, 'hs').length})`],
     ['uni', `大学(${filterCharactersByBucket(allChars, 'uni').length})`],
     ['adult', `成年/师(${filterCharactersByBucket(allChars, 'adult').length})`],
-    ['api', `API(${filterCharactersByBucket(allChars, 'api').length})`]
+    ['live', `直播(${filterCharactersByBucket(allChars, 'live').length})`],
+    ['bounty', `悬赏(${filterCharactersByBucket(allChars, 'bounty').length})`],
+    ['intel', `情报(${filterCharactersByBucket(allChars, 'intel').length})`]
   ];
 
   const renderOutfitImageBox = (it, forChar = '') => {
@@ -1009,11 +1011,31 @@ export function renderWardrobeApp(ui) {
             ` : `
               <div><b>当前记录穿搭：</b>${esc(targetChar.outfit || '暂未录入详细穿搭')}</div>
             `}
+            ${targetChar.faceHair ? `<div style="margin-top:3px"><b>五官肌发：</b>${esc(targetChar.faceHair)}</div>` : ''}
             <div style="margin-top:4px;font-family:monospace;font-size:10px;color:#bae6fd"><b>内置角色锚点词：</b>${esc(targetChar.naiPrompt || '')}</div>
             <div class="dp-row" style="margin-top:6px;gap:5px">
+              <button class="dp-btn ${ui.wdEditChar ? 'gold' : ''} sm" data-act="wd-toggle-edit-char">${ico('edit')}${ui.wdEditChar ? '收起角色编辑' : '编辑角色介绍与锚点词'}</button>
               <button class="dp-btn sm" data-act="wd-toggle-cur-prompt">${ui.wdShowCurPrompt ? '收起生图提示词' : `${ico('eye')}显示当前穿搭完整生图词`}</button>
               <button class="dp-btn sm" data-act="copy-text" data-text="${esc(curOutfitPrompt)}">${ico('copy')}复制生图词</button>
             </div>
+            ${ui.wdEditChar ? `
+              <div class="dp-kv" style="margin-top:8px;border-color:rgba(251,191,36,0.42);background:rgba(251,191,36,0.05)">
+                <div class="dp-sub" style="color:#fde68a;font-weight:700;margin-bottom:6px">编辑【${esc(targetChar.name)}】角色介绍与内置角色锚点词（保存后全局同步档案库与生图）</div>
+                <div class="dp-grid-2" style="gap:6px">
+                  <div class="dp-field" style="margin:0"><span class="dp-label">身份 / 职业</span><input class="dp-input" id="dp-wd-ed-role" value="${esc(targetChar.role || '')}"></div>
+                  <div class="dp-field" style="margin:0"><span class="dp-label">身材体型</span><input class="dp-input" id="dp-wd-ed-body" value="${esc(targetChar.body || '')}"></div>
+                </div>
+                <div class="dp-field" style="margin-top:6px"><span class="dp-label">五官肌发与记忆点</span><textarea class="dp-textarea" id="dp-wd-ed-face" rows="2" style="min-height:48px">${esc(targetChar.faceHair || '')}</textarea></div>
+                <div class="dp-field" style="margin-top:6px"><span class="dp-label">性格 / 隐秘弱点</span><input class="dp-input" id="dp-wd-ed-pers" value="${esc(targetChar.personality || '')}" placeholder="性格设定"></div>
+                <div class="dp-field" style="margin-top:6px"><span class="dp-label">穿搭着装简介</span><input class="dp-input" id="dp-wd-ed-outfit" value="${esc(targetChar.outfit || '')}"></div>
+                <div class="dp-field" style="margin-top:6px"><span class="dp-label">内置角色锚点生图提示词（NAI V4.5）</span><textarea class="dp-textarea" id="dp-wd-ed-anchor-nai" rows="3" style="min-height:68px;font-family:monospace;font-size:11px;color:#bae6fd">${esc(targetChar.naiPrompt || '')}</textarea></div>
+                <div class="dp-row" style="margin-top:7px;gap:6px">
+                  <button class="dp-btn emerald sm" data-act="wd-save-char-meta" data-name="${esc(targetChar.name)}">${ico('check')}保存介绍与锚点词</button>
+                  <button class="dp-btn gold sm" data-act="wd-save-char-meta-mvu" data-name="${esc(targetChar.name)}">${ico('refresh')}保存并同步 MVU</button>
+                  <button class="dp-btn sm" data-act="wd-toggle-edit-char">取消</button>
+                </div>
+              </div>
+            ` : ''}
             ${ui.wdShowCurPrompt ? `
               <div style="margin-top:6px">
                 <textarea class="dp-textarea" id="dp-wd-cur-prompt-box" style="min-height:76px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(curOutfitPrompt)}</textarea>

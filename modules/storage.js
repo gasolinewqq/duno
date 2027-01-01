@@ -509,31 +509,40 @@ function normalizeState(raw) {
     deduceState: r.deduceState && typeof r.deduceState === 'object' ? r.deduceState : null,
     deduceModeStates: (r.deduceModeStates && typeof r.deduceModeStates === 'object') ? {
       bounty: r.deduceModeStates.bounty && typeof r.deduceModeStates.bounty === 'object' ? r.deduceModeStates.bounty : null,
+      intel: r.deduceModeStates.intel && typeof r.deduceModeStates.intel === 'object' ? r.deduceModeStates.intel : null,
       character: r.deduceModeStates.character && typeof r.deduceModeStates.character === 'object' ? r.deduceModeStates.character : null,
       story: r.deduceModeStates.story && typeof r.deduceModeStates.story === 'object' ? r.deduceModeStates.story : null
     } : null,
     deduceGuide: r.deduceGuide && typeof r.deduceGuide === 'object' ? r.deduceGuide : null,
     deduceModeGuides: (r.deduceModeGuides && typeof r.deduceModeGuides === 'object') ? {
       bounty: r.deduceModeGuides.bounty && typeof r.deduceModeGuides.bounty === 'object' ? r.deduceModeGuides.bounty : null,
+      intel: r.deduceModeGuides.intel && typeof r.deduceModeGuides.intel === 'object' ? r.deduceModeGuides.intel : null,
       character: r.deduceModeGuides.character && typeof r.deduceModeGuides.character === 'object' ? r.deduceModeGuides.character : null,
       story: r.deduceModeGuides.story && typeof r.deduceModeGuides.story === 'object' ? r.deduceModeGuides.story : null
     } : null,
     deduceConfig: r.deduceConfig && typeof r.deduceConfig === 'object' ? {
-      mode: ['bounty', 'character', 'story'].includes(r.deduceConfig.mode) ? r.deduceConfig.mode : 'bounty',
+      mode: ['bounty', 'intel', 'character', 'story'].includes(r.deduceConfig.mode) ? r.deduceConfig.mode : 'bounty',
       selectedChars: Array.isArray(r.deduceConfig.selectedChars) ? r.deduceConfig.selectedChars : [],
       supportChars: Array.isArray(r.deduceConfig.supportChars) ? r.deduceConfig.supportChars : [],
       storySeed: String(r.deduceConfig.storySeed || ''),
+      intelTargetKey: String(r.deduceConfig.intelTargetKey || ''),
+      intelFirstTarget: String(r.deduceConfig.intelFirstTarget || ''),
+      intelStrategies: Array.isArray(r.deduceConfig.intelStrategies) ? r.deduceConfig.intelStrategies.filter(Boolean) : [],
       focusByMode: r.deduceConfig.focusByMode && typeof r.deduceConfig.focusByMode === 'object' ? {
         bounty: String(r.deduceConfig.focusByMode.bounty || ''),
+        intel: String(r.deduceConfig.focusByMode.intel || ''),
         character: String(r.deduceConfig.focusByMode.character || ''),
         story: String(r.deduceConfig.focusByMode.story || '')
-      } : { bounty: '', character: '', story: '' },
+      } : { bounty: '', intel: '', character: '', story: '' },
       extendDirByMode: r.deduceConfig.extendDirByMode && typeof r.deduceConfig.extendDirByMode === 'object' ? {
         bounty: String(r.deduceConfig.extendDirByMode.bounty || ''),
+        intel: String(r.deduceConfig.extendDirByMode.intel || ''),
         character: String(r.deduceConfig.extendDirByMode.character || ''),
         story: String(r.deduceConfig.extendDirByMode.story || '')
-      } : { bounty: '', character: '', story: '' }
-    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', focusByMode: { bounty: '', character: '', story: '' }, extendDirByMode: { bounty: '', character: '', story: '' } },
+      } : { bounty: '', intel: '', character: '', story: '' }
+    } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', intelTargetKey: '', intelFirstTarget: '', intelStrategies: [], focusByMode: { bounty: '', intel: '', character: '', story: '' }, extendDirByMode: { bounty: '', intel: '', character: '', story: '' } },
+    intelCampaigns: r.intelCampaigns && typeof r.intelCampaigns === 'object' ? r.intelCampaigns : {},
+    intelClaimedRewards: r.intelClaimedRewards && typeof r.intelClaimedRewards === 'object' ? r.intelClaimedRewards : {},
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),
     comicEpisodes: Array.isArray(r.comicEpisodes) ? r.comicEpisodes : [],
@@ -676,14 +685,34 @@ export function upsertCharacterArchive(profile) {
     photoIds: [],
     createdAt: Date.now()
   };
+  const inferOrigins = (srcStr) => {
+    const s = String(srcStr || '');
+    const tags = [];
+    if (/直播|主播/.test(s)) tags.push('live');
+    if (/悬赏|委托/.test(s)) tags.push('bounty');
+    if (/情报|错位定制/.test(s)) tags.push('intel');
+    if (/世界书/.test(s)) tags.push('wb');
+    if (/小白X/.test(s)) tags.push('lwb');
+    return tags;
+  };
   const merged = { ...prev };
+  const originSet = new Set([
+    ...(Array.isArray(prev.originKinds) ? prev.originKinds : []),
+    ...inferOrigins(prev.source)
+  ]);
   for (const [k, v] of Object.entries(profile)) {
     if (k === 'photoIds' && Array.isArray(v)) {
       merged.photoIds = [...new Set([...(prev.photoIds || []), ...v])];
+    } else if (k === 'originKinds' && Array.isArray(v)) {
+      v.filter(Boolean).forEach(x => originSet.add(x));
+    } else if (k === 'userOverrides' && v && typeof v === 'object') {
+      merged.userOverrides = { ...(prev.userOverrides && typeof prev.userOverrides === 'object' ? prev.userOverrides : {}), ...v };
     } else if (v !== undefined && v !== null && v !== '') {
       merged[k] = v;
+      if (k === 'source') inferOrigins(v).forEach(x => originSet.add(x));
     }
   }
+  if (originSet.size) merged.originKinds = [...originSet];
   merged.name = name;
   merged.updatedAt = Date.now();
   st.characterArchive[name] = merged;
@@ -799,7 +828,7 @@ let _activeChatSlotKey = '';
 
 const CHAT_SCOPED_FIELDS = [
   'friends', 'chats', 'groups', 'moments', 'forumPosts', 'cadTargets', 'cadRigs',
-  'deduceModeStates', 'deduceModeGuides', 'deduceGuide', 'deduce',
+  'deduceModeStates', 'deduceModeGuides', 'deduceGuide', 'deduce', 'intelCampaigns', 'intelClaimedRewards',
   'pendingMainEvents', 'syncedChatNotes', 'harvestedMsgIds', 'unreadChatCount', 'lastChatSyncNote'
 ];
 
@@ -849,6 +878,7 @@ export async function mirrorHeavyStateToIdb(stArg = null) {
     await kvPut('heavy_archive_v1', {
       comicEpisodes: st.comicEpisodes || [],
       deduceModeStates: st.deduceModeStates || {},
+      intelCampaigns: st.intelCampaigns || {},
       moments: st.moments || []
     });
   } catch {}
@@ -870,7 +900,7 @@ export async function hydrateHeavyStateFromIdb() {
     changed = true;
   }
   if (heavy.deduceModeStates && typeof heavy.deduceModeStates === 'object') {
-    for (const m of ['bounty', 'character', 'story']) {
+    for (const m of ['bounty', 'intel', 'character', 'story']) {
       const hSlot = heavy.deduceModeStates[m];
       const lSlot = st.deduceModeStates && st.deduceModeStates[m];
       if (hSlot && hSlot.expanded && (!lSlot || !lSlot.expanded)) {
@@ -878,6 +908,10 @@ export async function hydrateHeavyStateFromIdb() {
         changed = true;
       }
     }
+  }
+  if (heavy.intelCampaigns && typeof heavy.intelCampaigns === 'object' && Object.keys(heavy.intelCampaigns).length > Object.keys(st.intelCampaigns || {}).length) {
+    st.intelCampaigns = { ...heavy.intelCampaigns, ...(st.intelCampaigns || {}) };
+    changed = true;
   }
   if (changed) { _stateCache = normalizeState(st); _stateRev++; }
   return changed;
