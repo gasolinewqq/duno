@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getPhoneStateRev, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
 import { readMvuVars, writeMvuVars, removeMvuCharacter, getMvuRev } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton, mergeFaceHairWithPriority, parseFaceHairStructuredFields } from './worldbook.js';
+import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, sanitizeNai45Tags, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton, mergeFaceHairWithPriority, parseFaceHairStructuredFields } from './worldbook.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
@@ -50,6 +50,98 @@ export function matchesArchiveTriState(ch, triMap = {}) {
   return true;
 }
 
+export async function syncCharacterNaiEverywhere(name, rawPrompt, opts = {}) {
+  const nm = String(name || '').trim();
+  const sanitized = sanitizeNai45Tags(rawPrompt || '');
+  if (!nm || !sanitized) return '';
+  const prompt = ensureCrossoverTagInPrompt(sanitized, nm);
+  const asOverride = opts.asOverride !== false;
+  const extraPatch = (opts.extraArchivePatch && typeof opts.extraArchivePatch === 'object') ? opts.extraArchivePatch : {};
+
+  const st = loadPhoneState();
+  const prev = (st.characterArchive && st.characterArchive[nm]) || {};
+  const nextOverrides = asOverride
+    ? { ...(prev.userOverrides && typeof prev.userOverrides === 'object' ? prev.userOverrides : {}), naiPrompt: prompt }
+    : prev.userOverrides;
+  upsertCharacterArchive({
+    name: nm,
+    naiPrompt: prompt,
+    ...(nextOverrides ? { userOverrides: nextOverrides } : {}),
+    ...extraPatch
+  });
+
+  if (!opts.skipLiveRooms) {
+    const stLive = loadPhoneState();
+    let liveChanged = false;
+    for (const r of (stLive.liveRooms || [])) {
+      if (r && r.streamer === nm && r.naiPrompt !== prompt) {
+        r.naiPrompt = prompt;
+        liveChanged = true;
+      }
+    }
+    if (liveChanged) savePhoneState(stLive);
+  }
+
+  if (!opts.skipMvu) {
+    try {
+      const sdCur = readMvuVars().stat_data;
+      let needsMvuWrite = false;
+      if (sdCur.暗网情报库) {
+        for (const [owner, info] of Object.entries(sdCur.暗网情报库)) {
+          if (!info || typeof info !== 'object') continue;
+          if (owner === nm && info.生图英文提示词 !== prompt) needsMvuWrite = true;
+          if (Array.isArray(info.相关人员档案)) {
+            for (const rp of info.相关人员档案) {
+              if (rp && rp.姓名 === nm && rp.生图提示词 !== prompt) needsMvuWrite = true;
+            }
+          }
+        }
+      }
+      if (sdCur.暗网委托) {
+        for (const t of Object.values(sdCur.暗网委托)) {
+          if (!t || typeof t !== 'object') continue;
+          if (t.目标 === nm && t.目标档案 && t.目标档案.生图英文提示词 !== prompt) needsMvuWrite = true;
+          if (Array.isArray(t.相关人员档案)) {
+            for (const rp of t.相关人员档案) {
+              if (rp && rp.姓名 === nm && rp.生图提示词 !== prompt) needsMvuWrite = true;
+            }
+          }
+        }
+      }
+      if (needsMvuWrite) {
+        await writeMvuVars((d) => {
+          if (d.暗网情报库) {
+            for (const [owner, info] of Object.entries(d.暗网情报库)) {
+              if (!info || typeof info !== 'object') continue;
+              if (owner === nm) info.生图英文提示词 = prompt;
+              if (Array.isArray(info.相关人员档案)) {
+                for (const rp of info.相关人员档案) {
+                  if (rp && rp.姓名 === nm) rp.生图提示词 = prompt;
+                }
+              }
+            }
+          }
+          if (d.暗网委托) {
+            for (const t of Object.values(d.暗网委托)) {
+              if (!t || typeof t !== 'object') continue;
+              if (t.目标 === nm && t.目标档案) t.目标档案.生图英文提示词 = prompt;
+              if (Array.isArray(t.相关人员档案)) {
+                for (const rp of t.相关人员档案) {
+                  if (rp && rp.姓名 === nm) rp.生图提示词 = prompt;
+                }
+              }
+            }
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('[DarkPhone] syncCharacterNaiEverywhere MVU sync failed:', e);
+    }
+  }
+  _unifiedCharCache = { key: '', list: [] };
+  return prompt;
+}
+
 export function batchRefreshCharacterNaiPrompts(targetChars = []) {
   const list = targetChars.length ? targetChars : collectUnifiedCharacters();
   const st = loadPhoneState();
@@ -62,12 +154,14 @@ export function batchRefreshCharacterNaiPrompts(targetChars = []) {
       ch.name
     );
     const prev = st.characterArchive[ch.name] || { name: ch.name, photoIds: [] };
-    if (prev.naiPrompt !== fixed) {
-      st.characterArchive[ch.name] = { ...prev, name: ch.name, naiPrompt: fixed, updatedAt: Date.now() };
+    if (prev.naiPrompt !== fixed || prev.userOverrides?.naiPrompt !== fixed) {
+      const nextOv = { ...(prev.userOverrides && typeof prev.userOverrides === 'object' ? prev.userOverrides : {}), naiPrompt: fixed };
+      st.characterArchive[ch.name] = { ...prev, name: ch.name, naiPrompt: fixed, userOverrides: nextOv, updatedAt: Date.now() };
       updated++;
     }
   }
   savePhoneState(st);
+  _unifiedCharCache = { key: '', list: [] };
   return updated;
 }
 
@@ -101,7 +195,7 @@ export function collectUnifiedCharacters() {
   }
   const map = new Map();
 
-  const merge = (name, patch, priority = 3) => {
+  const merge = (name, patch, priority = 3, opts = {}) => {
     const n = String(name || '').trim();
     if (!n || isNonCharacterName(n, st)) return;
     const prev = map.get(n) || { name: n, sources: [], originKinds: [], photoIds: [], priority: 99 };
@@ -125,6 +219,7 @@ export function collectUnifiedCharacters() {
         next.userOverrides = { ...(prev.userOverrides || {}), ...v };
         continue;
       }
+      if (k === 'naiPrompt' && opts.preferSavedNai) { next[k] = v; continue; }
       if (!prev[k] || priority <= prev.priority) next[k] = v;
     }
     next.name = n;
@@ -289,7 +384,7 @@ export function collectUnifiedCharacters() {
       continue;
     }
     const isApi = /悬赏|情报|错位|论坛/.test(String(rec.source || ''));
-    merge(nm, { ...rec, ...(isApi ? { isApiGenerated: true } : {}) }, 2);
+    merge(nm, { ...rec, ...(isApi ? { isApiGenerated: true } : {}) }, 2, { preferSavedNai: true });
   }
   if (prunedPolluted) {
     try { savePhoneState(st); } catch {}
@@ -1210,10 +1305,9 @@ export async function apiBatchGenerateNai5Tags(candidates = [], opts = 10) {
       if (!rawPrompt) continue;
       const weighted = applyRaceWeightsToPrompt(rawPrompt, `${matched.raceLabel || ''} ${matched.skin || ''}`, matched.name);
       const finalPrompt = ensureCrossoverTagInPrompt(weighted, matched.name);
-      upsertCharacterArchive({
-        name: matched.name,
-        naiPrompt: finalPrompt,
-        nai5ApiAt: Date.now()
+      await syncCharacterNaiEverywhere(matched.name, finalPrompt, {
+        asOverride: true,
+        extraArchivePatch: { nai5ApiAt: Date.now() }
       });
       updated++;
       updatedNames.push(matched.name);

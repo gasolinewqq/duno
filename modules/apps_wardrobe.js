@@ -13,7 +13,7 @@ import {
 } from './worldbook.js';
 import { generateViaChatu8 } from './chatu8.js';
 import {
-  collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia, avatarHtml
+  collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia, avatarHtml, syncCharacterNaiEverywhere
 } from './apps_archive.js';
 import { MULTIVIEW_SHOTS, TURNAROUND_SHEET_TAGS, applyPresetToPrompt, renderPromptLabHtml } from './presets_library.js';
 
@@ -1028,7 +1028,13 @@ export function renderWardrobeApp(ui) {
                 <div class="dp-field" style="margin-top:6px"><span class="dp-label">五官肌发与记忆点</span><textarea class="dp-textarea" id="dp-wd-ed-face" rows="2" style="min-height:48px">${esc(targetChar.faceHair || '')}</textarea></div>
                 <div class="dp-field" style="margin-top:6px"><span class="dp-label">性格 / 隐秘弱点</span><input class="dp-input" id="dp-wd-ed-pers" value="${esc(targetChar.personality || '')}" placeholder="性格设定"></div>
                 <div class="dp-field" style="margin-top:6px"><span class="dp-label">穿搭着装简介</span><input class="dp-input" id="dp-wd-ed-outfit" value="${esc(targetChar.outfit || '')}"></div>
-                <div class="dp-field" style="margin-top:6px"><span class="dp-label">内置角色锚点生图提示词（NAI V4.5）</span><textarea class="dp-textarea" id="dp-wd-ed-anchor-nai" rows="3" style="min-height:68px;font-family:monospace;font-size:11px;color:#bae6fd">${esc(targetChar.naiPrompt || '')}</textarea></div>
+                <div class="dp-field" style="margin-top:6px">
+                  <div class="dp-row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+                    <span class="dp-label" style="margin:0">内置角色锚点生图提示词（NAI V4.5）</span>
+                    <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10px" data-act="wd-recalc-anchor-nai" data-name="${esc(targetChar.name)}">${ico('refresh')}本地重算</button>
+                  </div>
+                  <textarea class="dp-textarea" id="dp-wd-ed-anchor-nai" rows="3" style="min-height:68px;font-family:monospace;font-size:11px;color:#bae6fd">${esc(targetChar.naiPrompt || '')}</textarea>
+                </div>
                 <div class="dp-row" style="margin-top:7px;gap:6px">
                   <button class="dp-btn emerald sm" data-act="wd-save-char-meta" data-name="${esc(targetChar.name)}">${ico('check')}保存介绍与锚点词</button>
                   <button class="dp-btn gold sm" data-act="wd-save-char-meta-mvu" data-name="${esc(targetChar.name)}">${ico('refresh')}保存并同步 MVU</button>
@@ -1040,6 +1046,7 @@ export function renderWardrobeApp(ui) {
               <div style="margin-top:6px">
                 <textarea class="dp-textarea" id="dp-wd-cur-prompt-box" style="min-height:76px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(curOutfitPrompt)}</textarea>
                 <div class="dp-row" style="margin-top:5px;gap:5px">
+                  <button class="dp-btn gold sm" data-act="wd-recalc-cur-nai" data-name="${esc(targetName)}">${ico('refresh')}本地重算</button>
                   <button class="dp-btn gold sm" data-act="wd-api-rewrite-cur-nai" data-name="${esc(targetName)}">${ico('spark')}API按人设+穿搭重写N5词</button>
                   <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-from-id="dp-wd-cur-prompt-box">${ico('image')}按此提示词立即生图</button>
                   <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-cur-prompt-box">${ico('copy')}复制</button>
@@ -1145,6 +1152,7 @@ export function renderWardrobeApp(ui) {
               <div class="dp-sub" style="color:#7dd3fc;margin-bottom:3px">完整 NAI 4.5 生图提示词（可直接修改后生图）：</div>
               <textarea class="dp-textarea" id="dp-wd-item-prompt-${esc(it.id)}" style="min-height:70px;font-family:monospace;font-size:10.5px;color:#e0f2fe">${esc(fullPrompt)}</textarea>
               <div class="dp-row" style="margin-top:5px;gap:5px">
+                <button class="dp-btn gold sm" data-act="wd-recalc-item-nai" data-name="${esc(targetName)}" data-id="${esc(it.id)}">${ico('refresh')}本地重算</button>
                 <button class="dp-btn primary sm" data-act="wd-gen-custom-nai" data-name="${esc(targetName)}" data-id="${esc(it.id)}" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('image')}按此词生图并绑定此套装</button>
                 <button class="dp-btn gold sm" data-act="wd-ai-retag" data-id="${esc(it.id)}">${ico('spark')}AI精译服装Tag</button>
                 <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-item-prompt-${esc(it.id)}">${ico('copy')}复制</button>
@@ -1211,6 +1219,7 @@ export function renderWardrobeApp(ui) {
 
         <div class="dp-row" style="margin-top:8px;gap:6px">
           <button class="dp-btn emerald sm" data-act="wd-mix-equip" data-name="${esc(targetName)}">${ico('wardrobe')}混搭穿到${esc(targetName ? targetName.slice(-2) : '她')}身上</button>
+          <button class="dp-btn gold sm" data-act="wd-recalc-mix-nai" data-name="${esc(targetName)}">${ico('refresh')}本地重算</button>
           <button class="dp-btn primary sm" data-act="wd-mix-preview" data-name="${esc(targetName)}">${ico('image')}混搭生图</button>
           <button class="dp-btn gold sm" data-act="wd-mix-save">保存为新套装</button>
           <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-wd-mix-prompt-box">${ico('copy')}复制混搭词</button>
@@ -1427,12 +1436,18 @@ export async function equipOutfitToCharacter(targetName, itemId) {
     wroteMvu = true;
   }
 
+  const stPre = loadPhoneState();
+  const prevOv = (stPre.characterArchive?.[targetName]?.userOverrides && typeof stPre.characterArchive[targetName].userOverrides === 'object')
+    ? stPre.characterArchive[targetName].userOverrides
+    : null;
   upsertCharacterArchive({
     name: targetName,
     equippedItemId: it.id,
     outfit: `${it.title}｜${it.silkColor || ''}${it.silkType || ''}｜${it.gloves || ''}｜${it.shoes || ''}`,
-    naiPrompt: nextPrompt
+    naiPrompt: nextPrompt,
+    ...(prevOv ? { userOverrides: { ...prevOv, naiPrompt: nextPrompt } } : {})
   });
+  await syncCharacterNaiEverywhere(targetName, nextPrompt, { asOverride: !!prevOv, skipLiveRooms: true });
 
   pushPendingMainEvent(`衣柜更衣·${targetName}`, `主角亲自为【${targetName}】挑选并换上了【${it.title}】（${it.style}，${it.silkColor || ''}${it.silkType || ''}，配${it.gloves || '长手套'}与${it.heelCm || 10}cm高跟）。`);
   return { wroteMvu, item: it, naiPrompt: nextPrompt };
@@ -1669,8 +1684,34 @@ ${customReq ? `用户额外要求：${customReq}` : ''}`;
   const rawPrompt = String(parsed?.prompt || parsed?.nai5 || raw || '').replace(/```[a-z]*|```/gi, '').trim();
   if (!rawPrompt || rawPrompt.length < 15) throw new Error('API 未返回有效 N5 生图词');
   const next = ensureCrossoverTagInPrompt(applyRaceWeightsToPrompt(rawPrompt, `${ch.raceLabel || ''} ${ch.skin || ''}`, ch.name), ch.name);
-  upsertCharacterArchive({ name: ch.name, naiPrompt: next, nai5ApiAt: Date.now() });
+  await syncCharacterNaiEverywhere(ch.name, next, { asOverride: true, extraArchivePatch: { nai5ApiAt: Date.now() } });
   return next;
+}
+
+export async function recalcWardrobeNaiPrompt(targetName, kind = 'cur', itemId = '', includeDamage = false) {
+  const st = loadPhoneState();
+  const items = ensureWardrobeSeeded();
+  const sd = readMvuVars().stat_data;
+  const ch = targetName ? collectUnifiedCharacters().find(c => c.name === targetName) : null;
+  const baseAnchor = ch ? buildCharacterNaiFromWorldbook(ch) : '1girl, solo, very aesthetic, masterpiece, no text';
+  const chFresh = ch ? { ...ch, naiPrompt: baseAnchor } : null;
+  const mvuApp = (sd.魔导士 && targetName && sd.魔导士[targetName]?.外观) || null;
+  const dmg = includeDamage ? Number(mvuApp?.丝袜破损阶段 ?? 0) : 0;
+
+  if (kind === 'anchor') {
+    if (ch) await syncCharacterNaiEverywhere(ch.name, baseAnchor, { asOverride: true });
+    return baseAnchor;
+  }
+  if (kind === 'item') {
+    const it = items.find(x => x.id === itemId);
+    if (!it) throw new Error('未找到该服装条目');
+    return composeOutfitNaiPrompt(chFresh, it, dmg);
+  }
+  if (kind === 'mix') {
+    const sum = composeMixMatchSummary(st.wardrobeMixSlots || {}, items, chFresh, dmg);
+    return sum.naiPrompt || baseAnchor;
+  }
+  return buildCharacterCurrentOutfitPrompt(chFresh, mvuApp, dmg);
 }
 
 export async function apiGenerateWardrobeOutfit(requestText) {

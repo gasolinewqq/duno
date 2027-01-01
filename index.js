@@ -33,10 +33,10 @@ import {
   renderArchiveApp, collectUnifiedCharacters, filterCharactersByBucket, saveCharacterMedia,
   preloadWorldbookCharacters, rewriteCharacterYamlAndSave, pushExistingYamlToWorldbook, pushArchiveCharToMvu, removeArchiveCharFromMvu,
   matchesArchiveTriState, batchRefreshCharacterNaiPrompts, apiBatchGenerateNai5Tags, apiRegenerateSingleCharNai5,
-  saveCharacterManualEdits, resetCharacterManualOverrides
+  saveCharacterManualEdits, resetCharacterManualOverrides, syncCharacterNaiEverywhere
 } from './modules/apps_archive.js';
 import {
-  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
+  renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, recalcLiveRoomNaiPrompt, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
   renderChatApp, apiSendChatMessage, apiRefreshMoments, toggleMomentLike, addMomentComment, deleteMoment,
   renderForumApp, apiRefreshForum, normalizeForumPosts, addForumPost, addForumReply, apiBumpForumPost,
   renderVaultApp, deleteVaultImage
@@ -52,6 +52,8 @@ import {
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
+  clearDeduceExpanded, clearDeduceRoutes,
+  deleteIntelOfflineBriefing, deleteIntelSandtable, deleteIntelPhaseSessions, deleteIntelSessionExpansion, deleteIntelSessionItem,
   DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
   apiGenerateIntelSandtable, apiPlanIntelPhaseSessions, apiExpandIntelSession, loadIntelSessionIntoExpanded, apiExpandIntelPhase, loadIntelPhaseIntoExpanded,
   apiSyncIntelOfflineLife, apiReanchorIntelAfterGap, toggleIntelOfflineInjectToHud, getIntelCampaignState,
@@ -71,7 +73,7 @@ import {
   generateMultiViewImages, batchFillWardrobeNaiTags, buildOutfitSyncCue, getItemImages, WARDROBE_SLOTS,
   removeMvuWardrobeEntry, removeOutfitFromAllMvuWardrobes, previewCustomNaiPrompt, previewDraftOutfitNai,
   buildMixSlotCandidates, composeWardrobeFormNaiTags, retranslateAllWardrobeItems,
-  aiTranslateOutfitToNaiTags, aiRetagWardrobeItem, apiGenerateCharacterOutfitNaiPrompt
+  aiTranslateOutfitToNaiTags, aiRetagWardrobeItem, apiGenerateCharacterOutfitNaiPrompt, recalcWardrobeNaiPrompt
 } from './modules/apps_wardrobe.js';
 import {
   applyPresetToPrompt, POSE_PRESETS, CAMERA_ANGLES, NSFW_STYLE_MODIFIERS, OUTFIT_PRESETS,
@@ -1547,6 +1549,54 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  if (act === 'bounty-recalc-nai') {
+    const idx = el.dataset.idx;
+    const title = el.dataset.title || '';
+    const nm = el.dataset.name || '';
+    const inp = document.getElementById(`dp-bounty-nai-${idx}`);
+    if (!inp) return;
+    const sd = readMvuVars().stat_data;
+    const t = sd.暗网委托?.[title] || {};
+    const p = t.目标档案 || {};
+    const unified = nm ? collectUnifiedCharacters().find(c => c.name === nm) : null;
+    const fresh = buildCharacterNaiFromWorldbook({
+      ...(unified || {}),
+      name: nm || unified?.name || '',
+      raceLabel: p.血统人种 || unified?.raceLabel || '',
+      body: p.身材体型 || unified?.body || '',
+      faceHair: p.五官肌发 || unified?.faceHair || '',
+      outfit: p.日常穿搭 || unified?.outfit || ''
+    });
+    inp.value = fresh;
+    if (nm) await syncCharacterNaiEverywhere(nm, fresh, { asOverride: true });
+    else if (title) {
+      await writeMvuVars((d) => {
+        if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = fresh;
+      });
+    }
+    showToast(`已按【${nm || title}】真实特征本地重算生图提示词并同步锁定！`);
+    return;
+  }
+  if (act === 'bounty-recalc-rel-nai') {
+    const title = el.dataset.title || '';
+    const ridx = Number(el.dataset.ridx);
+    const nm = el.dataset.name || '';
+    const sd = readMvuVars().stat_data;
+    const rp = sd.暗网委托?.[title]?.相关人员档案?.[ridx] || {};
+    const unified = nm ? collectUnifiedCharacters().find(c => c.name === nm) : null;
+    const fresh = buildCharacterNaiFromWorldbook({
+      ...(unified || {}),
+      name: nm,
+      raceLabel: rp.血统人种 || unified?.raceLabel || '',
+      body: rp.身材体型 || unified?.body || '',
+      faceHair: rp.五官肌发 || rp.外貌身材 || unified?.faceHair || '',
+      outfit: rp.日常穿搭 || unified?.outfit || ''
+    });
+    if (nm) await syncCharacterNaiEverywhere(nm, fresh, { asOverride: true });
+    showToast(`已按【${nm}】真实特征本地重算关联人物生图词并同步！`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'bounty-weight-nai') {
     const idx = el.dataset.idx;
     const inp = document.getElementById(`dp-bounty-nai-${idx}`);
@@ -1562,12 +1612,13 @@ async function handleAction(el) {
     const nm = el.dataset.name;
     const raw = (document.getElementById(`dp-bounty-nai-${idx}`)?.value || '').trim();
     if (!raw) { showToast('提示词不能为空'); return; }
-    const clean = sanitizeNai45Tags(raw);
+    const clean = nm
+      ? await syncCharacterNaiEverywhere(nm, raw, { asOverride: true })
+      : sanitizeNai45Tags(raw);
     await writeMvuVars((d) => {
       if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = clean;
     });
-    if (nm) upsertCharacterArchive({ name: nm, naiPrompt: clean });
-    showToast(`已保存【${nm || title}】的生图提示词`);
+    showToast(`已保存并全局锁定【${nm || title}】的生图提示词`);
     await renderScreen({ force: true });
     return;
   }
@@ -1576,12 +1627,13 @@ async function handleAction(el) {
     const title = el.dataset.title;
     const nm = el.dataset.name;
     const raw = (document.getElementById(`dp-bounty-nai-${idx}`)?.value || '').trim();
-    const clean = raw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(raw), nm || '') : '';
+    const clean = raw
+      ? (nm ? await syncCharacterNaiEverywhere(nm, raw, { asOverride: true }) : ensureCrossoverTagInPrompt(sanitizeNai45Tags(raw), ''))
+      : '';
     if (clean) {
       await writeMvuVars((d) => {
         if (d.暗网委托?.[title]?.目标档案) d.暗网委托[title].目标档案.生图英文提示词 = clean;
       });
-      if (nm) upsertCharacterArchive({ name: nm, naiPrompt: clean });
     }
     const sd = readMvuVars().stat_data;
     const rels = act === 'bounty-gen-img'
@@ -1596,11 +1648,14 @@ async function handleAction(el) {
     });
     const seen = new Set([nm]);
     let relQueued = 0;
+    const stB = loadPhoneState();
     for (const rp of rels) {
       if (seen.has(rp.姓名)) continue;
       seen.add(rp.姓名);
-      const rPrompt = rp.生图提示词 ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rp.生图提示词), rp.姓名) : '';
-      if (rPrompt) upsertCharacterArchive({ name: rp.姓名, naiPrompt: rPrompt });
+      const rArc = stB.characterArchive?.[rp.姓名];
+      const rOverride = rArc?.userOverrides?.naiPrompt || '';
+      const rRaw = rOverride || rp.生图提示词 || rArc?.naiPrompt || '';
+      const rPrompt = rRaw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rRaw), rp.姓名) : '';
       queueImageTask({
         label: `${rp.姓名}·关联人物`,
         toastMsg: `【${rp.姓名}】立绘`,
@@ -1619,9 +1674,11 @@ async function handleAction(el) {
     const ridx = Number(el.dataset.ridx);
     const nm = el.dataset.name;
     const sd = readMvuVars().stat_data;
+    const stB = loadPhoneState();
     const rel = sd.暗网委托?.[title]?.相关人员档案?.[ridx];
-    const prompt = (rel && rel.生图提示词) ? sanitizeNai45Tags(rel.生图提示词) : '';
-    if (prompt && nm) upsertCharacterArchive({ name: nm, naiPrompt: prompt });
+    const rArc = stB.characterArchive?.[nm];
+    const rRaw = rArc?.userOverrides?.naiPrompt || (rel && rel.生图提示词) || rArc?.naiPrompt || '';
+    const prompt = rRaw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rRaw), nm || '') : '';
     queueImageTask({
       label: `${nm}·关联人物`,
       toastMsg: `【${nm}】立绘`,
@@ -1785,6 +1842,47 @@ async function handleAction(el) {
     else showToast('未找到酒馆主输入框');
     return;
   }
+  if (act === 'intel-recalc-nai') {
+    const idx = el.dataset.idx;
+    const nm = el.dataset.name || '';
+    const inp = document.getElementById(`dp-intel-nai-${idx}`);
+    if (!nm || !inp) return;
+    const sd = readMvuVars().stat_data;
+    const info = sd.暗网情报库?.[nm] || {};
+    const unified = collectUnifiedCharacters().find(c => c.name === nm);
+    const fresh = buildCharacterNaiFromWorldbook({
+      ...(unified || {}),
+      name: nm,
+      raceLabel: info.血统人种 || unified?.raceLabel || '',
+      body: info.身材体型 || unified?.body || '',
+      faceHair: info.五官肌发 || unified?.faceHair || '',
+      outfit: info.日常穿搭 || unified?.outfit || ''
+    });
+    inp.value = fresh;
+    await syncCharacterNaiEverywhere(nm, fresh, { asOverride: true });
+    showToast(`已按【${nm}】真实特征本地重算生图提示词并同步锁定！`);
+    return;
+  }
+  if (act === 'intel-recalc-rel-nai') {
+    const owner = el.dataset.owner || '';
+    const ridx = Number(el.dataset.ridx);
+    const nm = el.dataset.name || '';
+    const sd = readMvuVars().stat_data;
+    const rp = sd.暗网情报库?.[owner]?.相关人员档案?.[ridx] || {};
+    const unified = nm ? collectUnifiedCharacters().find(c => c.name === nm) : null;
+    const fresh = buildCharacterNaiFromWorldbook({
+      ...(unified || {}),
+      name: nm,
+      raceLabel: rp.血统人种 || unified?.raceLabel || '',
+      body: rp.身材体型 || unified?.body || '',
+      faceHair: rp.五官肌发 || rp.外貌身材 || unified?.faceHair || '',
+      outfit: rp.日常穿搭 || unified?.outfit || ''
+    });
+    if (nm) await syncCharacterNaiEverywhere(nm, fresh, { asOverride: true });
+    showToast(`已按【${nm}】真实特征本地重算关联人物生图词并同步！`);
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'intel-weight-nai') {
     const idx = el.dataset.idx;
     const inp = document.getElementById(`dp-intel-nai-${idx}`);
@@ -1799,12 +1897,8 @@ async function handleAction(el) {
     const nm = el.dataset.name;
     const raw = (document.getElementById(`dp-intel-nai-${idx}`)?.value || '').trim();
     if (!raw) { showToast('提示词不能为空'); return; }
-    const clean = sanitizeNai45Tags(raw);
-    await writeMvuVars((d) => {
-      if (d.暗网情报库?.[nm]) d.暗网情报库[nm].生图英文提示词 = clean;
-    });
-    upsertCharacterArchive({ name: nm, naiPrompt: clean });
-    showToast(`已保存【${nm}】的生图提示词`);
+    await syncCharacterNaiEverywhere(nm, raw, { asOverride: true });
+    showToast(`已保存并全局锁定【${nm}】的生图提示词`);
     await renderScreen({ force: true });
     return;
   }
@@ -1814,15 +1908,7 @@ async function handleAction(el) {
     const edited = act === 'archive-gen-img'
       ? (document.getElementById('dp-char-nai-prompt')?.value || '').trim()
       : (idx != null ? (document.getElementById(`dp-intel-nai-${idx}`)?.value || '').trim() : '');
-    const clean = edited ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(edited), nm || '') : '';
-    if (clean) {
-      if (act === 'intel-gen-img' || act === 'intel-gen-core-only') {
-        await writeMvuVars((d) => {
-          if (d.暗网情报库?.[nm]) d.暗网情报库[nm].生图英文提示词 = clean;
-        });
-      }
-      upsertCharacterArchive({ name: nm, naiPrompt: clean });
-    }
+    const clean = edited ? await syncCharacterNaiEverywhere(nm, edited, { asOverride: true }) : '';
     let rels = [];
     if (act === 'intel-gen-img') {
       const sd = readMvuVars().stat_data;
@@ -1844,11 +1930,13 @@ async function handleAction(el) {
     });
     const seen = new Set([nm]);
     let relQueued = 0;
+    const stI = loadPhoneState();
     for (const rp of rels) {
       if (seen.has(rp.姓名)) continue;
       seen.add(rp.姓名);
-      const rPrompt = rp.生图提示词 ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rp.生图提示词), rp.姓名) : '';
-      if (rPrompt) upsertCharacterArchive({ name: rp.姓名, naiPrompt: rPrompt });
+      const rArc = stI.characterArchive?.[rp.姓名];
+      const rRaw = rArc?.userOverrides?.naiPrompt || rp.生图提示词 || rArc?.naiPrompt || '';
+      const rPrompt = rRaw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rRaw), rp.姓名) : '';
       queueImageTask({
         label: `${rp.姓名}·情报关联`,
         toastMsg: `【${rp.姓名}】立绘`,
@@ -1867,9 +1955,11 @@ async function handleAction(el) {
     const ridx = Number(el.dataset.ridx);
     const nm = el.dataset.name;
     const sd = readMvuVars().stat_data;
+    const stI = loadPhoneState();
     const rel = sd.暗网情报库?.[owner]?.相关人员档案?.[ridx];
-    const prompt = (rel && rel.生图提示词) ? sanitizeNai45Tags(rel.生图提示词) : '';
-    if (prompt && nm) upsertCharacterArchive({ name: nm, naiPrompt: prompt });
+    const rArc = stI.characterArchive?.[nm];
+    const rRaw = rArc?.userOverrides?.naiPrompt || (rel && rel.生图提示词) || rArc?.naiPrompt || '';
+    const prompt = rRaw ? ensureCrossoverTagInPrompt(sanitizeNai45Tags(rRaw), nm || '') : '';
     queueImageTask({
       label: `${nm}·情报关联`,
       toastMsg: `【${nm}】立绘`,
@@ -2175,29 +2265,21 @@ async function handleAction(el) {
     const ta = document.getElementById('dp-char-nai-prompt');
     if (!nm || !ch || !ta) return;
     const fresh = buildCharacterNaiFromWorldbook(ch);
-    ta.value = fresh;
-    upsertCharacterArchive({ name: nm, naiPrompt: fresh });
-    const sd = readMvuVars(true).stat_data;
-    if (sd.暗网情报库 && sd.暗网情报库[nm]) {
-      await writeMvuVars((d) => { if (d.暗网情报库 && d.暗网情报库[nm]) d.暗网情报库[nm].生图英文提示词 = fresh; });
-    }
-    showToast(`已按【${nm}】真实发色/挑染/瞳色/年龄/身材/记忆点重算精确生图词！`);
+    const synced = await syncCharacterNaiEverywhere(nm, fresh, { asOverride: true });
+    ta.value = synced || fresh;
+    showToast(`已按【${nm}】真实发色/挑染/瞳色/年龄/身材/记忆点重算精确生图词并全局锁定！`);
     return;
   }
   if (act === 'archive-save-nai' || act === 'archive-weight-nai') {
     const nm = el.dataset.name;
     const ta = document.getElementById('dp-char-nai-prompt');
     if (!nm || !ta) return;
-    const next = act === 'archive-weight-nai'
+    const nextRaw = act === 'archive-weight-nai'
       ? applyRaceWeightsToPrompt(ta.value, el.dataset.race || '')
       : sanitizeNai45Tags(ta.value);
-    ta.value = next;
-    upsertCharacterArchive({ name: nm, naiPrompt: next });
-    const sd = readMvuVars(true).stat_data;
-    if (sd.暗网情报库 && sd.暗网情报库[nm]) {
-      await writeMvuVars((d) => { if (d.暗网情报库 && d.暗网情报库[nm]) d.暗网情报库[nm].生图英文提示词 = next; });
-    }
-    showToast(act === 'archive-weight-nai' ? `已为【${nm}】注入 NAI4.5 人种权重并保存` : `已保存【${nm}】的 NovelAI 提示词`);
+    const synced = await syncCharacterNaiEverywhere(nm, nextRaw, { asOverride: true });
+    ta.value = synced || nextRaw;
+    showToast(act === 'archive-weight-nai' ? `已为【${nm}】注入 NAI4.5 人种权重并保存锁定` : `已保存并全局锁定【${nm}】的 NovelAI 提示词`);
     return;
   }
   if (act === 'archive-rescan-wb') {
@@ -2423,19 +2505,27 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'live-recalc-nai') {
+    const roomId = el.dataset.id;
+    const ta = document.getElementById('dp-live-nai-prompt');
+    const fresh = await recalcLiveRoomNaiPrompt(roomId);
+    if (ta) ta.value = fresh;
+    showToast('已按主播人设与直播主题本地重算生图提示词并同步锁定！');
+    return;
+  }
   if (act === 'live-save-nai' || act === 'live-weight-nai') {
     const st = loadPhoneState();
     const room = (st.liveRooms || []).find(r => r.id === el.dataset.id);
     const ta = document.getElementById('dp-live-nai-prompt');
     if (!room || !ta) return;
-    const next = act === 'live-weight-nai'
+    const nextRaw = act === 'live-weight-nai'
       ? applyRaceWeightsToPrompt(ta.value, el.dataset.race || `${room.raceLabel || ''} ${room.faceHair || ''}`)
       : sanitizeNai45Tags(ta.value);
-    ta.value = next;
-    room.naiPrompt = next;
+    room.naiPrompt = nextRaw;
     savePhoneState(st);
-    upsertCharacterArchive({ name: room.streamer, naiPrompt: next });
-    showToast(act === 'live-weight-nai' ? '已注入 NAI4.5 人种权重并保存直播词条' : '已保存本场直播 NAI4.5 提示词');
+    const synced = await syncCharacterNaiEverywhere(room.streamer, nextRaw, { asOverride: true, skipLiveRooms: true });
+    ta.value = synced || nextRaw;
+    showToast(act === 'live-weight-nai' ? '已注入 NAI4.5 人种权重并保存锁定直播词条' : '已保存并锁定本场直播 NAI4.5 提示词');
     return;
   }
   if (act === 'live-gen-img') {
@@ -3253,6 +3343,98 @@ async function handleAction(el) {
     }
     return;
   }
+  if (act === 'deduce-clear-expanded') {
+    try {
+      const res = clearDeduceExpanded(el.dataset.mode || null);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已删除整套展开细纲${res.clearedGuide ? '并关闭悬浮引导' : ''}！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'deduce-clear-routes') {
+    try {
+      const res = clearDeduceRoutes(el.dataset.mode || null);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已清空全部推演路线（共 ${res.clearedCount} 条）${res.clearedGuide ? '并关闭悬浮引导' : ''}！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'intel-delete-offline') {
+    try {
+      const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+      deleteIntelOfflineBriefing(key);
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已删除【${key}】离线生活简报！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'intel-delete-sandtable') {
+    try {
+      const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+      const res = deleteIntelSandtable(key);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已删除【${key}】第1层战略沙盘${res.clearedExpanded ? '及已展开细纲' : ''}！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'intel-delete-phase-plan') {
+    try {
+      const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+      const pIdx = Number(el.dataset.idx) || 0;
+      const res = deleteIntelPhaseSessions(key, pIdx);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已清空阶段 ${pIdx + 1} 第2层场次列表${res.clearedExpanded ? '及对应细纲' : ''}！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'intel-delete-session-exp') {
+    try {
+      const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+      const pIdx = Number(el.dataset.pidx) || 0;
+      const sIdx = Number(el.dataset.sidx) || 0;
+      const res = deleteIntelSessionExpansion(key, pIdx, sIdx);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已删除阶段 ${pIdx + 1} · 场次 ${sIdx + 1} 的第3层展开细纲！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
+  if (act === 'intel-delete-session') {
+    try {
+      const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+      const pIdx = Number(el.dataset.pidx) || 0;
+      const sIdx = Number(el.dataset.sidx) || 0;
+      const res = deleteIntelSessionItem(key, pIdx, sIdx);
+      renderGuideHud();
+      if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+      if (ui.open) await renderScreen({ force: true });
+      showToast(`已删除场次「${res.removedTitle}」！`);
+    } catch (e) {
+      showToast(`${e.message || e}`);
+    }
+    return;
+  }
   if (act === 'deduce-delete-stage' || act === 'deduce-delete-batch' || act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch') {
     try {
       const fromGuide = act === 'deduce-guide-delete-stage' || act === 'deduce-guide-delete-batch';
@@ -3847,6 +4029,22 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'wd-recalc-anchor-nai' || act === 'wd-recalc-cur-nai' || act === 'wd-recalc-item-nai' || act === 'wd-recalc-mix-nai') {
+    const nm = el.dataset.name || '';
+    const itemId = el.dataset.id || '';
+    const kind = act === 'wd-recalc-anchor-nai' ? 'anchor'
+      : (act === 'wd-recalc-item-nai' ? 'item' : (act === 'wd-recalc-mix-nai' ? 'mix' : 'cur'));
+    const dmg = !!ui.wardrobePreviewWithDamage;
+    const fresh = await recalcWardrobeNaiPrompt(nm, kind, itemId, dmg);
+    const targetId = kind === 'anchor' ? 'dp-wd-ed-anchor-nai'
+      : (kind === 'item' ? `dp-wd-item-prompt-${itemId}` : (kind === 'mix' ? 'dp-wd-mix-prompt-box' : 'dp-wd-cur-prompt-box'));
+    const ta = document.getElementById(targetId);
+    if (ta) ta.value = fresh;
+    showToast(kind === 'anchor'
+      ? `已按【${nm || '角色'}】真实五官体型本地重算内置锚点词并同步锁定！`
+      : `已按【${nm || '角色'}】最新特征本地重算生图提示词！`);
+    return;
+  }
   if (act === 'wd-save-char-meta' || act === 'wd-save-char-meta-mvu') {
     const nm = el.dataset.name || '';
     if (!nm) return;
@@ -3860,6 +4058,9 @@ async function handleAction(el) {
       naiPrompt: document.getElementById('dp-wd-ed-anchor-nai')?.value ?? undefined
     };
     const res = await saveCharacterManualEdits(nm, patch, syncMvu);
+    if (patch.naiPrompt && String(patch.naiPrompt).trim()) {
+      await syncCharacterNaiEverywhere(nm, patch.naiPrompt, { asOverride: true });
+    }
     ui.wdEditChar = false;
     showToast(res.syncedMvu
       ? `已保存【${nm}】角色介绍与内置锚点 NAI 词并同步 MVU！`

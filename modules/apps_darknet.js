@@ -231,7 +231,7 @@ export function renderBountyApp(ui) {
       const arc = stPhone.characterArchive?.[t.目标] || null;
       const p = t.目标档案 || (sd.暗网情报库 && sd.暗网情报库[t.目标]) || {};
       const relProfiles = Array.isArray(t.相关人员档案) ? t.相关人员档案 : [];
-      const targetNai = ensureCrossoverTagInPrompt(p.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
+      const targetNai = ensureCrossoverTagInPrompt(arc?.userOverrides?.naiPrompt || p.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
         name: t.目标 || '',
         raceLabel: p.血统人种 || '',
         body: p.身材体型 || '',
@@ -281,9 +281,12 @@ export function renderBountyApp(ui) {
               </div>` : ''}
 
             <div class="dp-kv" style="margin-top:7px;border-color:rgba(244,114,182,0.32)">
-              <div class="dp-row" style="justify-content:space-between;margin-bottom:5px">
+              <div class="dp-row" style="justify-content:space-between;margin-bottom:5px;gap:5px">
                 <b style="color:#f9a8d4">核心目标生图提示词 (NAI v4.5)</b>
-                <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="bounty-weight-nai" data-idx="${bIdx}" data-race="${esc(p.血统人种 || '')}">+人种加权</button>
+                <div class="dp-row" style="gap:4px">
+                  <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10px" data-act="bounty-recalc-nai" data-idx="${bIdx}" data-title="${esc(title)}" data-name="${esc(t.目标 || '')}">${ico('refresh')}本地重算</button>
+                  <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="bounty-weight-nai" data-idx="${bIdx}" data-race="${esc(p.血统人种 || '')}">+人种加权</button>
+                </div>
               </div>
               <textarea class="dp-textarea" id="dp-bounty-nai-${bIdx}" style="min-height:66px;font-size:11px;font-family:monospace">${esc(targetNai)}</textarea>
               <div class="dp-row" style="margin-top:6px;gap:6px">
@@ -309,7 +312,7 @@ export function renderBountyApp(ui) {
                   const rArc = (stPhone.characterArchive && stPhone.characterArchive[rName]) || {};
                   const rMvu = (sd.魔导士 && sd.魔导士[rName]) || null;
                   const rInMvu = !!rMvu;
-                  const rNai = rp.生图提示词 ? ensureCrossoverTagInPrompt(rp.生图提示词, rName) : (rArc.naiPrompt || '');
+                  const rNai = ensureCrossoverTagInPrompt(rArc.userOverrides?.naiPrompt || rp.生图提示词 || rArc.naiPrompt || '', rName);
                   const rCombat = rp.战斗职业 || rp.combatClass || rMvu?.战斗职业 || rArc.combatClass || '';
                   const rOrigin = rp.出身 || rp.origin || rMvu?.出身 || rArc.origin || '';
                   const rFamily = rp.家族名 || rp.familyName || rMvu?.家族名 || rArc.familyName || '';
@@ -334,6 +337,7 @@ export function renderBountyApp(ui) {
                         ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="bounty-gen-rel-img" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
+                          <button class="dp-btn gold sm" data-act="bounty-recalc-rel-nai" data-title="${esc(title)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('refresh')}本地重算</button>
                           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
                           <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? `${ico('refresh')}同步MVU` : '+ 填入MVU'}</button>
                           ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
@@ -978,7 +982,7 @@ export function renderIntelApp(ui) {
         return `<div style="flex:0 0 auto">${avatarHtml(charNm, '', sizeCls)}</div>`;
       };
       const arc = stPhone.characterArchive?.[nm] || null;
-      const intelNai = ensureCrossoverTagInPrompt(d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
+      const intelNai = ensureCrossoverTagInPrompt(arc?.userOverrides?.naiPrompt || d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
         name: nm,
         raceLabel: d.血统人种 || '',
         body: d.身材体型 || '',
@@ -1042,9 +1046,12 @@ export function renderIntelApp(ui) {
           ${d.隐秘弱点与背景 ? `<div><b>背景与弱点：</b>${esc(d.隐秘弱点与背景)}</div>` : ''}
         </div>
         <div class="dp-kv" style="margin-top:7px;border-color:rgba(167,139,250,0.34)">
-          <div class="dp-row" style="justify-content:space-between;margin-bottom:5px">
+          <div class="dp-row" style="justify-content:space-between;margin-bottom:5px;gap:5px">
             <b style="color:#ddd6fe">NAI v4.5 生图提示词（可直接微调后生图）</b>
-            <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="intel-weight-nai" data-idx="${iIdx}" data-race="${esc(d.血统人种 || '')}">+人种加权</button>
+            <div class="dp-row" style="gap:4px">
+              <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10px" data-act="intel-recalc-nai" data-idx="${iIdx}" data-name="${esc(nm)}">${ico('refresh')}本地重算</button>
+              <button class="dp-btn sm" style="padding:2px 7px;font-size:10px" data-act="intel-weight-nai" data-idx="${iIdx}" data-race="${esc(d.血统人种 || '')}">+人种加权</button>
+            </div>
           </div>
           <textarea class="dp-textarea" id="dp-intel-nai-${iIdx}" style="min-height:66px;font-size:11px;font-family:monospace">${esc(intelNai)}</textarea>
           <div class="dp-row" style="margin-top:6px;gap:6px">
@@ -1069,7 +1076,7 @@ export function renderIntelApp(ui) {
                   const rArc = (stPhone.characterArchive && stPhone.characterArchive[rName]) || {};
                   const rMvu = (sd.魔导士 && sd.魔导士[rName]) || null;
                   const rInMvu = !!rMvu;
-                  const rNai = rp.生图提示词 ? ensureCrossoverTagInPrompt(rp.生图提示词, rName) : (rArc.naiPrompt || '');
+                  const rNai = ensureCrossoverTagInPrompt(rArc.userOverrides?.naiPrompt || rp.生图提示词 || rArc.naiPrompt || '', rName);
                   const rCombat = rp.战斗职业 || rp.combatClass || rMvu?.战斗职业 || rArc.combatClass || '';
                   const rOrigin = rp.出身 || rp.origin || rMvu?.出身 || rArc.origin || '';
                   const rFamily = rp.家族名 || rp.familyName || rMvu?.家族名 || rArc.familyName || '';
@@ -1094,6 +1101,7 @@ export function renderIntelApp(ui) {
                         ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
+                          <button class="dp-btn gold sm" data-act="intel-recalc-rel-nai" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('refresh')}本地重算</button>
                           <button class="dp-btn sm" data-act="archive-open-char" data-name="${esc(rName)}">${ico('archive')}档案</button>
                           <button class="dp-btn ${rInMvu ? 'violet' : 'emerald'} sm" data-act="archive-push-mvu" data-name="${esc(rName)}">${rInMvu ? `${ico('refresh')}同步MVU` : '+ 填入MVU'}</button>
                           ${rInMvu ? `<button class="dp-btn danger sm" data-act="archive-remove-mvu" data-name="${esc(rName)}">${ico('trash')}删MVU</button>` : ''}
@@ -1814,15 +1822,28 @@ export async function generateIntelPortrait(name, customPrompt = '') {
     }
   }
 
-  const rawPrompt = (customPrompt && String(customPrompt).trim())
+  const overrideNai = arc?.userOverrides?.naiPrompt || '';
+  const hasCustom = !!(customPrompt && String(customPrompt).trim());
+  const rawPrompt = (hasCustom ? String(customPrompt).trim() : '')
+    || overrideNai
     || (arc && arc.naiPrompt)
     || (info && info.生图英文提示词)
     || bountyPrompt
     || buildCharacterNaiFromWorldbook({ name });
-  const prompt = applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || bountyRace || ''}`, name);
+  const prompt = ensureCrossoverTagInPrompt(
+    applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || bountyRace || ''}`, name),
+    name
+  );
   const res = await generateViaChatu8(prompt, { target: name, tag: '人物档案立绘' });
   if (res && res.id) {
-    upsertCharacterArchive({ name, avatarId: res.id, photoIds: [res.id], naiPrompt: prompt });
+    const patch = { name, avatarId: res.id, photoIds: [res.id] };
+    if (hasCustom) {
+      patch.naiPrompt = prompt;
+      patch.userOverrides = { ...(arc?.userOverrides && typeof arc.userOverrides === 'object' ? arc.userOverrides : {}), naiPrompt: prompt };
+    } else if (!overrideNai && !(arc && arc.naiPrompt)) {
+      patch.naiPrompt = prompt;
+    }
+    upsertCharacterArchive(patch);
     setCharacterAvatarFromImage(name, res.id);
   }
   return res;

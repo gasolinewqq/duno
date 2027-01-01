@@ -9,9 +9,9 @@ import {
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt } from './worldbook.js';
+import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, buildCharacterNaiFromWorldbook } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
-import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket } from './apps_archive.js';
+import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket, syncCharacterNaiEverywhere } from './apps_archive.js';
 
 const LIVE_THEMES = [
   { tag: '丝袜足控专场', scene: 'dim neon pink bedroom, sitting on velvet sofa, close up legs in glossy pantyhose, seductive teasing pose, livestream camera angle', title: '深夜油亮丝袜足尖挑逗私播' },
@@ -149,6 +149,7 @@ export function renderLiveApp() {
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;font-family:sans-serif;gap:6px;flex-wrap:wrap">
             <b style="color:#fde68a">NovelAI V4.5 (N5) 提示词（可编辑）</b>
             <div class="dp-row" style="gap:5px">
+              <button class="dp-btn gold sm" data-act="live-recalc-nai" data-id="${active.id}">${ico('refresh')}本地重算</button>
               <button class="dp-btn gold sm" data-act="live-api-nai5" data-id="${active.id}">${ico('spark')}API按人设重写N5词</button>
               <button class="dp-btn sm" data-act="live-weight-nai" data-id="${active.id}" data-race="${esc(`${active.raceLabel || ''} ${active.skin || ''}`)}">人种加权</button>
               <button class="dp-btn emerald sm" data-act="live-save-nai" data-id="${active.id}">保存</button>
@@ -518,6 +519,32 @@ export async function apiLiveAction(roomId, cost, actionText) {
   return room;
 }
 
+export async function recalcLiveRoomNaiPrompt(roomId) {
+  const st = loadPhoneState();
+  const room = (st.liveRooms || []).find(r => r.id === roomId);
+  if (!room) throw new Error('直播间不存在');
+  const unified = collectUnifiedCharacters().find(c => c && c.name === room.streamer);
+  const baseChar = {
+    ...(unified || {}),
+    name: room.streamer,
+    age: room.age || unified?.age || '',
+    rank: room.rank || unified?.rank || '',
+    role: room.role || unified?.role || '',
+    raceLabel: room.raceLabel || unified?.raceLabel || '',
+    skin: room.skin || unified?.skin || '',
+    body: room.body || unified?.body || '',
+    faceHair: room.faceHair || unified?.faceHair || '',
+    outfit: room.outfit || unified?.outfit || ''
+  };
+  const freshBase = buildCharacterNaiFromWorldbook(baseChar);
+  const themeScene = LIVE_THEMES.find(t => t.tag === room.themeTag)?.scene || 'livestream camera angle, neon dim lighting, seductive gaze at camera';
+  const fresh = applyRaceWeightsToPrompt(`${freshBase}, ${themeScene}`, `${baseChar.raceLabel} ${baseChar.skin}`, room.streamer);
+  room.naiPrompt = fresh;
+  savePhoneState(st);
+  await syncCharacterNaiEverywhere(room.streamer, fresh, { asOverride: true, skipLiveRooms: true });
+  return fresh;
+}
+
 export async function apiRegenerateLiveRoomNai5(roomId) {
   const st = loadPhoneState();
   const room = (st.liveRooms || []).find(r => r.id === roomId);
@@ -545,7 +572,11 @@ export async function apiRegenerateLiveRoomNai5(roomId) {
   const next = applyRaceWeightsToPrompt(rawNai, `${room.raceLabel || ''} ${room.skin || ''}`, room.streamer);
   room.naiPrompt = next;
   savePhoneState(st);
-  upsertCharacterArchive({ name: room.streamer, naiPrompt: next, nai5ApiAt: Date.now() });
+  await syncCharacterNaiEverywhere(room.streamer, next, {
+    asOverride: true,
+    skipLiveRooms: true,
+    extraArchivePatch: { nai5ApiAt: Date.now() }
+  });
   return next;
 }
 
@@ -553,18 +584,31 @@ export async function generateLiveRoomImage(roomId, customPrompt = '') {
   const st = loadPhoneState();
   const room = (st.liveRooms || []).find(r => r.id === roomId);
   if (!room) throw new Error('直播间不存在');
-  if (customPrompt && String(customPrompt).trim()) {
+  const hasCustom = !!(customPrompt && String(customPrompt).trim());
+  const arc = st.characterArchive?.[room.streamer] || null;
+  if (hasCustom) {
     room.naiPrompt = sanitizeNai45Tags(customPrompt);
   }
-  const prompt = applyRaceWeightsToPrompt(room.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting', `${room.raceLabel || ''} ${room.faceHair || ''}`, room.streamer);
+  const baseRaw = room.naiPrompt || arc?.userOverrides?.naiPrompt || arc?.naiPrompt || '1girl, solo, very aesthetic, masterpiece, no text, livestream, neon dim lighting';
+  const prompt = applyRaceWeightsToPrompt(baseRaw, `${room.raceLabel || ''} ${room.faceHair || ''}`, room.streamer);
   const rec = await generateViaChatu8(prompt, { target: room.streamer, tag: '夜场直播(NAI v4.5)' });
   if (rec && rec.id) {
     room.lastImgId = rec.id;
     if (!room.coverImgId) room.coverImgId = rec.id;
     if (!Array.isArray(room.imgIds)) room.imgIds = [];
     if (!room.imgIds.includes(rec.id)) room.imgIds.push(rec.id);
+    if (hasCustom) room.naiPrompt = prompt;
     savePhoneState(st);
-    upsertCharacterArchive({ name: room.streamer, avatarId: rec.id, photoIds: [rec.id], naiPrompt: prompt });
+    if (hasCustom) {
+      await syncCharacterNaiEverywhere(room.streamer, prompt, { asOverride: true, skipLiveRooms: true });
+    } else if (!arc?.naiPrompt) {
+      await syncCharacterNaiEverywhere(room.streamer, prompt, { asOverride: false, skipLiveRooms: true });
+    }
+    upsertCharacterArchive({
+      name: room.streamer,
+      avatarId: rec.id,
+      photoIds: [rec.id]
+    });
   }
   return rec;
 }
