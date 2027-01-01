@@ -191,13 +191,11 @@ export async function generateViaChatu8(prompt, meta = {}) {
 
   const dataUrl = await new Promise((resolve, reject) => {
     let settled = false;
-    let timer = null;
     const cleanup = () => {
       try {
         if (typeof es.removeListener === 'function') es.removeListener('generate-image-response', onResp);
         else if (typeof es.off === 'function') es.off('generate-image-response', onResp);
       } catch {}
-      if (timer) clearTimeout(timer);
     };
     const onResp = async (res) => {
       if (settled || !res || String(res.id || '') !== reqId) return;
@@ -214,12 +212,6 @@ export async function generateViaChatu8(prompt, meta = {}) {
       }
     };
     es.on('generate-image-response', onResp);
-    timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(new Error('智绘姬生图超时（120秒），请检查智绘姬面板日志'));
-    }, 120000);
 
     try {
       const emitBody = negPrompt

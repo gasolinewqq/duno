@@ -1,12 +1,11 @@
 // Independent Direct-Browser OpenAI-Compatible API Engine
-// (Zero SillyTavern Server Proxy in Direct Mode · SSE Streaming + Non-SSE Fallback · Gemini/Claude Role Sanitizer · Option-C Layered Jailbreak · 180s Timeout)
+// (Zero SillyTavern Server Proxy in Direct Mode · SSE Streaming + Non-SSE Fallback · Gemini/Claude Role Sanitizer · Option-C Layered Jailbreak · No Auto Timeout)
 
 import { loadConfig, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL } from './storage.js';
 import { getTH, getSTContext } from './mvu.js';
 import { getSelectedContextForAPI } from './worldbook.js';
 
 const ACU_FETCH_MARK = Symbol.for('acu.internal-generation-fetch');
-const API_TIMEOUT_MS = 180000;
 
 let _activeAbort = null;
 
@@ -253,7 +252,6 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
   abortActiveRequest();
   const controller = new AbortController();
   _activeAbort = controller;
-  const timeoutId = setTimeout(() => { try { controller.abort(); } catch {} }, API_TIMEOUT_MS);
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
@@ -290,10 +288,9 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
     }
     return trimmed;
   } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('请求已中止或超时（180秒）');
+    if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
     throw new Error(explainApiError(err?.message || String(err)));
   } finally {
-    clearTimeout(timeoutId);
     if (_activeAbort === controller) _activeAbort = null;
   }
 }
@@ -316,7 +313,6 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
   abortActiveRequest();
   const controller = new AbortController();
   _activeAbort = controller;
-  const timeoutId = setTimeout(() => { try { controller.abort(); } catch {} }, API_TIMEOUT_MS);
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
@@ -407,10 +403,9 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
     }
     return trimmed;
   } catch (err) {
-    if (err && err.name === 'AbortError') throw new Error('请求已中止或超时（180秒）');
+    if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
     throw new Error(explainApiError(err?.message || String(err)));
   } finally {
-    clearTimeout(timeoutId);
     if (_activeAbort === controller) _activeAbort = null;
   }
 }
