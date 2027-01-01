@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 21;
+export const DEFAULT_PROMPTS_VERSION = 22;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -332,7 +332,7 @@ ${CHAR_YAML_CORE_RULES}
 你的任务是将输入的台本/正文/120帧细纲，先进行角色DNA与连续状态规划，再精确转译为 NovelAI V5 可直接出图的多页分镜提示词！
 
 【核心铁律】
-1. **严格锚定输入人物外观与当前状态**：认真读取世界书、MVU 实时衣着（丝袜破损阶段/高跟/半透纱衣/长手套/纯阳改造特征）与角色DNA，同一角色跨页跨格发色发型、瞳色、人种体型、衣物破损位置绝对不可串位！
+1. **严格锚定人物核心识别特征（发色+发色工艺+发型+发饰/眼镜+瞳色）与实时衣着**：认真读取角色定妆一致性锁、世界书与 MVU 外观；尤其是**发色工艺（挑染/双色内层染/渐变/发尾挑染/挂耳染，如 streaked hair / inner hair dye / colored tips / gradient hair / two-tone hair）**、**固定发型结构（发髻/双马尾/姬发式/波浪卷发等）**与**标志发饰/眼镜/瞳色**，每一页每一个可见该角色的 @character 槽位都必须完整准确写出，绝对不可漏掉挑染渐变或随意改发型导致人物撞脸串位！衣着则优先以本轮选中正文描写为准，正文未提时沿用 MVU 实时衣着（含丝袜破损阶段）。
 2. **严格遵守指定的【色彩】【分镜流派】【分级】【页数】【对白语言】契约**：
    - 若为【黑白脱色】：禁止写 concrete color（如 pink/red/blue/blonde），所有发色衣物场景改为 black/white/gray/dark/light 灰阶，每页 @page 必须带 monochrome, greyscale, screentone；
    - 若为【全彩漫画】：继承人物设定固有发色瞳色衣着颜色，每页 @page 写 full color 与光源光影；

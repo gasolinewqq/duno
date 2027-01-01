@@ -123,12 +123,15 @@ export function collectUnifiedCharacters() {
     const ap = (m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
     const bd = (m.体型 && typeof m.体型 === 'object') ? m.体型 : {};
     const ps = (m.性格 && typeof m.性格 === 'object') ? m.性格 : {};
+    const validAp = (v) => { const s = String(v || '').trim(); return (s && s !== '待初始化' && s !== '无') ? s : ''; };
+    const hairCraft = validAp(ap.发色工艺);
     const mvuFace = m.容貌 || m.五官肌发 || m.外貌 || [
-      ap.面部气质 ? `气质:${ap.面部气质}` : '',
-      ap.发型 ? `发型:${ap.发型}` : '',
-      ap.发色 ? `发:${ap.发色}` : '',
-      ap.瞳色 ? `眸:${ap.眼型 || ''}/${ap.瞳色}` : '',
-      ap.肤色 ? `肤:${ap.肤色}${ap.肌肤质感 ? '·' + ap.肌肤质感 : ''}` : ''
+      validAp(ap.面部气质) ? `气质:${ap.面部气质}` : '',
+      validAp(ap.发型) ? `发型:${ap.发型}` : '',
+      validAp(ap.发色) ? `发:${ap.发色}${hairCraft && hairCraft !== '纯色' ? `（工艺:${hairCraft}）` : ''}` : '',
+      validAp(ap.瞳色) ? `眸:${validAp(ap.眼型) ? ap.眼型 + '/' : ''}${ap.瞳色}` : '',
+      validAp(ap.肤色) ? `肤:${ap.肤色}${validAp(ap.肌肤质感) ? '·' + ap.肌肤质感 : ''}` : '',
+      validAp(ap.记忆点) ? `特征:${ap.记忆点}` : ''
     ].filter(Boolean).join(' · ');
     const mvuAge = m.年龄 != null ? `${String(m.年龄).replace(/岁$/, '')}岁` : '';
     const mvuRace = m.出身 || m.血统人种 || m.血统 || m.种族 || '';
@@ -137,11 +140,16 @@ export function collectUnifiedCharacters() {
       bd.三围 || '',
       (bd.罩杯 || bd.臀级 || bd.身材模板) ? `（${bd.罩杯 || '?'}杯/${bd.臀级 || '?'}级臀·${bd.身材模板 || ''}）` : ''
     ].filter(Boolean).join(' · ') || m.身材 || m.身材体型 || '';
+    const shawlStr = validAp(ap.外搭薄纱披肩材质) || validAp(ap.外搭薄纱披肩颜色) ? `披肩:${validAp(ap.外搭薄纱披肩颜色)}${validAp(ap.外搭薄纱披肩材质)}${validAp(ap.外搭薄纱披肩搭法) ? '(' + ap.外搭薄纱披肩搭法 + ')' : ''}` : '';
+    const cardiStr = validAp(ap.外搭轻薄真丝开衫材质) || validAp(ap.外搭轻薄真丝开衫颜色) ? `开衫:${validAp(ap.外搭轻薄真丝开衫颜色)}${validAp(ap.外搭轻薄真丝开衫材质)}` : '';
     const mvuOutfit = m.衣着 || m.着装 || [
-      ap.上衣款式 ? `上衣:${ap.上衣款式}` : '',
-      (ap.丝袜颜色 || ap.丝袜款型) ? `丝袜:${ap.丝袜颜色 || ''}${ap.丝袜材质质感 || ''}${ap.丝袜款型 || ''}` : '',
-      ap.手套款型 ? `手套:${ap.手套颜色 || ''}${ap.手套款型}` : '',
-      ap.高跟款式 ? `鞋:${ap.高跟款式}(${ap.高跟跟高cm || 10}cm)` : ''
+      validAp(ap.上衣款式) ? `上衣:${ap.上衣款式}` : '',
+      shawlStr,
+      cardiStr,
+      validAp(ap.内裤款式) ? `内裤:${ap.内裤款式}` : '',
+      (validAp(ap.丝袜颜色) || validAp(ap.丝袜款型)) ? `丝袜:${validAp(ap.丝袜颜色)}${validAp(ap.丝袜材质质感)}${validAp(ap.丝袜款型)}` : '',
+      validAp(ap.手套款型) ? `手套:${validAp(ap.手套颜色)}${ap.手套款型}` : '',
+      validAp(ap.高跟款式) ? `鞋:${ap.高跟款式}(${ap.高跟跟高cm || 10}cm)` : ''
     ].filter(Boolean).join(' · ');
     const mvuMeikiParts = [
       ps.名器类型 ? `屄主:${ps.名器类型}` : '',

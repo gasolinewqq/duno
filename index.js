@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.7.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.7.1 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -691,7 +691,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.7.0</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.7.1</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -4615,7 +4615,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.7.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.7.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4961,7 +4961,7 @@ function mountDarkPhone() {
         }
         if (t.id === 'dp-comic-charlock-on') {
           saveComicDraft({ charLockEnabled: !!t.checked });
-          showToast(t.checked ? '已开启角色定妆一致性锁（发色/同色阴毛/MVU衣着）' : '已关闭角色定妆锁');
+          showToast(t.checked ? '已开启角色定妆一致性锁（发色+挑染工艺+发型+同色阴毛）' : '已关闭角色定妆锁');
           await renderScreen({ force: true });
           return;
         }
@@ -5149,6 +5149,13 @@ function mountDarkPhone() {
         } else if (e.target.classList && e.target.classList.contains('dp-comic-custom-inp')) {
           const k = e.target.dataset.key;
           if (k) saveComicDraft({ [k]: e.target.value || '' }, { defer: true });
+        } else if (e.target.classList && e.target.classList.contains('dp-comic-charlock-inp')) {
+          const nm = e.target.dataset.name;
+          if (nm) {
+            const d = getComicDraft();
+            const nextLocks = { ...(d.charLocks || {}), [nm]: e.target.value || '' };
+            saveComicDraft({ charLocks: nextLocks }, { defer: true });
+          }
         } else if (e.target.classList && (e.target.classList.contains('dp-comic-pg-prompt') || e.target.classList.contains('dp-comic-pg-neg'))) {
           const epId = e.target.dataset.id;
           const idx = Number(e.target.dataset.idx);
@@ -5419,7 +5426,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.7.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.7.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
