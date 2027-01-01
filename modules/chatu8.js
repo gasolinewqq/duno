@@ -151,6 +151,51 @@ export function getChatu8ActivePresetInfo() {
   };
 }
 
+export function listChatu8Presets() {
+  const ctx = getSTContext();
+  const extCfg = ctx && ctx.extensionSettings && (ctx.extensionSettings['st-chatu8'] || ctx.extensionSettings.chatu8);
+  if (!extCfg || typeof extCfg !== 'object') {
+    return { connected: false, mode: '', activePresetName: '', presets: [] };
+  }
+  const mode = String(extCfg.mode || 'novelai');
+  const yusheKey = 'yusheid_' + mode;
+  const activePresetName = String(extCfg[yusheKey] || extCfg.yusheid_novelai || '默认');
+  const yusheMap = extCfg.yushe && typeof extCfg.yushe === 'object' ? extCfg.yushe : {};
+  const presets = Object.entries(yusheMap)
+    .filter(([name, obj]) => name && obj && typeof obj === 'object')
+    .map(([name, obj]) => ({
+      name,
+      fixedPrompt: String(obj.fixedPrompt || '').trim(),
+      fixedPromptEnd: String(obj.fixedPrompt_end || '').trim(),
+      negativePrompt: String(obj.negativePrompt || '').trim()
+    }));
+  return { connected: true, mode, activePresetName, presets };
+}
+
+export function switchChatu8ActivePreset(presetName) {
+  const target = String(presetName || '').trim();
+  if (!target) return false;
+  const ctx = getSTContext();
+  const extCfg = ctx && ctx.extensionSettings && (ctx.extensionSettings['st-chatu8'] || ctx.extensionSettings.chatu8);
+  if (!extCfg || typeof extCfg !== 'object') return false;
+  const yusheMap = extCfg.yushe && typeof extCfg.yushe === 'object' ? extCfg.yushe : {};
+  if (!(target in yusheMap)) return false;
+  const mode = String(extCfg.mode || 'novelai');
+  extCfg['yusheid_' + mode] = target;
+  if (mode === 'novelai') extCfg.yusheid_novelai = target;
+  try {
+    if (typeof document !== 'undefined') {
+      const sel = document.getElementById('yusheid_' + mode) || document.getElementById('yusheid_novelai');
+      if (sel && sel.value !== target) {
+        sel.value = target;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
+  } catch {}
+  try { if (typeof ctx.saveSettingsDebounced === 'function') ctx.saveSettingsDebounced(); } catch {}
+  return true;
+}
+
 async function normalizeToDataUrl(imageData) {
   if (!imageData || typeof imageData !== 'string') return null;
   if (imageData.startsWith('data:')) return imageData;

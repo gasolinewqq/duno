@@ -603,6 +603,16 @@ export function buildMainPromptSyncPreview(sd) {
     }
   }
 
+  const activeRigs = Object.entries(st.cadRigs || {}).filter(([, r]) => r && r.active && Array.isArray(r.slots) && r.slots.some(s => s && s.on && Number(s.level) > 0));
+  if (activeRigs.length) {
+    lines.push(`\n【多部位情趣玩具远程穿戴中控（实时持续生效 · 正文须自然描写她在公开/日常中强忍高潮、丝袜湿透与母猪脸忍耐反差）】`);
+    for (const [nm, rig] of activeRigs.slice(0, 6)) {
+      const activeSlots = rig.slots.filter(s => s && s.on && Number(s.level) > 0);
+      const desc = activeSlots.map(s => `${s.label} Lv.${s.level}(${s.wave || '持续'})`).join(' + ');
+      lines.push(`- ${nm}：正在穿戴运行【${desc}】${rig.note ? `（遥控指示：${rig.note}）` : ''}`);
+    }
+  }
+
   const notes = (sd.暗网终端同步 && Array.isArray(sd.暗网终端同步.密聊摘要)) ? sd.暗网终端同步.密聊摘要.filter(Boolean) : [];
   if (notes.length) {
     lines.push(`\n【里·樱华暗网手机近期密聊/遥控记录（正文可自然衔接）】`);

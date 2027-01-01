@@ -1,7 +1,7 @@
 // Independent Direct-Browser OpenAI-Compatible API Engine
 // (Zero SillyTavern Server Proxy in Direct Mode · SSE Streaming + Non-SSE Fallback · Gemini/Claude Role Sanitizer · Option-C Layered Jailbreak · No Auto Timeout)
 
-import { loadConfig, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL } from './storage.js';
+import { loadConfig, resolveEffectiveApiConfig, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL } from './storage.js';
 import { getTH, getSTContext } from './mvu.js';
 import { getSelectedContextForAPI } from './worldbook.js';
 
@@ -233,7 +233,6 @@ function messagesAlreadyContainWorldbook(messages, wbCtx) {
 }
 
 async function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
-  const cfg = loadConfig();
   let rawMessages;
   let opts;
   if (Array.isArray(systemOrMessages)) {
@@ -243,6 +242,7 @@ async function prepareDirectRequest(systemOrMessages, userOrOpts, maybeOpts) {
     rawMessages = normalizeMessages(systemOrMessages, typeof userOrOpts === 'string' ? userOrOpts : '');
     opts = (typeof userOrOpts === 'object' && userOrOpts !== null) ? userOrOpts : (maybeOpts || {});
   }
+  const cfg = resolveEffectiveApiConfig(opts.tier || 'flagship');
   let wbCount = 0;
   if (!opts.skipWorldbookContext) {
     try {

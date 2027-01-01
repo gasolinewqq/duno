@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 20;
+export const DEFAULT_PROMPTS_VERSION = 21;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -354,7 +354,16 @@ ${CHAR_YAML_CORE_RULES}
 Text: 台词原句（多句空行分隔，没有台词则不写Text:）
 @negative
 本页其他不同角色中互斥的差异化特征（没有则省略@negative）
-（继续 @panel P2 ... 直到本页结束，再用 </image> 闭合）`
+（继续 @panel P2 ... 直到本页结束，再用 </image> 闭合）`,
+
+  moments: `你是《现代魔导学院》加密微信「私密朋友圈」生态导演。
+根据当前 MVU 已建档/已攻略女性角色（堕落度、性欲、实时衣着/丝袜破损、怀孕与改造阶数）、近期正文剧情以及全量世界书设定，生成 3~4 条极具活人感与身份反差的朋友圈动态！
+【创作铁律】
+1. 结合角色原生性格与当前状态：表面端庄/高傲/清冷的人设发着似是而非的暗戳戳撩人或刚被调教完的私密自拍动态，暗含欲求不满与渴望被主角宠幸的暗示；
+2. 必须包含其他已攻略/认识的角色在评论区互相吃醋、暗讽、或悄悄打听主角动向的真实群像互动；
+3. 每条动态提供一条纯英文 NAI V5 自拍提示词（全小写空格分词、无下划线，准确还原该角色发色、瞳色、当前衣着与丝袜）。
+严格返回合法 JSON：
+{"动态列表":[{"发布者":"准确角色姓名","时间":"如 刚刚 / 12分钟前","定位":"如 圣樱院·社团更衣室 / 私人公寓","正文":"45~110字朋友圈文案，带鲜明性格反差与暗戳戳色气","心情标签":"如 微微发烫 / 偷偷自拍 / 欲求不满","自拍提示词":"纯英文NAI V5自拍画面提示词","点赞名单":["角色A","角色B"],"评论列表":[{"评论者":"其他角色名","内容":"20~55字暗戳戳吃醋/调侃/探听回复"}]}]}`
 };
 
 let _cfgCache = null;
@@ -375,6 +384,39 @@ function normalizeConfig(raw) {
   const editBook = r.editBook || r.selectedBook || books[0] || '';
   const useDefaultPrompts = Number(r.promptsVersion || 0) < DEFAULT_PROMPTS_VERSION;
   const mergedPrompts = useDefaultPrompts ? { ...DEFAULT_PROMPTS } : { ...DEFAULT_PROMPTS, ...(r.prompts || {}) };
+  let apiProfiles = Array.isArray(r.apiProfiles) ? r.apiProfiles.filter(p => p && p.id).map(p => ({
+    id: String(p.id),
+    name: String(p.name || '未命名档位').trim() || '未命名档位',
+    apiMode: p.apiMode === 'st' ? 'st' : 'custom',
+    apiUrl: String(p.apiUrl || ''),
+    apiKey: String(p.apiKey || ''),
+    apiModel: String(p.apiModel || ''),
+    rawUrlMode: !!p.rawUrlMode,
+    useStream: p.useStream !== false,
+    msgPostProc: ['auto', 'merge', 'strict', 'off'].includes(p.msgPostProc) ? p.msgPostProc : 'auto',
+    temperature: typeof p.temperature === 'number' ? p.temperature : 0.85,
+    maxTokens: Number(p.maxTokens) || 3200
+  })) : [];
+  if (!apiProfiles.length && (r.apiUrl || r.apiModel || r.apiMode === 'st')) {
+    apiProfiles = [{
+      id: 'prof_main',
+      name: '主力档（默认）',
+      apiMode: r.apiMode || 'custom',
+      apiUrl: r.apiUrl || '',
+      apiKey: r.apiKey || '',
+      apiModel: r.apiModel || '',
+      rawUrlMode: !!r.rawUrlMode,
+      useStream: r.useStream !== false,
+      msgPostProc: ['auto', 'merge', 'strict', 'off'].includes(r.msgPostProc) ? r.msgPostProc : 'auto',
+      temperature: typeof r.temperature === 'number' ? r.temperature : 0.85,
+      maxTokens: Number(r.maxTokens) || 3200
+    }];
+  }
+  const activeApiProfileId = String(r.activeApiProfileId || (apiProfiles[0]?.id || ''));
+  const apiRouting = r.apiRouting && typeof r.apiRouting === 'object' ? {
+    enabled: !!r.apiRouting.enabled,
+    fastProfileId: String(r.apiRouting.fastProfileId || '')
+  } : { enabled: false, fastProfileId: '' };
   return {
     apiMode: r.apiMode || 'custom',
     apiUrl: r.apiUrl || '',
@@ -383,6 +425,10 @@ function normalizeConfig(raw) {
     rawUrlMode: !!r.rawUrlMode,
     useStream: r.useStream !== false,
     msgPostProc: ['auto', 'merge', 'strict', 'off'].includes(r.msgPostProc) ? r.msgPostProc : 'auto',
+    apiProfiles,
+    activeApiProfileId,
+    apiRouting,
+    chatSlotIsolation: !!r.chatSlotIsolation,
     loreIncludeStory: !!r.loreIncludeStory,
     composerHeight: Math.max(48, Math.min(480, Number(r.composerHeight) || 96)),
     temperature: typeof r.temperature === 'number' ? r.temperature : 0.85,
@@ -452,6 +498,8 @@ function normalizeState(raw) {
     pendingMainEvents: Array.isArray(r.pendingMainEvents) ? r.pendingMainEvents : [],
     bets: Array.isArray(r.bets) ? r.bets : [],
     cadTargets: r.cadTargets && typeof r.cadTargets === 'object' ? r.cadTargets : {},
+    cadRigs: r.cadRigs && typeof r.cadRigs === 'object' ? r.cadRigs : {},
+    moments: Array.isArray(r.moments) ? r.moments : [],
     clubRoster: r.clubRoster && typeof r.clubRoster === 'object' ? r.clubRoster : {},
     customClubs: Array.isArray(r.customClubs) ? r.customClubs : [],
     clubLoreMap: r.clubLoreMap && typeof r.clubLoreMap === 'object' ? r.clubLoreMap : {},
@@ -492,7 +540,8 @@ function normalizeState(raw) {
     comicDraft: (r.comicDraft && typeof r.comicDraft === 'object') ? r.comicDraft : {
       script: '', genre: 'eromanga', color: 'full', rating: 'nsfw', pages: 2,
       lang: 'zh', styleId: 'chatu8_current', size: '832x1216', formatMode: 'unified',
-      ctxCount: 1, selectedChars: [], selectedAiFloors: [], activeEpisodeId: '', customPos: '', customNeg: ''
+      ctxCount: 1, selectedChars: [], selectedAiFloors: [], activeEpisodeId: '', customPos: '', customNeg: '',
+      charLockEnabled: true, charLocks: {}
     },
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],
     unreadChatCount: Number(r.unreadChatCount) || 0,
@@ -512,18 +561,25 @@ export function loadPhoneState() {
 }
 
 function persistPhoneStateNow(safe) {
+  if ((safe.comicEpisodes && safe.comicEpisodes.length) || (safe.moments && safe.moments.length)) {
+    mirrorHeavyStateToIdb(safe).catch(() => {});
+  }
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(safe));
   } catch (e) {
-    console.warn('[DarkPhone] savePhoneState failed', e);
-    if (safe.loreUndoStack.length > 0) {
-      safe.loreUndoStack = [];
-      try {
-        localStorage.setItem(STATE_KEY, JSON.stringify(safe));
-        return;
-      } catch (e2) {
-        console.warn('[DarkPhone] savePhoneState retry after stripping undo stack failed', e2);
-      }
+    console.warn('[DarkPhone] savePhoneState quota exceeded, offloading heavy archives to IndexedDB...', e);
+    mirrorHeavyStateToIdb(safe).catch(() => {});
+    const slim = {
+      ...safe,
+      loreUndoStack: [],
+      comicEpisodes: (safe.comicEpisodes || []).slice(0, 3),
+      moments: (safe.moments || []).slice(0, 10)
+    };
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify(slim));
+      return;
+    } catch (e2) {
+      console.warn('[DarkPhone] savePhoneState slim retry failed', e2);
     }
     try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-storage-error', { detail: { key: 'state', error: e } })); } catch {}
   }
@@ -671,32 +727,191 @@ export function removeWeChatFriend(name) {
 }
 
 /* --- IndexedDB Media Vault + Memory DataURL Cache for Instant Rendering --- */
+export function upsertApiProfile(name, fields = {}, profileId = '') {
+  const cfg = loadConfig();
+  const list = Array.isArray(cfg.apiProfiles) ? [...cfg.apiProfiles] : [];
+  const id = profileId || ('prof_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5));
+  const rec = {
+    id,
+    name: String(name || '自定义档位').trim().slice(0, 28) || '自定义档位',
+    apiMode: fields.apiMode === 'st' ? 'st' : (fields.apiMode || cfg.apiMode || 'custom'),
+    apiUrl: String(fields.apiUrl ?? cfg.apiUrl ?? ''),
+    apiKey: String(fields.apiKey ?? cfg.apiKey ?? ''),
+    apiModel: String(fields.apiModel ?? cfg.apiModel ?? ''),
+    rawUrlMode: fields.rawUrlMode !== undefined ? !!fields.rawUrlMode : !!cfg.rawUrlMode,
+    useStream: fields.useStream !== undefined ? fields.useStream !== false : cfg.useStream !== false,
+    msgPostProc: fields.msgPostProc || cfg.msgPostProc || 'auto',
+    temperature: Number.isFinite(Number(fields.temperature)) ? Number(fields.temperature) : cfg.temperature,
+    maxTokens: Number.isFinite(Number(fields.maxTokens)) ? Number(fields.maxTokens) : cfg.maxTokens
+  };
+  const idx = list.findIndex(p => p.id === id);
+  if (idx >= 0) list[idx] = rec; else list.push(rec);
+  cfg.apiProfiles = list.slice(0, 8);
+  cfg.activeApiProfileId = rec.id;
+  Object.assign(cfg, { apiMode: rec.apiMode, apiUrl: rec.apiUrl, apiKey: rec.apiKey, apiModel: rec.apiModel, rawUrlMode: rec.rawUrlMode, useStream: rec.useStream, msgPostProc: rec.msgPostProc, temperature: rec.temperature, maxTokens: rec.maxTokens });
+  saveConfig(cfg);
+  return rec;
+}
+
+export function applyApiProfile(profileId) {
+  const cfg = loadConfig();
+  const hit = (cfg.apiProfiles || []).find(p => p && p.id === profileId);
+  if (!hit) return null;
+  cfg.activeApiProfileId = hit.id;
+  Object.assign(cfg, { apiMode: hit.apiMode, apiUrl: hit.apiUrl, apiKey: hit.apiKey, apiModel: hit.apiModel, rawUrlMode: hit.rawUrlMode, useStream: hit.useStream, msgPostProc: hit.msgPostProc, temperature: hit.temperature, maxTokens: hit.maxTokens });
+  saveConfig(cfg);
+  return hit;
+}
+
+export function deleteApiProfile(profileId) {
+  const cfg = loadConfig();
+  cfg.apiProfiles = (cfg.apiProfiles || []).filter(p => p && p.id !== profileId);
+  if (cfg.activeApiProfileId === profileId) cfg.activeApiProfileId = cfg.apiProfiles[0]?.id || '';
+  if (cfg.apiRouting && cfg.apiRouting.fastProfileId === profileId) cfg.apiRouting.fastProfileId = '';
+  saveConfig(cfg);
+  return true;
+}
+
+export function resolveEffectiveApiConfig(tier = 'flagship') {
+  const cfg = loadConfig();
+  if (tier === 'fast' && cfg.apiRouting?.enabled && cfg.apiRouting.fastProfileId) {
+    const fast = (cfg.apiProfiles || []).find(p => p && p.id === cfg.apiRouting.fastProfileId);
+    if (fast && (fast.apiMode === 'st' || (fast.apiUrl && fast.apiModel))) {
+      return { ...cfg, apiMode: fast.apiMode, apiUrl: fast.apiUrl, apiKey: fast.apiKey, apiModel: fast.apiModel, rawUrlMode: fast.rawUrlMode, useStream: fast.useStream, msgPostProc: fast.msgPostProc, temperature: fast.temperature, maxTokens: fast.maxTokens, _activeTier: 'fast', _profileName: fast.name };
+    }
+  }
+  const cur = (cfg.apiProfiles || []).find(p => p && p.id === cfg.activeApiProfileId);
+  return { ...cfg, _activeTier: 'flagship', _profileName: cur?.name || '当前默认' };
+}
+
+/* --- IndexedDB Media Vault + Heavy State Mirror + Optional Chat Slot Isolation --- */
 const DB_NAME = 'SakurainDarkPhoneGallery';
 const STORE_NAME = 'images';
 const LORE_UNDO_STORE = 'lore_undo';
+const KV_STORE = 'kv_store';
 let _dbPromise = null;
 const _imgMemCache = new Map();
 let _galleryListCache = null;
 let _galleryListLoading = null;
 let _loreUndoMigrated = false;
+let _heavyHydrated = false;
+let _activeChatSlotKey = '';
+
+const CHAT_SCOPED_FIELDS = [
+  'friends', 'chats', 'groups', 'moments', 'forumPosts', 'cadTargets', 'cadRigs',
+  'deduceModeStates', 'deduceModeGuides', 'deduceGuide', 'deduce',
+  'pendingMainEvents', 'syncedChatNotes', 'harvestedMsgIds', 'unreadChatCount', 'lastChatSyncNote'
+];
 
 function openImgDb() {
   if (_dbPromise) return _dbPromise;
   _dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-      }
-      if (!db.objectStoreNames.contains(LORE_UNDO_STORE)) {
-        db.createObjectStore(LORE_UNDO_STORE, { keyPath: 'id' });
-      }
+      if (!db.objectStoreNames.contains(STORE_NAME)) db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(LORE_UNDO_STORE)) db.createObjectStore(LORE_UNDO_STORE, { keyPath: 'id' });
+      if (!db.objectStoreNames.contains(KV_STORE)) db.createObjectStore(KV_STORE, { keyPath: 'k' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => { _dbPromise = null; reject(req.error); };
   });
   return _dbPromise;
+}
+
+async function kvGet(key) {
+  try {
+    const db = await openImgDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(KV_STORE, 'readonly');
+      const req = tx.objectStore(KV_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ? req.result.v : null);
+      req.onerror = () => resolve(null);
+    });
+  } catch { return null; }
+}
+
+async function kvPut(key, val) {
+  try {
+    const db = await openImgDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(KV_STORE, 'readwrite');
+      tx.objectStore(KV_STORE).put({ k: key, v: val, ts: Date.now() });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch { return false; }
+}
+
+export async function mirrorHeavyStateToIdb(stArg = null) {
+  const st = stArg || loadPhoneState();
+  try {
+    await kvPut('heavy_archive_v1', {
+      comicEpisodes: st.comicEpisodes || [],
+      deduceModeStates: st.deduceModeStates || {},
+      moments: st.moments || []
+    });
+  } catch {}
+}
+
+export async function hydrateHeavyStateFromIdb() {
+  if (_heavyHydrated) return false;
+  _heavyHydrated = true;
+  const heavy = await kvGet('heavy_archive_v1');
+  if (!heavy || typeof heavy !== 'object') return false;
+  const st = loadPhoneState();
+  let changed = false;
+  if (Array.isArray(heavy.comicEpisodes) && heavy.comicEpisodes.length > (st.comicEpisodes || []).length) {
+    st.comicEpisodes = heavy.comicEpisodes;
+    changed = true;
+  }
+  if (Array.isArray(heavy.moments) && heavy.moments.length > (st.moments || []).length) {
+    st.moments = heavy.moments;
+    changed = true;
+  }
+  if (heavy.deduceModeStates && typeof heavy.deduceModeStates === 'object') {
+    for (const m of ['bounty', 'character', 'story']) {
+      const hSlot = heavy.deduceModeStates[m];
+      const lSlot = st.deduceModeStates && st.deduceModeStates[m];
+      if (hSlot && hSlot.expanded && (!lSlot || !lSlot.expanded)) {
+        st.deduceModeStates[m] = hSlot;
+        changed = true;
+      }
+    }
+  }
+  if (changed) { _stateCache = normalizeState(st); _stateRev++; }
+  return changed;
+}
+
+export async function syncChatSlotForCurrentChat(chatKeyRaw = '') {
+  const cfg = loadConfig();
+  if (!cfg.chatSlotIsolation) return { active: false, slotKey: '' };
+  const nextKey = String(chatKeyRaw || '').trim().slice(-40);
+  if (!nextKey) return { active: true, slotKey: _activeChatSlotKey };
+  const st = loadPhoneState();
+  if (_activeChatSlotKey && _activeChatSlotKey !== nextKey) {
+    const snap = {};
+    for (const f of CHAT_SCOPED_FIELDS) snap[f] = st[f];
+    await kvPut('chat_slot:' + _activeChatSlotKey, snap);
+    const loaded = await kvGet('chat_slot:' + nextKey);
+    const blank = normalizeState({});
+    for (const f of CHAT_SCOPED_FIELDS) {
+      st[f] = (loaded && loaded[f] !== undefined) ? loaded[f] : blank[f];
+    }
+    _activeChatSlotKey = nextKey;
+    savePhoneState(st);
+    return { active: true, switched: true, slotKey: nextKey, restored: !!loaded };
+  }
+  if (!_activeChatSlotKey) {
+    _activeChatSlotKey = nextKey;
+    const existing = await kvGet('chat_slot:' + nextKey);
+    if (!existing) {
+      const snap = {};
+      for (const f of CHAT_SCOPED_FIELDS) snap[f] = st[f];
+      await kvPut('chat_slot:' + nextKey, snap);
+    }
+  }
+  return { active: true, switched: false, slotKey: nextKey };
 }
 
 async function migrateLegacyLoreUndoIfNeeded() {
@@ -1187,6 +1402,9 @@ export async function purgeImageReferences(imgId) {
       }
     }
   }
+  for (const mo of st.moments || []) {
+    if (mo && mo.imgId === id) { mo.imgId = ''; changed = true; }
+  }
   if (changed) savePhoneState(st);
 
   const cfg = loadConfig();
@@ -1226,6 +1444,7 @@ export async function pruneOrphanGalleryImages() {
       (pg.variants || []).forEach(v => { if (v && v.imgId) keep.add(v.imgId); });
     });
   });
+  (st.moments || []).forEach(mo => { if (mo && mo.imgId) keep.add(mo.imgId); });
   const list = await listGalleryImages();
   let removed = 0;
   for (const r of list) {
@@ -1299,7 +1518,7 @@ export async function buildFullBackupPayload(includeImages = false) {
     format: 'sakurain-darkphone-backup',
     version: 3,
     exportedAt: new Date().toISOString(),
-    config: { ...loadConfig(), apiKey: '' },
+    config: (() => { const c = loadConfig(); return { ...c, apiKey: '', apiProfiles: (c.apiProfiles || []).map(p => ({ ...p, apiKey: '' })) }; })(),
     phoneState: loadPhoneState()
   };
   if (includeImages) {

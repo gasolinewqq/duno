@@ -220,7 +220,8 @@ export async function getBookEntriesList(bookName) {
       constant: !!e.constant,
       disable: !!e.disable,
       content: String(e.content || ''),
-      tokens: estimateTokens(e.content || '')
+      tokens: estimateTokens(e.content || ''),
+      bytes: typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(String(e.content || '')).length : String(e.content || '').length
     }))
     .sort((a, b) => a.uid - b.uid);
 }
@@ -238,7 +239,7 @@ export function getCachedPoolMeta() {
 export async function getSelectedContextForAPI() {
   const cfg = loadConfig();
   const books = await resolveActiveBookNames();
-  if (!books.length) return { text: '', tokens: 0, count: 0, booksCount: 0 };
+  if (!books.length) return { text: '', tokens: 0, bytes: 0, count: 0, booksCount: 0 };
   const chunks = [];
   let totalCount = 0;
   for (const bookName of books) {
@@ -253,7 +254,8 @@ export async function getSelectedContextForAPI() {
     }
   }
   const text = chunks.join('\n\n');
-  return { text, tokens: estimateTokens(text), count: totalCount, booksCount: books.length };
+  const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(text).length : text.length;
+  return { text, tokens: estimateTokens(text), bytes, count: totalCount, booksCount: books.length };
 }
 
 export async function importJsonAsNewBook(bookName, jsonObj) {

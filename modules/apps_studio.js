@@ -286,17 +286,30 @@ export async function renderLorebookApp(ui) {
             <button class="dp-chip ${entryFilter === 'checked' ? 'on' : ''}" data-act="wb-entry-filter" data-val="checked">已勾选 (${uidSet.size})</button>
             <button class="dp-chip ${entryFilter === 'core' ? 'on' : ''}" data-act="wb-entry-filter" data-val="core">推荐核心</button>
           </div>
-          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」默认勾选核心世界观（约 2~2.5 万 Token）；而 <b>EJS_世界动态控制器</b> 与 <b>在籍角色名录</b> 已由本地引擎直读，默认不勾以防爆 Token（需要时可自行搜索勾选）。</div>
+          ${(() => {
+            const selBytes = entries.filter(e => uidSet.has(e.uid)).reduce((s, e) => s + (Number(e.bytes) || 0), 0);
+            const allSelBytes = Number(ctxInfo.bytes) || selBytes;
+            const kb = (allSelBytes / 1024).toFixed(1);
+            const mb = (allSelBytes / (1024 * 1024)).toFixed(2);
+            const level = allSelBytes > 1024 * 1024 ? 'danger' : (allSelBytes > 300 * 1024 ? 'gold' : 'emerald');
+            const label = allSelBytes > 1024 * 1024 ? `体积过大 (${mb} MB · 极易触发反代 invalid_json，建议精简!)` : (allSelBytes > 300 * 1024 ? `中等体积 (${kb} KB · 注意反代限制)` : `安全流畅 (${kb} KB)`);
+            return `<div class="dp-kv" style="margin-bottom:8px;padding:6px 9px;border-color:${level === 'danger' ? 'rgba(251,113,133,0.65)' : (level === 'gold' ? 'rgba(251,191,36,0.5)' : 'rgba(52,211,153,0.45)')}"><div class="dp-row" style="justify-content:space-between;gap:6px"><span class="dp-sub">多书合计请求体体积预估：</span><span class="dp-badge ${level}">${label}</span></div></div>`;
+          })()}
+          <div class="dp-sub" style="margin-bottom:8px;color:#fde68a">提示：「推荐核心」默认勾选核心世界观（约 2~2.5 万 Token / ~86 KB）；而 <b>EJS_世界动态控制器</b> 与 <b>在籍角色名录</b> 已由本地引擎直读，默认不勾以防爆 Token（需要时可自行搜索勾选）。</div>
           <input class="dp-input" id="dp-wb-search" placeholder="搜索条目标题或关键词..." value="${esc(ui.loreSearch || '')}" style="margin-bottom:8px">
           <div class="dp-entry-list" data-scroll-id="wb-entries-list" style="max-height:420px">
-            ${visibleEntries.map(e => `
+            ${visibleEntries.map(e => {
+              const kb = ((Number(e.bytes) || 0) / 1024).toFixed(1);
+              const isHuge = (Number(e.bytes) || 0) >= 40 * 1024;
+              return `
               <label class="dp-entry-row" style="cursor:pointer">
                 <input type="checkbox" data-act="wb-toggle-uid" data-uid="${e.uid}" ${uidSet.has(e.uid) ? 'checked' : ''}>
                 <div style="flex:1;min-width:0">
                   <div style="font-weight:600;color:var(--dp-text-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">[#${e.uid}] ${esc(e.comment)}</div>
-                  <div class="dp-sub" style="font-size:10.5px">${e.tokens} tok ${e.constant ? '· 常驻' : ''} ${e.disable ? '· 已禁用' : ''}</div>
+                  <div class="dp-sub" style="font-size:10.5px">${e.tokens} tok · <span style="color:${isHuge ? '#fda4af;font-weight:700' : 'inherit'}">${kb} KB${isHuge ? ' (超大)' : ''}</span> ${e.constant ? '· 常驻' : ''} ${e.disable ? '· 已禁用' : ''}</div>
                 </div>
-              </label>`).join('')}
+              </label>`;
+            }).join('')}
           </div>
           ${filteredEntries.length > visibleEntries.length ? `
             <div class="dp-row" style="margin-top:8px;justify-content:space-between">
@@ -543,7 +556,8 @@ export function renderSettingsApp(ui) {
     clubLore: '社团理念/待遇/日常周末设定与活动生成',
     customItem: '黑市高定 / 情趣道具锻造',
     wardrobeGen: '私人衣柜 · 高定/情趣服装设计',
-    comic: '暗网漫画台 · NovelAI V5 分镜导演'
+    comic: '暗网漫画台 · NovelAI V5 分镜导演',
+    moments: '加密微信 · 私密朋友圈动态与评论'
   };
   const apiBadge = getApiBadgeInfo(cfg);
 
@@ -556,6 +570,35 @@ export function renderSettingsApp(ui) {
     </div>
 
     ${tab === 'api' ? `
+      <div class="dp-card accent">
+        <div class="dp-card-head" style="margin-bottom:6px">
+          <div class="dp-card-title">${ico('layers')} 多套 API 配置档位 & 智能分流</div>
+          <span class="dp-badge violet">${(cfg.apiProfiles || []).length} 档</span>
+        </div>
+        <div class="dp-sub" style="margin-bottom:7px">保存多套反代节点或「主力旗舰档 / 日常快响档」，一键秒切无需反复改 Key；开启分流后，微信/论坛/直播/朋友圈/情趣遥控自动走快响档，系统推演/漫画/世界书用旗舰档！</div>
+        ${(cfg.apiProfiles || []).length ? `
+          <div class="dp-row" style="gap:5px;margin-bottom:7px">
+            ${(cfg.apiProfiles || []).map(p => {
+              const isAct = p.id === cfg.activeApiProfileId;
+              return `<span class="dp-api-prof-pill ${isAct ? 'active' : ''}"><button type="button" data-act="set-apply-api-profile" data-id="${esc(p.id)}">${esc(p.name)}${p.apiModel ? ` · ${esc(p.apiModel.slice(0, 14))}` : ''}</button><button type="button" class="dp-api-prof-del" data-act="set-del-api-profile" data-id="${esc(p.id)}" title="删除此档位">×</button></span>`;
+            }).join('')}
+          </div>
+        ` : ''}
+        <div class="dp-row" style="gap:5px;margin-bottom:7px">
+          <input class="dp-input" id="dp-api-profile-name" style="flex:1 1 130px;padding:5px 8px;font-size:12px" placeholder="档位名（如：旗舰推演档 / 快响日常档）">
+          <button class="dp-btn gold sm" data-act="set-save-api-profile">${ico('plus')}存为新档</button>
+        </div>
+        ${(cfg.apiProfiles || []).length >= 2 ? `
+          <div class="dp-kv" style="padding:6px 8px">
+            <label style="display:flex;align-items:center;gap:7px;font-size:11.5px;margin-bottom:5px;cursor:pointer"><input type="checkbox" id="dp-api-routing-on" ${cfg.apiRouting?.enabled ? 'checked' : ''}> 开启按功能智能分流（微信/朋友圈/论坛/直播/情趣遥控走下方快响档）</label>
+            <select class="dp-select" id="dp-api-fast-prof" style="padding:4px 8px;font-size:11.5px">
+              <option value="">-- 选择快响档位 --</option>
+              ${(cfg.apiProfiles || []).map(p => `<option value="${esc(p.id)}" ${cfg.apiRouting?.fastProfileId === p.id ? 'selected' : ''}>${esc(p.name)}（${esc(p.apiModel || p.apiMode)}）</option>`).join('')}
+            </select>
+          </div>
+        ` : ''}
+      </div>
+
       <div class="dp-card">
         <div class="dp-card-head" style="margin-bottom:8px">
           <div class="dp-card-title">推理引擎模式</div>
@@ -686,7 +729,10 @@ export function renderSettingsApp(ui) {
           <span class="dp-badge ${cfg.syncEventsToPrompt !== false ? 'emerald' : 'danger'}">${cfg.syncEventsToPrompt !== false ? '自动注入开启' : '已关闭'}</span>
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:12px">
-          <input type="checkbox" id="dp-sync-bridge-on" ${cfg.syncEventsToPrompt !== false ? 'checked' : ''}> 自动将手机约会/CAD遥控/委托/追踪目标注入酒馆正文上下文
+          <input type="checkbox" id="dp-sync-bridge-on" ${cfg.syncEventsToPrompt !== false ? 'checked' : ''}> 自动将手机约会/情趣遥控/委托/追踪目标注入酒馆正文上下文
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:12px">
+          <input type="checkbox" id="dp-chat-slot-iso-on" ${cfg.chatSlotIsolation ? 'checked' : ''}> 多存档轻量进度隔离（切换聊天时自动隔离微信/朋友圈/推演/情趣遥控；衣柜、档案库、漫画书架与相册始终全局共享）
         </label>
         <div class="dp-kv">
           <div><b>小白X (LittleWhiteBox) 只读记忆：</b>${lwb.connected ? `已联动（读取到 ${lwb.characters.length} 角色 / ${lwb.events.length} 事件 / ${lwb.facts.length} 事实）` : '当前聊天未检测到小白X记忆'}</div>

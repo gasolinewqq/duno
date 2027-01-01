@@ -504,7 +504,7 @@ export async function apiLiveAction(roomId, cost, actionText) {
   }
   const cfg = loadConfig();
   const prompt = `主播完整档案：姓名:${room.streamer}｜年龄:${room.age}｜阶级:${room.rank}｜身份:${room.role || ''}｜人种:${room.raceLabel}｜肤色:${room.skin || ''}｜身材:${room.body}｜意志:${room.will}｜性格:${room.personality}｜五官肌发:${room.faceHair}｜穿搭:${room.outfit}｜五维名器:${room.meiki5d}\n上一幕直播画面：${room.scene || '刚开播'}\n当前亲密破防度：${room.progress}%\n玩家动作：${actionText}（打赏 ${cost} 暗网点）`;
-  const raw = await callDarknetLLM(cfg.prompts.live, prompt, { jsonMode: true });
+  const raw = await callDarknetLLM(cfg.prompts.live, prompt, { jsonMode: true, tier: 'fast' });
   const res = extractJsonBlock(raw);
   if (!res) throw new Error('直播间 API 未返回有效 JSON');
   room.scene = res.画面描写 || room.scene;
@@ -661,6 +661,7 @@ export function renderChatApp(ui) {
             <button class="dp-btn sm" data-act="chat-cad" data-target="${esc(target)}" data-lvl="微弱暗频震动">CAD微震</button>
             <button class="dp-btn gold sm" data-act="chat-cad" data-target="${esc(target)}" data-lvl="中档节律强震">CAD强震</button>
             <button class="dp-btn danger sm" data-act="chat-cad" data-target="${esc(target)}" data-lvl="满功率过载潮吹震动">CAD过载</button>
+            <button class="dp-btn gold sm" data-act="chat-cmd-selfie" data-target="${esc(target)}" title="向对方发送查岗命令，要求她立刻发当前状态私密自拍">${ico('camera')}查岗自拍</button>
             <button class="dp-btn sm" data-act="chat-sync-main" data-target="${esc(target)}" style="margin-left:auto">同步正文</button>
           </div>
           <div class="dp-wc-input-row">
@@ -685,10 +686,11 @@ export function renderChatApp(ui) {
 
   return `
     <div style="padding:12px 13px 16px;overflow-y:auto;flex:1;min-height:0">
-      <div class="dp-tabs">
-        <button class="dp-tab ${tab === 'chats' ? 'active' : ''}" data-act="chat-tab" data-val="chats">微信聊天 (${friends.length})</button>
+      <div class="dp-tabs dp-tabs-wrap">
+        <button class="dp-tab ${tab === 'chats' ? 'active' : ''}" data-act="chat-tab" data-val="chats">聊天 (${friends.length})</button>
+        <button class="dp-tab ${tab === 'moments' ? 'active' : ''}" data-act="chat-tab" data-val="moments">朋友圈 (${(st.moments || []).length})</button>
         <button class="dp-tab ${tab === 'contacts' ? 'active' : ''}" data-act="chat-tab" data-val="contacts">通讯录</button>
-        <button class="dp-tab ${tab === 'add' ? 'active' : ''}" data-act="chat-tab" data-val="add">+ 添加好友</button>
+        <button class="dp-tab ${tab === 'add' ? 'active' : ''}" data-act="chat-tab" data-val="add">+ 好友</button>
       </div>
 
       ${tab === 'chats' ? `
@@ -736,6 +738,52 @@ export function renderChatApp(ui) {
                 </div>`;
             }).join('')}
           </div>`}
+      ` : ''}
+
+      ${tab === 'moments' ? `
+        <div class="dp-card accent" style="padding:10px">
+          <div class="dp-row" style="justify-content:space-between;gap:6px">
+            <div style="min-width:0;flex:1">
+              <div class="dp-card-title" style="font-size:13px">${ico('spark')} 加密私密朋友圈</div>
+              <div class="dp-sub">已攻略/建档角色的暗戳戳撩人动态、自拍与评论区争风吃醋（点赞/留言同步正文钩子）。</div>
+            </div>
+            <button class="dp-btn primary sm" data-act="moments-refresh">${ico('refresh')}刷新动态</button>
+          </div>
+        </div>
+        ${!(st.moments || []).length ? `<div class="dp-empty">朋友圈暂时空空如也，点击上方「刷新动态」生成角色最新私密动态与评论区互动！</div>` : (st.moments || []).map(mo => {
+          const authorCh = candidateMap.get(mo.author) || {};
+          const avId = authorCh.avatarId || (st.characterArchive?.[mo.author]?.avatarId) || '';
+          const imgUrl = mo.imgId ? getCachedImageUrl(mo.imgId) : '';
+          return `
+            <div class="dp-card" style="padding:10px">
+              <div class="dp-row" style="gap:8px;align-items:flex-start;flex-wrap:nowrap">
+                ${avatarHtml(mo.author, avId)}
+                <div style="min-width:0;flex:1">
+                  <div class="dp-row" style="justify-content:space-between;gap:5px">
+                    <b style="color:#fbcfe8;font-size:13px;cursor:pointer" data-act="chat-open-dm" data-name="${esc(mo.author)}">${esc(mo.author)}</b>
+                    <span class="dp-sub" style="font-size:10px">${esc(mo.time || '刚刚')}${mo.mood ? ` · ${esc(mo.mood)}` : ''}</span>
+                  </div>
+                  <div style="margin-top:5px;font-size:12.5px;line-height:1.6;color:#f1f5f9;white-space:pre-wrap">${esc(mo.text || '')}</div>
+                  ${imgUrl ? `<img src="${imgUrl}" class="dp-moment-img" data-act="open-lightbox" data-gallery="vault" data-img-id="${esc(mo.imgId)}" data-char="${esc(mo.author)}">` : ''}
+                  ${mo.location ? `<div class="dp-sub" style="margin-top:4px;color:#93c5fd">${ico('pin')} ${esc(mo.location)}</div>` : ''}
+                  <div class="dp-row" style="gap:5px;margin-top:7px">
+                    <button class="dp-btn ${mo.likedByMe ? 'primary' : ''} sm" data-act="moments-like" data-id="${esc(mo.id)}">${ico('heart')}${mo.likedByMe ? '已赞' : '点赞'} (${(mo.likes || []).length})</button>
+                    ${!imgUrl && mo.imgPrompt ? `<button class="dp-btn gold sm" data-act="moments-gen-img" data-id="${esc(mo.id)}">${ico('image')}配自拍图</button>` : ''}
+                    <button class="dp-btn sm" data-act="chat-open-dm" data-name="${esc(mo.author)}">${ico('chat')}私聊她</button>
+                    <button class="dp-btn sm" data-act="moments-del" data-id="${esc(mo.id)}">${ico('trash')}</button>
+                  </div>
+                  ${(mo.likes || []).length ? `<div class="dp-sub" style="margin-top:5px;color:#f9a8d4">${ico('heart')} ${esc((mo.likes || []).join('、'))} 觉得很赞</div>` : ''}
+                  <div class="dp-moment-comments">
+                    ${(mo.comments || []).map(cm => `<div class="dp-moment-cm"><b style="color:${cm.author === '我' ? '#6ee7b7' : '#c4b5fd'}">${esc(cm.author)}：</b>${esc(cm.text)}</div>`).join('')}
+                  </div>
+                  <div class="dp-row" style="gap:5px;margin-top:6px">
+                    <input class="dp-input dp-moment-cm-inp" data-id="${esc(mo.id)}" style="flex:1 1 120px;padding:5px 8px;font-size:11.5px" placeholder="评论一句（同步正文钩子）...">
+                    <button class="dp-btn emerald sm" data-act="moments-comment" data-id="${esc(mo.id)}">发送</button>
+                  </div>
+                </div>
+              </div>
+            </div>`;
+        }).join('')}
       ` : ''}
 
       ${tab === 'contacts' ? `
@@ -847,7 +895,7 @@ export async function apiSendChatMessage(target, text, opts = {}) {
   const cfg = loadConfig();
 
   const userPrompt = `聊天对象：${target}\n角色资料：${JSON.stringify({ ...arc, ...info }).slice(0, 1400)}\n${lwbCtx ? `小白X关联记忆：\n${lwbCtx}\n` : ''}\n最近对话：\n${historyTxt}\n\n玩家最新发送：${text || '发来一张私密照片'}`;
-  const raw = await callDarknetLLM(cfg.prompts.chat, userPrompt, { jsonMode: true });
+  const raw = await callDarknetLLM(cfg.prompts.chat, userPrompt, { jsonMode: true, tier: 'fast' });
   const parsed = extractJsonBlock(raw);
   const replies = Array.isArray(parsed?.回复列表) ? parsed.回复列表 : [{ 发言人: target, 内容: String(raw || '').slice(0, 160) }];
 
@@ -871,6 +919,76 @@ export async function apiSendChatMessage(target, text, opts = {}) {
   if (parsed?.正文同步摘要) st2.lastChatSyncNote = `[加密微信·${target}] ${parsed.正文同步摘要}`;
   savePhoneState(st2);
   return replies;
+}
+
+export async function apiRefreshMoments() {
+  const cfg = loadConfig();
+  const sd = readMvuVars().stat_data;
+  const all = collectUnifiedCharacters();
+  const mvuList = all.filter(c => c && c.isMvuLive).slice(0, 8);
+  const pool = mvuList.length ? mvuList : all.slice(0, 8);
+  const summary = pool.map(c => ({
+    姓名: c.name, 身份: c.role, 性格: c.personality, 衣着: c.outfit, 发色五官: c.faceHair, 状态: c.favor
+  }));
+  const userPrompt = `当前 MVU/在册重点角色：${JSON.stringify(summary)}\n当前学园时间地点：${sd?.学园?.日期 || ''} ${sd?.学园?.时段 || ''} ${sd?.学园?.当前地点 || ''}\n请生成 3 条极具活人感与身份反差的加密朋友圈动态（含评论区其他角色吃醋互动）。`;
+  const raw = await callDarknetLLM(cfg.prompts?.moments || DEFAULT_PROMPTS.moments, userPrompt, { jsonMode: true, maxTokens: 2600, tier: 'fast' });
+  const parsed = extractJsonBlock(raw);
+  const list = Array.isArray(parsed?.动态列表) ? parsed.动态列表 : [];
+  if (!list.length) throw new Error('未能解析朋友圈动态 JSON');
+  const st = loadPhoneState();
+  const added = list.map((item, idx) => ({
+    id: 'mo_' + Date.now() + '_' + idx,
+    author: String(item.发布者 || pool[idx % Math.max(1, pool.length)]?.name || '神秘学姐').trim(),
+    time: String(item.时间 || '刚刚'),
+    location: String(item.定位 || ''),
+    text: String(item.正文 || '').trim(),
+    mood: String(item.心情标签 || ''),
+    imgPrompt: String(item.自拍提示词 || '').trim(),
+    imgId: '',
+    likes: Array.isArray(item.点赞名单) ? item.点赞名单.filter(Boolean) : [],
+    likedByMe: false,
+    comments: Array.isArray(item.评论列表) ? item.评论列表.filter(c => c && c.内容).map(c => ({ author: String(c.评论者 || '匿名'), text: String(c.内容) })) : [],
+    ts: Date.now()
+  })).filter(x => x.text);
+  st.moments = [...added, ...(st.moments || [])].slice(0, 30);
+  savePhoneState(st);
+  return added;
+}
+
+export function toggleMomentLike(momentId) {
+  const st = loadPhoneState();
+  const mo = (st.moments || []).find(x => x && x.id === momentId);
+  if (!mo) return null;
+  mo.likedByMe = !mo.likedByMe;
+  if (!Array.isArray(mo.likes)) mo.likes = [];
+  if (mo.likedByMe) {
+    if (!mo.likes.includes('我')) mo.likes.unshift('我');
+    pushPendingMainEvent(`朋友圈点赞·${mo.author}`, `你在加密朋友圈点赞了${mo.author}的私密动态「${mo.text.slice(0, 36)}」`);
+  } else {
+    mo.likes = mo.likes.filter(x => x !== '我');
+  }
+  savePhoneState(st);
+  return mo;
+}
+
+export function addMomentComment(momentId, text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  const st = loadPhoneState();
+  const mo = (st.moments || []).find(x => x && x.id === momentId);
+  if (!mo) return null;
+  if (!Array.isArray(mo.comments)) mo.comments = [];
+  mo.comments.push({ author: '我', text: t });
+  savePhoneState(st);
+  pushPendingMainEvent(`朋友圈留言·${mo.author}`, `你在${mo.author}的朋友圈动态下留言：「${t}」`);
+  return mo;
+}
+
+export function deleteMoment(momentId) {
+  const st = loadPhoneState();
+  st.moments = (st.moments || []).filter(x => x && x.id !== momentId);
+  savePhoneState(st);
+  return true;
 }
 
 /* ==================== 7. 暗网匿名论坛 (Forum) ==================== */
@@ -1124,7 +1242,7 @@ export async function apiBumpForumPost(postId) {
   const cfg = loadConfig();
   const existingFloors = (post.楼层 || []).slice(-8).map(fl => `${fl.楼层号}L ${fl.发言人}(${fl.身份标签}): ${fl.内容}`).join('\n');
   const userPrompt = `帖子板块：${post.板块}\n标题：${post.标题}\n关联人物：${post.关联人物 || '无'}\n1楼楼主(${post.发帖人})：\n${post.正文}\n\n已有后续楼层：\n${existingFloors || '（暂无后续楼层）'}\n\n请接续生成 2~4 条最新跟帖楼层！`;
-  const raw = await callDarknetLLM(cfg.prompts.forumBump || DEFAULT_PROMPTS.forumBump, userPrompt, { jsonMode: true, maxTokens: 1500 });
+  const raw = await callDarknetLLM(cfg.prompts.forumBump || DEFAULT_PROMPTS.forumBump, userPrompt, { jsonMode: true, maxTokens: 1500, tier: 'fast' });
   const parsed = extractJsonBlock(raw);
   const newFloors = Array.isArray(parsed?.新楼层) ? parsed.新楼层 : [];
   if (!newFloors.length) throw new Error('API 未能生成有效跟帖楼层');
@@ -1151,7 +1269,7 @@ export async function apiRefreshForum() {
   const s1 = rollFullSkeleton(pools);
   const cfg = loadConfig();
   const names = [...Object.keys(sd.魔导士 || {}), ...Object.keys(sd.暗网情报库 || {}), s1.name].slice(0, 6);
-  const raw = await callDarknetLLM(cfg.prompts.forum, `主角暗网声望:${sd.主角.暗网声望}，相关热点人物参考：${names.join('、')}`, { jsonMode: true, maxTokens: 2800 });
+  const raw = await callDarknetLLM(cfg.prompts.forum, `主角暗网声望:${sd.主角.暗网声望}，相关热点人物参考：${names.join('、')}`, { jsonMode: true, maxTokens: 2800, tier: 'fast' });
   const parsed = extractJsonBlock(raw);
   const arr = Array.isArray(parsed?.帖子) ? parsed.帖子 : [];
   if (!arr.length) throw new Error('未能解析论坛帖子列表');

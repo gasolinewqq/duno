@@ -1179,6 +1179,23 @@ export function renderMarketApp(ui) {
         }).join('')}
       </div>
 
+      <div class="dp-card" style="border-color:rgba(251,191,36,0.34)">
+        <div class="dp-card-title" style="margin-bottom:4px">${ico('plus')} 手动补录战利品进 MVU 背包（防正文漏写）</div>
+        <div class="dp-sub" style="margin-bottom:7px">如果正文剧情里拿到了丝袜/内衣/鲜乳/视频但 AI 忘记写进底部 MVU 物品栏，可在此一键补录并立刻变现。</div>
+        <div class="dp-row" style="gap:5px;margin-bottom:6px">
+          <button type="button" class="dp-chip" data-act="market-quick-loot" data-name="原味沾精丝袜" data-desc="刚褪下还带着余温与拉丝精液的高定丝袜">+原味丝袜</button>
+          <button type="button" class="dp-chip" data-act="market-quick-loot" data-name="精液样本试管" data-desc="高浓度魔导精液样本">+精液试管</button>
+          <button type="button" class="dp-chip" data-act="market-quick-loot" data-name="核心鲜乳瓶装" data-desc="现挤温热香甜核心鲜乳">+鲜乳瓶</button>
+          <button type="button" class="dp-chip" data-act="market-quick-loot" data-name="高危母猪脸密录视频" data-desc="失神翻白眼高潮密录影像">+密录视频</button>
+        </div>
+        <div class="dp-row" style="gap:6px">
+          <input class="dp-input" id="dp-manual-loot-name" style="flex:2 1 130px;padding:6px 8px;font-size:12px" placeholder="物品名（如：林初雪的湿透黑丝）">
+          <input class="dp-input" id="dp-manual-loot-qty" type="number" min="1" value="1" style="flex:0 0 60px;padding:6px 6px;font-size:12px">
+          <button class="dp-btn gold sm" data-act="market-add-manual-loot">${ico('plus')}入包</button>
+        </div>
+        <input class="dp-input" id="dp-manual-loot-desc" style="margin-top:5px;padding:5px 8px;font-size:11.5px" placeholder="可选描述（如：刚从调校室脱下的破洞油亮丝袜）">
+      </div>
+
       <div class="dp-card">
         <div class="dp-card-title" style="margin-bottom:4px">背包实物直接黑市变现（兜底识别所有命名物品）</div>
         <div class="dp-sub" style="margin-bottom:8px">无论正文里获得了什么名称的私物、纪念品、影像或战利品，只要已进入 MVU 物品栏都可直接在此一键变现（按声望倍率 ×${rates.sellPriceMult} 实时估价）。</div>
@@ -1311,6 +1328,16 @@ export async function sellSpecialtyItem(ruleKey, preferredItemName = '') {
     d.主角.暗网点数 += rule.ptsEff;
   });
   return { itemName: found.key, pts: rule.ptsEff };
+}
+
+export async function addManualLootToBag(name, qty = 1, desc = '') {
+  const n = String(name || '').trim();
+  if (!n) throw new Error('请输入要补录的战利品名称');
+  const q = Math.max(1, Math.min(99, Math.floor(Number(qty) || 1)));
+  await writeMvuVars((d) => {
+    addBagItem(d.主角.物品栏, n, q, String(desc || '正文战利品手动补录').trim());
+  });
+  return { name: n, qty: q };
 }
 
 export async function sellAnyBagItem(itemName) {

@@ -3,11 +3,11 @@
 import { ico, esc } from './icons.js';
 import {
   loadConfig, loadPhoneState, savePhoneState, DEFAULT_PROMPTS,
-  getCachedImageUrl, purgeImageReferences
+  getCachedImageUrl, getGalleryImage, preloadImageUrls, purgeImageReferences
 } from './storage.js';
 import { readMvuVars, getSTContext } from './mvu.js';
 import { callDarknetLLM, streamDarknetLLM } from './llm.js';
-import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8ActivePresetInfo } from './chatu8.js';
+import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8ActivePresetInfo, listChatu8Presets, switchChatu8ActivePreset } from './chatu8.js';
 import { collectUnifiedCharacters } from './apps_archive.js';
 import { getDeduceModeState } from './apps_extra.js';
 
@@ -102,7 +102,9 @@ export function getComicDraft(stArg = null) {
     selectedAiFloors: Array.isArray(d.selectedAiFloors) ? d.selectedAiFloors.map(Number).filter(n => Number.isInteger(n) && n >= 1) : [],
     activeEpisodeId: String(d.activeEpisodeId || ''),
     customPos: String(d.customPos || ''),
-    customNeg: String(d.customNeg || '')
+    customNeg: String(d.customNeg || ''),
+    charLockEnabled: d.charLockEnabled !== false,
+    charLocks: (d.charLocks && typeof d.charLocks === 'object') ? d.charLocks : {}
   };
 }
 
@@ -629,6 +631,52 @@ export function stepPageVariant(episodeId, pageIdx, delta) {
   return vars[nextIdx];
 }
 
+export function inferHairColorEn(hayText = '') {
+  const s = String(hayText || '').toLowerCase();
+  const pairs = [
+    [/silver\s*hair|white\s*hair|银发|白发|雪发|银白/, 'silver'],
+    [/pink\s*hair|rose\s*hair|粉发|樱粉|桃粉/, 'pink'],
+    [/blonde\s*hair|golden\s*hair|yellow\s*hair|金发|淡金|香槟金/, 'blonde'],
+    [/red\s*hair|crimson\s*hair|scarlet\s*hair|红发|酒红|绯红|赤发/, 'red'],
+    [/purple\s*hair|violet\s*hair|lavender\s*hair|紫发|淡紫|薰衣草/, 'purple'],
+    [/blue\s*hair|cyan\s*hair|aqua\s*hair|蓝发|冰蓝|蔚蓝|青发/, 'blue'],
+    [/green\s*hair|emerald\s*hair|绿发|翠绿|薄荷绿/, 'green'],
+    [/brown\s*hair|chestnut\s*hair|brunette|棕发|栗发|茶发|亚麻/, 'brown'],
+    [/orange\s*hair|ginger\s*hair|橙发|橘发/, 'orange'],
+    [/black\s*hair|dark\s*hair|黑发|乌黑|漆黑|墨发/, 'black']
+  ];
+  for (const [re, col] of pairs) if (re.test(s)) return col;
+  return '';
+}
+
+export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftArg = null) {
+  const draft = draftArg || getComicDraft();
+  const allChars = collectUnifiedCharacters();
+  const picked = new Set(selectedChars || []);
+  for (const c of allChars) if (c && c.name && scriptText && scriptText.includes(c.name)) picked.add(c.name);
+  const locks = [];
+  for (const name of [...picked].slice(0, 6)) {
+    const ch = allChars.find(x => x && x.name === name);
+    const m = sd?.魔导士?.[name] || null;
+    const ap = (m && m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
+    const custom = String(draft.charLocks?.[name] || '').trim();
+    const hay = [ch?.faceHair, ch?.naiPrompt, ap.发色, ap.发型].filter(Boolean).join(' ');
+    const hairCol = inferHairColorEn(hay);
+    const pubicTag = draft.rating === 'nsfw'
+      ? (draft.color === 'mono'
+        ? 'excessive dark pubic hair, thick pubic hair'
+        : (hairCol ? `excessive ${hairCol} pubic hair, thick ${hairCol} pubic hair, ${hairCol} pubic hair peeking out from panties` : 'excessive matching-color pubic hair, thick pubic hair'))
+      : '';
+    const liveOutfit = [
+      ap.上衣款式 || m?.衣着 || ch?.outfit || '',
+      (ap.丝袜颜色 || ap.丝袜款型) ? `${ap.丝袜颜色 || ''}${ap.丝袜材质质感 || ''}${ap.丝袜款型 || ''}(破损${ap.丝袜破损阶段 ?? 0}/4)` : '',
+      ap.手套款型 ? `${ap.手套颜色 || ''}${ap.手套款型}` : ''
+    ].filter(Boolean).join(' · ');
+    locks.push({ name, hairCol, pubicTag, liveOutfit, custom });
+  }
+  return locks;
+}
+
 function buildComicCharContext(selectedChars, scriptText, sd) {
   const allChars = collectUnifiedCharacters();
   const pickedNames = new Set(selectedChars || []);
@@ -690,6 +738,15 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     : '【对白语言：简体中文】所有 Text: 必须且只能是精炼纯简体中文（每个气泡/旁白框≤18字，长句拆成多句），使用 縦書き（旁白/屏幕字可用 横書き）。严禁在 Text: 内夹杂任何英文词、layout说明或 speech bubble 字样！';
 
   const charCtx = buildComicCharContext(draft.selectedChars, script, sd);
+  const charLocks = draft.charLockEnabled ? buildCharConsistencyLocks(draft.selectedChars, script, sd, draft) : [];
+  const lockBlock = charLocks.length ? ('\n【角色定妆一致性锁（全话跨页严禁飘移！）】\n' + charLocks.map(l => {
+    const parts = [`- ${l.name}`];
+    if (l.hairCol) parts.push(`锁定发色:${l.hairCol} hair`);
+    if (l.pubicTag) parts.push(`锁定同色阴毛:${l.pubicTag}`);
+    if (l.liveOutfit) parts.push(`锁定当前MVU衣着:${l.liveOutfit}`);
+    if (l.custom) parts.push(`自定义锁定词:${l.custom}`);
+    return parts.join(' ｜ ');
+  }).join('\n')) : '';
   const sysPrompt = String(cfg.prompts?.comic || DEFAULT_PROMPTS.comic);
   const userPrompt = [
     '【本轮漫画面板契约】',
@@ -699,6 +756,7 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     '- ' + colorRule,
     '- ' + ratingRule,
     '- ' + langRule,
+    lockBlock,
     charCtx ? ('\n【出场角色档案与 MVU 实时着装状态（严禁篡改发色瞳色衣着）】\n' + charCtx) : '',
     '\n【本轮待转译台本 / 剧情正文】\n' + script
   ].filter(Boolean).join('\n');
@@ -935,6 +993,157 @@ export async function deleteComicEpisode(episodeId) {
   return true;
 }
 
+/* --- 1-Click Episode Export: Pure-JS ZIP & Vertical Stitched Webtoon PNG --- */
+function crc32Bytes(bytes) {
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i];
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+  }
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+export function buildStoreZipBytes(entries) {
+  const enc = new TextEncoder();
+  const localChunks = [];
+  const centralChunks = [];
+  let offset = 0;
+  for (const item of entries) {
+    const nameBytes = enc.encode(String(item.name || 'file.bin'));
+    const data = item.bytes instanceof Uint8Array ? item.bytes : new Uint8Array(item.bytes || 0);
+    const crc = crc32Bytes(data);
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 0, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lh.set(nameBytes, 30);
+    localChunks.push(lh, data);
+
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    ch.set(nameBytes, 46);
+    centralChunks.push(ch);
+    offset += lh.length + data.length;
+  }
+  const centralSize = centralChunks.reduce((s, c) => s + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, entries.length, true);
+  ev.setUint16(10, entries.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+  const totalLen = offset + centralSize + eocd.length;
+  const out = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const c of [...localChunks, ...centralChunks, eocd]) { out.set(c, pos); pos += c.length; }
+  return out;
+}
+
+async function fetchImageUrlBytes(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('无法读取漫画图片');
+  const buf = await res.arrayBuffer();
+  return new Uint8Array(buf);
+}
+
+async function collectEpisodeActiveUrls(episodeId) {
+  const st = loadPhoneState();
+  const ep = (st.comicEpisodes || []).find(x => x && x.id === episodeId);
+  if (!ep || !Array.isArray(ep.pages) || !ep.pages.length) throw new Error('未找到该话漫画');
+  ep.pages.forEach(p => normalizeComicPageVariants(p, ep));
+  const ids = ep.pages.map(p => p && p.imgId).filter(Boolean);
+  if (!ids.length) throw new Error('该话尚无已生成的漫画图片，请先制图');
+  await preloadImageUrls(ids);
+  const list = [];
+  for (let i = 0; i < ep.pages.length; i++) {
+    const pg = ep.pages[i];
+    if (!pg || !pg.imgId) continue;
+    let url = getCachedImageUrl(pg.imgId);
+    if (!url) {
+      const rec = await getGalleryImage(pg.imgId);
+      url = rec?.dataUrl || '';
+    }
+    if (url) list.push({ pageNo: i + 1, url });
+  }
+  if (!list.length) throw new Error('无法加载该话漫画图片资源');
+  return { ep, list };
+}
+
+export async function exportComicEpisodeZip(episodeId) {
+  const { ep, list } = await collectEpisodeActiveUrls(episodeId);
+  const entries = [];
+  for (const item of list) {
+    const bytes = await fetchImageUrlBytes(item.url);
+    const ext = item.url.startsWith('data:image/jpeg') ? 'jpg' : (item.url.startsWith('data:image/webp') ? 'webp' : 'png');
+    entries.push({ name: `P${String(item.pageNo).padStart(2, '0')}.${ext}`, bytes });
+  }
+  const zipBytes = buildStoreZipBytes(entries);
+  const blob = new Blob([zipBytes], { type: 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeTitle = String(ep.title || 'darkphone_comic').replace(/[^\w\u4e00-\u9fff-]+/g, '_').slice(0, 24);
+  a.href = url;
+  a.download = `${safeTitle}_${entries.length}P.zip`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  return { count: entries.length, filename: a.download };
+}
+
+export async function exportComicEpisodeLongPng(episodeId) {
+  const { ep, list } = await collectEpisodeActiveUrls(episodeId);
+  const imgs = await Promise.all(list.map(item => new Promise((resolve, reject) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('图片解码失败'));
+    im.src = item.url;
+  })));
+  const targetW = Math.min(1024, Math.max(...imgs.map(im => im.naturalWidth || 832)));
+  const gap = 12;
+  const scaledHeights = imgs.map(im => Math.round((im.naturalHeight || 1216) * (targetW / (im.naturalWidth || targetW))));
+  const totalH = scaledHeights.reduce((a, b) => a + b, 0) + gap * Math.max(0, imgs.length - 1);
+  if (totalH > 16000) throw new Error('总高度超过浏览器单图安全限制（16000px），请改用「打包ZIP」无损导出全部单页');
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = totalH;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#07080d';
+  ctx.fillRect(0, 0, targetW, totalH);
+  let y = 0;
+  imgs.forEach((im, idx) => {
+    const h = scaledHeights[idx];
+    ctx.drawImage(im, 0, y, targetW, h);
+    y += h + gap;
+  });
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  if (!blob) throw new Error('条漫长图合成失败');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeTitle = String(ep.title || 'darkphone_comic').replace(/[^\w\u4e00-\u9fff-]+/g, '_').slice(0, 24);
+  a.href = url;
+  a.download = `${safeTitle}_条漫长图_${imgs.length}P.jpg`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2500);
+  return { count: imgs.length, filename: a.download };
+}
+
 function renderPresetSetSwitcherHtml(ep, activeKey) {
   const sets = collectEpisodePresetSets(ep);
   if (!sets.length) return '';
@@ -959,6 +1168,7 @@ export function renderComicApp(ui) {
   const tab = ui.comicTab || 'create';
   const c8 = detectChatu8Status();
   const c8Preset = getChatu8ActivePresetInfo();
+  const c8List = listChatu8Presets();
   const curPresetMeta = resolveCurrentComicPresetMeta(draft);
   const allChars = collectUnifiedCharacters();
   const charSearch = String(ui.comicCharSearch || '').trim().toLowerCase();
@@ -1054,8 +1264,16 @@ export function renderComicApp(ui) {
           ` : ''}
 
           <div class="dp-sub" id="dp-comic-summary-line" style="margin-bottom:5px;color:#cbd5e1">
-            当前：<b id="dp-comic-pages-lbl">${draft.pages}</b> 页 · <b>${esc(curPresetMeta.presetLabel)}</b>${draft.selectedAiFloors?.length ? (' · 已选 #' + draft.selectedAiFloors.join(',#') + '楼') : ''} · 仅纯AI正文
+            当前：<b id="dp-comic-pages-lbl">${draft.pages}</b> 页 · <b>${esc(curPresetMeta.presetLabel)}</b>${draft.selectedAiFloors?.length ? (' · 已选 #' + draft.selectedAiFloors.join(',#') + '楼') : ''} · ${draft.charLockEnabled ? '定妆锁开' : '定妆锁关'}
           </div>
+          ${c8List.connected && c8List.presets.length ? `
+            <div class="dp-row" style="gap:6px;margin-bottom:6px;align-items:center">
+              <span class="dp-sub" style="flex:0 0 auto;color:#a7f3d0">${ico('palette')}直切智绘姬预设：</span>
+              <select class="dp-select dp-c8-preset-sel" style="flex:1 1 140px;padding:4px 8px;font-size:11.5px;min-width:0">
+                ${c8List.presets.map(p => '<option value="' + esc(p.name) + '" ' + (p.name === c8List.activePresetName ? 'selected' : '') + '>' + esc(p.name) + '</option>').join('')}
+              </select>
+            </div>
+          ` : ''}
 
           <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可粘贴剧情/台本，点「读最新AI正文」或「选择指定/多轮正文」勾选任意一轮或多轮 AI 回复，或在「系统推演」点「转漫画」导入！">${esc(draft.script)}</textarea>
 
@@ -1129,8 +1347,9 @@ export function renderComicApp(ui) {
               ` : ''}
 
               <div class="dp-field" style="margin-top:8px">
-                <div class="dp-row" style="justify-content:space-between;margin-bottom:4px">
-                  <span class="dp-label" style="margin:0">锁定出场角色档案（已选 ${draft.selectedChars.length} 人 · 自动结合世界书与MVU）</span>
+                <div class="dp-row" style="justify-content:space-between;margin-bottom:4px;gap:6px">
+                  <span class="dp-label" style="margin:0">角色定妆一致性锁（已选 ${draft.selectedChars.length} 人）</span>
+                  <label class="dp-row" style="gap:4px;font-size:11px;color:#a7f3d0;cursor:pointer"><input type="checkbox" id="dp-comic-charlock-on" ${draft.charLockEnabled ? 'checked' : ''}> 自动锁发色/同色阴毛/MVU衣着</label>
                 </div>
                 <input class="dp-input" id="dp-comic-char-q" value="${esc(ui.comicCharSearch || '')}" placeholder="搜索档案角色名..." style="margin-bottom:5px;padding:5px 8px;font-size:11.5px">
                 <div class="dp-comic-char-chips">
@@ -1182,6 +1401,7 @@ function renderActiveEpisodeCompactCard(ep, ui, curPresetMeta) {
           <button class="dp-btn primary sm" data-act="comic-open-reader" data-id="${esc(ep.id)}">${ico('bookOpen')}上下滚动漫读</button>
           <button class="dp-btn emerald sm" data-act="comic-draw-all" data-id="${esc(ep.id)}" title="用当前画风（「${esc(curPresetMeta.presetLabel)}」）全页加画一套，不会覆盖已有套图">${ico('image')}用当前画风画一套</button>
           <button class="dp-btn sm" data-act="comic-recompile-ep" data-id="${esc(ep.id)}" title="按当前选中的画风与NAI格式重新编译提示词">${ico('refresh')}重编译</button>
+          ${doneCount > 0 ? `<button class="dp-btn sm" data-act="comic-export-zip" data-id="${esc(ep.id)}" title="打包当前选中的整套漫画为ZIP">${ico('download')}ZIP</button><button class="dp-btn sm" data-act="comic-export-long" data-id="${esc(ep.id)}" title="合成垂直条漫长图保存">${ico('image')}长图</button>` : ''}
           <button class="dp-btn ${delEpArm ? 'danger' : ''} sm" data-act="comic-delete-ep" data-id="${esc(ep.id)}">${ico('trash')}${delEpArm ? '确认删整话?' : '删本话'}</button>
         </div>
       </div>
@@ -1258,6 +1478,7 @@ export function renderComicReaderHtml(ui) {
   const sets = collectEpisodePresetSets(ep);
   const actSetKey = getActiveEpisodePresetKey(ep);
   const curPresetMeta = resolveCurrentComicPresetMeta(getComicDraft(st));
+  const c8List = listChatu8Presets();
   const delEpArm = ui.comicConfirmDelEp === ep.id;
 
   return `
@@ -1268,18 +1489,19 @@ export function renderComicReaderHtml(ui) {
       </div>
       <div class="dp-row" style="gap:5px;flex:0 0 auto">
         <span class="dp-badge violet">${doneCount}/${pages.length} 页</span>
+        ${doneCount > 0 ? `<button class="dp-btn sm" data-act="comic-export-zip" data-id="${esc(ep.id)}">${ico('download')}ZIP</button><button class="dp-btn sm" data-act="comic-export-long" data-id="${esc(ep.id)}">${ico('image')}长图</button>` : ''}
         <button class="dp-btn gold sm" data-act="comic-draw-all" data-id="${esc(ep.id)}" title="以当前预设「${esc(curPresetMeta.presetLabel)}」加画一整套（不覆盖旧图）">${ico('image')}加画一套(${esc(curPresetMeta.presetLabel.slice(0, 7))})</button>
         <button class="dp-btn ${delEpArm ? 'danger' : ''} sm" data-act="comic-delete-ep-reader" data-id="${esc(ep.id)}">${ico('trash')}${delEpArm ? '确认删本话?' : '删本话'}</button>
       </div>
     </div>
 
-    ${sets.length > 0 ? (`
+    ${(sets.length > 0 || (c8List.connected && c8List.presets.length)) ? (`
       <div class="dp-cr-setbar">
-        <span class="dp-sub" style="flex:0 0 auto;color:#e9d5ff">一键换套图：</span>
-        ${sets.map(s => {
+        ${c8List.connected && c8List.presets.length ? ('<select class="dp-select dp-c8-preset-sel" style="flex:0 0 auto;width:auto;max-width:140px;padding:3px 7px;font-size:11px">' + c8List.presets.map(p => '<option value="' + esc(p.name) + '" ' + (p.name === c8List.activePresetName ? 'selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>') : ''}
+        ${sets.length > 0 ? ('<span class="dp-sub" style="flex:0 0 auto;color:#e9d5ff">换套图：</span>' + sets.map(s => {
           const isAct = s.presetKey === actSetKey;
           return '<button type="button" class="dp-chip ' + (isAct ? 'active' : '') + '" data-act="comic-switch-set" data-id="' + esc(ep.id) + '" data-key="' + esc(s.presetKey) + '">' + esc(s.presetLabel) + ' (' + s.pageCount + '/' + pages.length + ')</button>';
-        }).join('')}
+        }).join('')) : ''}
       </div>
     `) : ''}
 

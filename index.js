@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.6 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.7.0 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -8,12 +8,13 @@ import {
   isNonCharacterName, pruneOrphanGalleryImages, clearAllGalleryImages,
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
-  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount, flushPhoneState
+  migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount, flushPhoneState,
+  upsertApiProfile, applyApiProfile, deleteApiProfile, hydrateHeavyStateFromIdb, syncChatSlotForCurrentChat
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat, invalidateWeChatHarvestCache } from './modules/lwb.js';
 import { abortActiveRequest } from './modules/llm.js';
-import { enqueueChatu8Job, getImageQueueState, subscribeImageQueue, clearPendingImageQueue } from './modules/chatu8.js';
+import { enqueueChatu8Job, generateViaChatu8, getImageQueueState, subscribeImageQueue, clearPendingImageQueue, switchChatu8ActivePreset } from './modules/chatu8.js';
 import {
   listWorldbooks, resolveActiveBookNames,
   getBookEntriesList, exportBookAsJson, importJsonAsNewBook, refreshParsedWorldbook, isRecommendedCoreComment,
@@ -23,7 +24,7 @@ import {
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
-  renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, sellAnyBagItem, apiGenerateCustomItem,
+  renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, sellAnyBagItem, addManualLootToBag, apiGenerateCustomItem,
   renderAuctionApp, apiRefreshAuction,
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
@@ -34,13 +35,13 @@ import {
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
-  renderChatApp, apiSendChatMessage,
+  renderChatApp, apiSendChatMessage, apiRefreshMoments, toggleMomentLike, addMomentComment, deleteMoment,
   renderForumApp, apiRefreshForum, normalizeForumPosts, addForumPost, addForumReply, apiBumpForumPost,
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
 import {
   renderRankingsApp, rollBuiltinBets, apiRefreshBets, placeBet, settleBet, dispatchFallenWork,
-  renderCadApp, triggerCadRemote,
+  renderCadApp, triggerCadRemote, getCharacterToyRig, updateCharacterToyRig,
   renderDeduceApp, renderDeduceChatMessagesHtml, renderExpandedBlueprintHtml,
   apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce,
   editAndResendDeduceChat, resendDeduceChat, regenDeduceChat, deleteDeduceChatMsg,
@@ -84,7 +85,8 @@ import {
   loadRecentChatIntoComicDraft, importDeduceStageToComic, apiGenerateComicPlan,
   recompileComicEpisode, generateComicPageImage, generateAllComicImages,
   switchEpisodePresetSet, stepPageVariant, resolveCurrentComicPresetMeta,
-  normalizeComicPageVariants, deleteComicVariant, deleteComicPage, deleteComicEpisode
+  normalizeComicPageVariants, deleteComicVariant, deleteComicPage, deleteComicEpisode,
+  exportComicEpisodeZip, exportComicEpisodeLongPng
 } from './modules/apps_comic.js';
 
 const APP_META = [
@@ -689,7 +691,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.6</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.7.0</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -786,6 +788,9 @@ async function preloadVisibleMedia() {
   }
   if (ui.app === 'chat' && ui.activeChatTarget) {
     for (const m of st.chats[ui.activeChatTarget] || []) if (m.imgId) ids.push(m.imgId);
+  }
+  if (ui.app === 'chat' && ui.chatTab === 'moments') {
+    for (const mo of st.moments || []) if (mo && mo.imgId) ids.push(mo.imgId);
   }
   if (ui.comicReaderEpId) {
     const ep = (st.comicEpisodes || []).find(x => x && x.id === ui.comicReaderEpId);
@@ -1904,6 +1909,25 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'market-quick-loot') {
+    try {
+      const r = await addManualLootToBag(el.dataset.name, 1, el.dataset.desc || '');
+      showToast(`已补录【${r.name} ×${r.qty}】进 MVU 背包，现在可直接黑市变现！`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e?.message || String(e)); }
+    return;
+  }
+  if (act === 'market-add-manual-loot') {
+    try {
+      const nm = document.getElementById('dp-manual-loot-name')?.value || '';
+      const qty = Number(document.getElementById('dp-manual-loot-qty')?.value || 1);
+      const desc = document.getElementById('dp-manual-loot-desc')?.value || '';
+      const r = await addManualLootToBag(nm, qty, desc);
+      showToast(`已补录【${r.name} ×${r.qty}】进 MVU 背包！`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e?.message || String(e)); }
+    return;
+  }
   if (act === 'market-ex-out') {
     const sd = readMvuVars(true).stat_data;
     const amt = Math.max(1, Number(el.dataset.amt) || 5);
@@ -2371,6 +2395,59 @@ async function handleAction(el) {
     });
     return;
   }
+  if (act === 'chat-cmd-selfie') {
+    const target = el.dataset.target;
+    await runBusy(`向 ${target} 发起查岗命令并索要实时自拍...`, async () => {
+      await apiSendChatMessage(target, '【加密查岗命令】立刻找个角落掀起裙摆/展示当前丝袜与私密状态拍一张私密自拍发过来，附带英文发图提示词！');
+      showToast(`${target} 已回应查岗！`);
+    });
+    return;
+  }
+  if (act === 'moments-refresh') {
+    await runBusy('正在拉取加密朋友圈最新动态...', async () => {
+      const list = await apiRefreshMoments();
+      showToast(`已刷新 ${list.length} 条私密朋友圈动态！`);
+    });
+    return;
+  }
+  if (act === 'moments-like') {
+    toggleMomentLike(el.dataset.id);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'moments-comment') {
+    const id = el.dataset.id;
+    const inp = document.querySelector(`.dp-moment-cm-inp[data-id="${id}"]`);
+    const txt = (inp?.value || '').trim();
+    if (!txt) { showToast('请输入评论内容'); return; }
+    addMomentComment(id, txt);
+    showToast('已发表朋友圈评论并写入正文联动队列');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'moments-del') {
+    deleteMoment(el.dataset.id);
+    showToast('已删除该条动态');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'moments-gen-img') {
+    const id = el.dataset.id;
+    const st = loadPhoneState();
+    const mo = (st.moments || []).find(x => x && x.id === id);
+    if (!mo || !mo.imgPrompt) { showToast('该动态暂无可用自拍提示词'); return; }
+    queueImageTask({
+      label: `朋友圈·${mo.author}`,
+      toastMsg: `${mo.author}朋友圈自拍`,
+      run: () => generateViaChatu8(mo.imgPrompt, { target: mo.author, tag: '加密朋友圈自拍' }),
+      onDone: (rec) => {
+        const st2 = loadPhoneState();
+        const mo2 = (st2.moments || []).find(x => x && x.id === id);
+        if (mo2 && rec?.id) { mo2.imgId = rec.id; savePhoneState(st2); }
+      }
+    });
+    return;
+  }
   if (act === 'chat-sync-main') {
     const st = loadPhoneState();
     const note = st.lastChatSyncNote || `[加密微信·${el.dataset.target}] 玩家通过暗网手机进行了私密通信。`;
@@ -2644,6 +2721,50 @@ async function handleAction(el) {
     ui.app = 'cad';
     ui.cadTarget = el.dataset.name || '';
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'cad-rig-toggle-active') {
+    const nm = el.dataset.name;
+    const rig = updateCharacterToyRig(nm, (r) => {
+      r.active = !r.active;
+      if (r.active && !r.slots.some(s => s.on && s.level > 0)) {
+        r.slots[0].on = true; r.slots[0].level = 3;
+      }
+    });
+    showToast(rig?.active ? `已开启【${nm}】多部位情趣玩具正文持续注入！` : `已暂停【${nm}】玩具持续注入`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'cad-rig-cycle-wave') {
+    const nm = el.dataset.name;
+    const sid = el.dataset.slot;
+    const waves = ['持续', '脉冲', '潮汐', '随机', '爆震'];
+    updateCharacterToyRig(nm, (r) => {
+      const sl = r.slots.find(s => s.id === sid);
+      if (sl) sl.wave = waves[(waves.indexOf(sl.wave) + 1) % waves.length];
+    });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'cad-rig-all-off') {
+    const nm = el.dataset.name;
+    updateCharacterToyRig(nm, (r) => { r.active = false; r.slots.forEach(s => { s.on = false; s.level = 0; }); });
+    showToast(`已暂停【${nm}】全部情趣玩具`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'cad-rig-sync-trigger') {
+    const nm = el.dataset.name;
+    const rig = getCharacterToyRig(nm);
+    const actSlots = rig.slots.filter(s => s.on && s.level > 0);
+    if (!actSlots.length) { showToast('请先勾选至少 1 个部位并拉高档位 Lv.1~5'); return; }
+    const modeDesc = '多部位联震【' + actSlots.map(s => `${s.label} Lv.${s.level}(${s.wave})`).join(' + ') + '】';
+    const note = document.getElementById('dp-cad-scene-note')?.value || rig.note || '';
+    updateCharacterToyRig(nm, (r) => { r.active = true; if (note) r.note = note; });
+    await runBusy(`向 ${nm} 引爆多部位情趣玩具组合...`, async () => {
+      await triggerCadRemote(nm, modeDesc, 0, note);
+      showToast(`${nm} 多部位情趣玩具已触发并持续同步正文！`);
+    });
     return;
   }
   if (act === 'cad-trigger') {
@@ -3830,6 +3951,27 @@ async function handleAction(el) {
     return c;
   }
 
+  if (act === 'set-save-api-profile') {
+    persistApiFormInputs();
+    const c = loadConfig();
+    const nm = (document.getElementById('dp-api-profile-name')?.value || '').trim() || (c.apiModel ? c.apiModel.slice(0, 18) : '自定义档位');
+    const rec = upsertApiProfile(nm, c);
+    showToast(`已保存并切换至 API 档位「${rec.name}」`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'set-apply-api-profile') {
+    const hit = applyApiProfile(el.dataset.id);
+    if (hit) showToast(`已秒切 API 档位：${hit.name}（${hit.apiModel || hit.apiMode}）`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'set-del-api-profile') {
+    deleteApiProfile(el.dataset.id);
+    showToast('已删除该 API 配置档位');
+    await renderScreen({ force: true });
+    return;
+  }
   if (act === 'set-save-api') {
     persistApiFormInputs();
     showToast('浏览器直连 API 配置已保存');
@@ -4140,6 +4282,22 @@ async function handleAction(el) {
       showToast('已按当前画风与 NAI V5 编译模式重新编译全部页面提示词');
       await renderScreen({ force: true });
     }
+    return;
+  }
+  if (act === 'comic-export-zip') {
+    const epId = el.dataset.id || '';
+    await runBusy('正在打包本话漫画为 ZIP...', async () => {
+      const r = await exportComicEpisodeZip(epId);
+      showToast(`已打包导出 ${r.count} 页漫画：${r.filename}`);
+    });
+    return;
+  }
+  if (act === 'comic-export-long') {
+    const epId = el.dataset.id || '';
+    await runBusy('正在合成垂直条漫长图...', async () => {
+      const r = await exportComicEpisodeLongPng(epId);
+      showToast(`已合成 ${r.count} 页条漫长图：${r.filename}`);
+    });
     return;
   }
   if (act === 'comic-toggle-edit-page') {
@@ -4457,7 +4615,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.6)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.7.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4791,6 +4949,65 @@ function mountDarkPhone() {
           }
           return;
         }
+        if (t.classList && t.classList.contains('dp-c8-preset-sel')) {
+          const pName = t.value;
+          if (switchChatu8ActivePreset(pName)) {
+            saveComicDraft({ styleId: 'chatu8_current' });
+            showToast(`已直切智绘姬当前画师预设为「${pName}」`);
+            if (ui.comicReaderEpId) await renderComicReaderOverlay();
+            await renderScreen({ force: true });
+          }
+          return;
+        }
+        if (t.id === 'dp-comic-charlock-on') {
+          saveComicDraft({ charLockEnabled: !!t.checked });
+          showToast(t.checked ? '已开启角色定妆一致性锁（发色/同色阴毛/MVU衣着）' : '已关闭角色定妆锁');
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-api-routing-on' || t.id === 'dp-api-fast-prof') {
+          const c = loadConfig();
+          if (!c.apiRouting) c.apiRouting = { enabled: false, fastProfileId: '' };
+          if (t.id === 'dp-api-routing-on') c.apiRouting.enabled = !!t.checked;
+          if (t.id === 'dp-api-fast-prof') c.apiRouting.fastProfileId = t.value || '';
+          saveConfig(c);
+          showToast(c.apiRouting.enabled ? '已开启 API 按功能智能分流' : '已关闭 API 自动分流');
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-chat-slot-iso-on') {
+          const c = loadConfig();
+          c.chatSlotIsolation = !!t.checked;
+          saveConfig(c);
+          if (c.chatSlotIsolation) {
+            const stCtx = getSTContext();
+            const ck = stCtx?.chatId || (typeof stCtx?.getCurrentChatId === 'function' ? stCtx.getCurrentChatId() : '') || '';
+            if (ck) await syncChatSlotForCurrentChat(ck);
+          }
+          showToast(c.chatSlotIsolation ? '已开启多存档轻量进度隔离（衣柜/档案/漫画仍全局共享）' : '已切回全局共享模式');
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.classList && t.classList.contains('dp-toy-slot-on')) {
+          const nm = t.dataset.name; const sid = t.dataset.slot;
+          updateCharacterToyRig(nm, (r) => {
+            const sl = r.slots.find(s => s.id === sid);
+            if (sl) { sl.on = !!t.checked; if (sl.on && sl.level === 0) sl.level = 3; }
+            if (r.slots.some(s => s.on && s.level > 0)) r.active = true;
+          });
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.classList && t.classList.contains('dp-toy-slider')) {
+          const nm = t.dataset.name; const sid = t.dataset.slot; const lv = Number(t.value) || 0;
+          updateCharacterToyRig(nm, (r) => {
+            const sl = r.slots.find(s => s.id === sid);
+            if (sl) { sl.level = lv; sl.on = lv > 0; }
+            if (r.slots.some(s => s.on && s.level > 0)) r.active = true;
+          });
+          await renderScreen({ force: true });
+          return;
+        }
         if (t.classList && t.classList.contains('dp-comic-cfg-sel')) {
           const k = t.dataset.key;
           if (k) {
@@ -5062,6 +5279,18 @@ function mountDarkPhone() {
             if (epId) handleAction({ dataset: { act: 'comic-step-var', id: epId, idx: String(idx), delta: String(delta) } });
           }
         }, { passive: true });
+        crOv.addEventListener('change', async (e) => {
+          const t = e.target;
+          if (t && t.classList && t.classList.contains('dp-c8-preset-sel')) {
+            const pName = t.value;
+            if (switchChatu8ActivePreset(pName)) {
+              saveComicDraft({ styleId: 'chatu8_current' });
+              showToast(`已直切智绘姬预设为「${pName}」，点右上角「加画一套」即用该画师加画！`);
+              await renderComicReaderOverlay();
+              if (ui.open && ui.app === 'comic') await renderScreen({ force: true });
+            }
+          }
+        });
         crOv.addEventListener('click', (e) => {
           if (crSwipeSkipClick) { crSwipeSkipClick = false; return; }
           const el = e.target.closest('[data-act]');
@@ -5166,7 +5395,20 @@ function mountDarkPhone() {
       };
       if (ctx && ctx.eventSource && typeof ctx.eventSource.on === 'function') {
         ctx.eventSource.on('mag_variable_update_ended', () => { invalidateMvuCache(); if (ui.open) renderScreen(); });
-        ctx.eventSource.on('CHAT_CHANGED', () => { clearTimeout(_chatEventTimer); invalidateWeChatHarvestCache(); runChatEventSync(); renderGuideHud(); });
+        ctx.eventSource.on('CHAT_CHANGED', async () => {
+          clearTimeout(_chatEventTimer);
+          invalidateWeChatHarvestCache();
+          try {
+            const stCtx = getSTContext();
+            const ck = stCtx?.chatId || (typeof stCtx?.getCurrentChatId === 'function' ? stCtx.getCurrentChatId() : '') || '';
+            if (ck) {
+              const res = await syncChatSlotForCurrentChat(ck);
+              if (res.switched) showToast(`已自动切换聊天独立进度槽（衣柜/档案/漫画保持全局共享）`);
+            }
+          } catch {}
+          runChatEventSync();
+          renderGuideHud();
+        });
         ctx.eventSource.on('MESSAGE_SENT', onChatEvent);
         ctx.eventSource.on('USER_MESSAGE_RENDERED', onChatEvent);
         ctx.eventSource.on('MESSAGE_RECEIVED', onChatEvent);
@@ -5177,13 +5419,14 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.6] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.7.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);
     }
 
     injectSillyTavernNativeEntries();
+    hydrateHeavyStateFromIdb().then((changed) => { if (changed && ui.open) renderScreen(); }).catch(() => {});
     try { harvestDarkmsgsFromChat(); } catch {}
     renderGuideHud();
     renderScreen();

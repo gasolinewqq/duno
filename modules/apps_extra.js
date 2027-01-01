@@ -522,6 +522,44 @@ export async function dispatchFallenWork(name, mode = 'escort') {
 }
 
 /* ==================== 12. CAD 暗频远程调校终端 ==================== */
+export const TOY_RIG_SLOTS = [
+  { id: 'clit', label: 'CAD暗频跳蛋(花核)', defaultWave: '脉冲' },
+  { id: 'nipple', label: '磁吸震动乳夹(双乳)', defaultWave: '持续' },
+  { id: 'vagina', label: '伸缩榨精棒(花穴)', defaultWave: '潮汐' },
+  { id: 'anal', label: '狐尾遥控肛塞(后庭)', defaultWave: '随机' }
+];
+const TOY_WAVES = ['持续', '脉冲', '潮汐', '随机', '爆震'];
+
+export function getCharacterToyRig(name, stArg = null) {
+  const st = stArg || loadPhoneState();
+  const raw = (st.cadRigs && st.cadRigs[name]) || {};
+  const rawMap = new Map((Array.isArray(raw.slots) ? raw.slots : []).map(s => [s.id, s]));
+  const slots = TOY_RIG_SLOTS.map(def => {
+    const prev = rawMap.get(def.id) || {};
+    return {
+      id: def.id,
+      label: def.label,
+      on: !!prev.on,
+      level: Math.max(0, Math.min(5, Number(prev.level) || 0)),
+      wave: TOY_WAVES.includes(prev.wave) ? prev.wave : def.defaultWave
+    };
+  });
+  return { active: !!raw.active, note: String(raw.note || ''), slots, updatedAt: raw.updatedAt || 0 };
+}
+
+export function updateCharacterToyRig(name, mutatorFn) {
+  const n = String(name || '').trim();
+  if (!n) return null;
+  const st = loadPhoneState();
+  if (!st.cadRigs || typeof st.cadRigs !== 'object') st.cadRigs = {};
+  const rig = getCharacterToyRig(n, st);
+  mutatorFn(rig);
+  rig.updatedAt = Date.now();
+  st.cadRigs[n] = rig;
+  savePhoneState(st);
+  return rig;
+}
+
 export function renderCadApp(ui) {
   const sd = readMvuVars().stat_data;
   const st = loadPhoneState();
@@ -549,8 +587,8 @@ export function renderCadApp(ui) {
     <div class="dp-card accent">
       <div class="dp-card-head">
         <div style="min-width:0;flex:1">
-          <div class="dp-card-title">CAD 暗频远程调校终端</div>
-          <div class="dp-sub">远程唤醒目标体内/贴身暗频谐振模块，直接推进 MVU 堕落值/性欲值并同步酒馆正文事件。</div>
+          <div class="dp-card-title">多部位情趣玩具 · CAD 暗频中控台</div>
+          <div class="dp-sub">同时装配多件穿戴式暗频情趣玩具（跳蛋/磁吸乳夹/榨精棒/狐尾肛塞），独立调频持续注入酒馆正文，或一键触发即时破防反馈！</div>
         </div>
         <span class="dp-badge rose" style="flex:0 0 auto">暗频加密</span>
       </div>
@@ -581,6 +619,36 @@ export function renderCadApp(ui) {
           <span class="dp-label">补充当前场合/指令（可选，如：正在讲台训话/正在水泳部换衣）</span>
           <input class="dp-input" id="dp-cad-scene-note" placeholder="留空则按角色身份与日常场所自动推演">
         </div>
+        ${(() => {
+          const rig = getCharacterToyRig(selectedName, st);
+          const activeCnt = rig.slots.filter(s => s.on && s.level > 0).length;
+          return `
+            <div class="dp-kv" style="margin-bottom:8px;padding:8px 9px;border-color:${rig.active && activeCnt ? 'rgba(244,114,182,0.58)' : 'rgba(255,255,255,0.12)'}">
+              <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:6px">
+                <span style="font-weight:700;font-size:12px;color:#fbcfe8">${ico('zap')} 穿戴式情趣玩具实时装配（已开启 ${activeCnt}/4 部位）</span>
+                <button class="dp-btn ${rig.active ? 'emerald' : 'sm'} sm" data-act="cad-rig-toggle-active" data-name="${esc(selectedName)}">${rig.active ? '● 正文持续生效中' : '○ 点击开启正文持续注入'}</button>
+              </div>
+              <div class="dp-toy-rig-list">
+                ${rig.slots.map(sl => `
+                  <div class="dp-toy-slot ${sl.on ? 'on' : ''}">
+                    <div class="dp-row" style="justify-content:space-between;gap:5px">
+                      <label style="display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:${sl.on ? '#fdf2f8' : '#94a3b8'};cursor:pointer;min-width:0;flex:1">
+                        <input type="checkbox" class="dp-toy-slot-on" data-name="${esc(selectedName)}" data-slot="${sl.id}" ${sl.on ? 'checked' : ''}>
+                        <span>${esc(sl.label)}</span>
+                      </label>
+                      <button type="button" class="dp-chip ${sl.on ? 'active' : ''}" style="padding:1px 7px;font-size:10px" data-act="cad-rig-cycle-wave" data-name="${esc(selectedName)}" data-slot="${sl.id}">${esc(sl.wave)}</button>
+                      <span class="dp-badge ${sl.level >= 4 ? 'rose' : (sl.level > 0 ? 'gold' : '')}" style="font-size:10px">Lv.${sl.level}</span>
+                    </div>
+                    <input type="range" class="dp-toy-slider" min="0" max="5" step="1" value="${sl.level}" data-name="${esc(selectedName)}" data-slot="${sl.id}">
+                  </div>
+                `).join('')}
+              </div>
+              <div class="dp-row" style="gap:5px;margin-top:6px">
+                <button class="dp-btn primary sm" style="flex:1" data-act="cad-rig-sync-trigger" data-name="${esc(selectedName)}">${ico('zap')}按已装玩具组合即时引爆反应 (免费)</button>
+                <button class="dp-btn sm" data-act="cad-rig-all-off" data-name="${esc(selectedName)}">全部暂停</button>
+              </div>
+            </div>`;
+        })()}
         <div class="dp-grid-2">
           <button class="dp-btn sm full" data-act="cad-trigger" data-name="${esc(selectedName)}" data-mode="潜行微震（1档·试探淫水浸湿丝袜）" data-cost="0">1档·潜行微震 (免费)</button>
           <button class="dp-btn gold sm full" data-act="cad-trigger" data-name="${esc(selectedName)}" data-mode="中频节律强震（2档·当众咬唇忍耐喷水）" data-cost="2">2档·节律强震 (2点)</button>
@@ -609,7 +677,7 @@ export async function triggerCadRemote(name, mode, cost = 0, sceneNote = '') {
   const ch = collectUnifiedCharacters().find(c => c.name === name) || { name };
   const cfg = loadConfig();
   const prompt = `目标档案：${JSON.stringify({ name: ch.name, rank: ch.rank, role: ch.role, body: ch.body, personality: ch.personality, outfit: ch.outfit, weakness: ch.weakness })}\n遥控档位：${mode}\n场合补充：${sceneNote || '按她当前身份所在日常场所演出'}`;
-  const raw = await callDarknetLLM(cfg.prompts.cadRemote, prompt, { jsonMode: true });
+  const raw = await callDarknetLLM(cfg.prompts.cadRemote, prompt, { jsonMode: true, tier: 'fast' });
   const res = extractJsonBlock(raw);
   if (!res || !res.即时反应) throw new Error('CAD 遥控未能返回有效响应');
 
