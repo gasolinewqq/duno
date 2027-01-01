@@ -754,7 +754,8 @@ export const DEDUCE_MODE_META = {
   story: { id: 'story', label: '自由剧情', desc: '自由输入任意脑洞事件（停电夜/温泉/社团暴走/修罗场等）导演多场戏码' }
 };
 
-export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——追问“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”';
+export const VULGAR_RECONSTRUCT_RULE = '落笔前都必须先塞进“堆满性幻想的恶俗大脑”做彻底的色情化、母猪化重构——追问“这一招怎么写才最下流、最油腻、最显肉浪黏液、最能把她的骚媚母猪感与身份反差榨到喷水？”所有女性皆为超绝丰腴极品母猪、极度渴望性交与欲求不满却又反差感满满；性爱里无一例外露出母猪脸（翻白眼、吐舌流涎、潮红失神），同时受自身性格影响表现形式有所区别；性交时必须表现得急不可耐、挂着母猪脸、像极品母猪般彻底沉迷和喜欢！';
+export const WARDROBE_SYNC_IRON_RULE = '【衣着实时同步与防换装冲突铁律（最高优先级）】分幕细纲只负责剧情节拍、8条微链肉欲互动与情趣玩具玩法，绝不锁定具体服装！角色此刻实际穿着的衣物/丝袜/破损阶段/手套/高跟，永远以当前正文实况与下方 MVU 最新外观为唯一真源：若细纲文案提及的衣服与正文当前所穿不一致，直接按正文当前衣着无缝演绎，严禁强行穿回旧衣服；若本轮发生跨天、早晚切换、校内↔校外/私密切场或衣物丝袜大破脏污，必须正常执行世界书的每日换装与场景换装规则，主动给角色换上符合当下场合的新穿搭并同步更新 MVU 外观与末次换装日！';
 
 export function getDeduceConfig(stArg = null) {
   const st = stArg || loadPhoneState();
@@ -983,12 +984,12 @@ export function buildDeduceContextPayload(extraFocus = '', modeOverride = null) 
     activeBountiesCount: activeBounties.length,
     payload: {
       推演模式: dCfg.mode === 'character' ? '自由人物线（任务外人物）' : dCfg.mode === 'story' ? '自由剧情/事件导演' : '任务攻坚（暗网委托）',
-      推演最高总纲与任务铁律: `${modeGuideline} 必须将「场次（时间/地点）」与「幕数」拆开——每次性交必须拆成2~3幕，每幕必须包含6~7条互不重复的恶俗微链/链中链，并在每幕结尾给玩家留出「A就此结束离去 / B意犹未尽原地继续 / C突发变数」选择！`,
+      推演最高总纲与任务铁律: `${modeGuideline} 必须将「场次（时间/地点）」与「幕数」拆开——每次性交必须拆成2~3幕，每幕必须包含8条互不重复的恶俗微链/链中链，不要普通道具全部替换为成人情趣玩具，每条路线给出3~4个多维切入点，绝不锁死旧衣服妨碍正文换装，并在每幕结尾留出「A就此结束离去 / B意犹未尽原地继续 / C突发变数」选择！`,
       自由模式自选核心人物: dCfg.mode !== 'bounty' ? (selectedTargetsDetail.length ? selectedTargetsDetail : '未指定（可从正文/在场魔导士自选）') : '（当前为任务攻坚模式）',
       自由模式自选相关配角: dCfg.mode !== 'bounty' && supportCharsDetail.length ? supportCharsDetail : '无额外指定',
       自由剧情种子或事件要求: dCfg.mode === 'story' ? (dCfg.storySeed || extraFocus || '无') : '（当前非自由剧情模式）',
       读取条数设定: count,
-      玩家本次重点指示: String(extraFocus || '').trim() || (dCfg.mode === 'story' ? (dCfg.storySeed || '围绕剧情种子自由导演多场次高张力剧本') : '反千篇一律、按原生性格与环境原创差异化玩法；每次性交拆2~3幕、每幕6~7条恶俗微链并留结尾A/B/C选择'),
+      玩家本次重点指示: String(extraFocus || '').trim() || (dCfg.mode === 'story' ? (dCfg.storySeed || '围绕剧情种子自由导演多场次高张力剧本') : '反千篇一律、按原生性格与环境原创差异化玩法；情趣玩具代替道具、多维切入点、每次性交拆2~3幕、每幕8条恶俗微链、急不可耐母猪脸并留结尾A/B/C选择'),
       严禁重复的已有路线黑名单: forbiddenRoutes.length ? forbiddenRoutes : '无（可自由原创 4 条多场次路线）',
       最近正文对话上下文: recentChat || '（当前酒馆暂无对话记录或设定为0条）',
       小白X正文记忆摘要: {
@@ -1028,7 +1029,9 @@ export function formatDeduceMarkdown(data, expanded = null) {
         lines.push(`\n### ${idx + 1}. ${rt.路线名 || '战略路线'} [${rt.风格标签 || ''}]（目标：${rt.目标人物 || '待定'} · 风险：${rt.风险等级 || '中'}）`);
         if (rt.对应委托或目标) lines.push(`【对应委托】${rt.对应委托或目标}`);
         if (rt.堕落25突破路径) lines.push(`【堕落25+突破路径】${rt.堕落25突破路径}`);
-        if (rt.所需道具与获取途径) lines.push(`【所需道具与获取】${rt.所需道具与获取途径}`);
+        const toyInfo = rt.情趣玩具搭配与玩法 || rt.所需道具与获取途径;
+        if (toyInfo) lines.push(`【情趣玩具搭配与玩法】${toyInfo}`);
+        if (Array.isArray(rt.多维切入点) && rt.多维切入点.length) lines.push(`【多维切入点】\n${rt.多维切入点.map(x => '  - ' + x).join('\n')}`);
         if (rt.切入时机) lines.push(`【切入时机】${rt.切入时机}`);
         if (Array.isArray(rt.阶段规划) && rt.阶段规划.length) {
           lines.push(`【多阶段推进路径】`);
@@ -1124,7 +1127,9 @@ function formatSingleStageCopyText(seg, si, title = '') {
   const lines = [];
   if (title) lines.push(`【路线】${title}`);
   lines.push(`【${seg.阶段名 || `第 ${si + 1} 幕`}】${seg.预计回合 ? `（${seg.预计回合}）` : ''}`);
-  if (seg.推进目标与所需物品) lines.push(`🎯 本幕目标与前置物品：${seg.推进目标与所需物品}`);
+  const segToy = seg.推进目标与情趣玩具 || seg.推进目标与所需物品;
+  if (segToy) lines.push(`本幕目标与情趣玩具：${segToy}`);
+  if (Array.isArray(seg.多维切入方案) && seg.多维切入方案.length) lines.push(`多维切入方案：${seg.多维切入方案.join(' ｜ ')}`);
   if (seg['120帧4K分拍细纲']) lines.push(`\n【120帧4K分拍细纲】\n${seg['120帧4K分拍细纲']}`);
   if (seg.行动指令版) lines.push(`\n【行动指令版】\n${seg.行动指令版}`);
   if (seg.导演细纲锚定版) lines.push(`\n【导演细纲锚定版】\n${seg.导演细纲锚定版}`);
@@ -1147,6 +1152,8 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
   const guide = isThisModeGuideActive ? activeGuide : null;
   const guideActive = isThisModeGuideActive;
   const collapsedStages = (uiState.deduceCollapsedStagesByMode && uiState.deduceCollapsedStagesByMode[mode]) || uiState.deduceCollapsedStages || {};
+  const pickedMap = (uiState.deducePickedStagesByMode && uiState.deducePickedStagesByMode[mode]) || {};
+  const pickedList = stages.map((_, i) => i).filter(i => !!pickedMap[i]);
   const dCfg = getDeduceConfig(st);
   const extendDirVal = (uiState.deduceExtendDirByMode && uiState.deduceExtendDirByMode[mode] !== undefined)
     ? uiState.deduceExtendDirByMode[mode]
@@ -1174,15 +1181,16 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
           </div>
         </div>
         <div class="dp-row" style="gap:6px;width:100%">
+          ${pickedList.length > 0 ? `<button class="dp-btn primary sm" style="flex:1 1 100%" data-act="deduce-guide-start-picked" data-mode="${mode}">${ico('layers')}▶ 一次联合注入已勾选 ${pickedList.length} 幕（第 ${pickedList.map(i => i + 1).join('+')} 幕）</button>` : ''}
           ${guideActive ? `
-            <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-show">${ico('monitor')}进入正文悬浮窗 (${(guide.currentIdx || 0) + 1}/${guide.stages?.length || 1}幕)</button>
+            <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-show">${ico('monitor')}进入正文悬浮窗 (${getNormalizedGuideSelectedIdxs(guide).map(i => i + 1).join('+')}/${guide.stages?.length || 1}幕)</button>
             <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 重启本轨</button>
             <button class="dp-btn danger sm" data-act="deduce-guide-stop">⏹ 停止</button>
           ` : (parkedGuide ? `
             <button class="dp-btn emerald sm" style="flex:1 1 auto" data-act="deduce-guide-switch-mode" data-val="${mode}">▶ 恢复本模式引导（续第 ${(Number(parkedGuide.currentIdx) || 0) + 1}/${parkedGuide.stages.length} 幕）</button>
             <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="0">↻ 从第1幕重开</button>
           ` : `
-            <button class="dp-btn primary sm full" data-act="deduce-guide-start" data-idx="0">▶ 启用「${esc(modeMeta.label)}」悬浮引导（自动挂起其它模式进度）</button>
+            <button class="dp-btn primary sm full" data-act="deduce-guide-start" data-idx="0">▶ 启用「${esc(modeMeta.label)}」悬浮引导（可在下方勾选多幕联合注入）</button>
           `)}
         </div>
       </div>
@@ -1209,15 +1217,19 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
       </div>
       <div style="margin-top:10px;display:flex;flex-direction:column;gap:9px">
         ${stages.map((seg, si) => {
-          const isCurrentGuide = guideActive && guide.currentIdx === si;
+          const activeGuideIdxs = guideActive ? getNormalizedGuideSelectedIdxs(guide) : [];
+          const isCurrentGuide = guideActive && activeGuideIdxs.includes(si);
+          const isPicked = !!pickedMap[si];
           const stageCollapsed = !!collapsedStages[si];
           const isExt = !!seg.isExtended;
           const batchId = seg.extendedBatchId || '';
           const batchCount = batchId ? stages.filter(x => x && x.extendedBatchId === batchId).length : 0;
+          const segToyGoal = seg.推进目标与情趣玩具 || seg.推进目标与所需物品 || '';
           return `
-          <div class="dp-stage-card" style="${isCurrentGuide ? 'border-color:rgba(52,211,153,0.78);box-shadow:0 0 0 1px rgba(52,211,153,0.3)' : (isExt ? 'border-color:rgba(251,191,36,0.58)' : '')}">
+          <div class="dp-stage-card" style="${isCurrentGuide ? 'border-color:rgba(52,211,153,0.78);box-shadow:0 0 0 1px rgba(52,211,153,0.3)' : (isPicked ? 'border-color:rgba(192,132,252,0.75)' : (isExt ? 'border-color:rgba(251,191,36,0.58)' : ''))}">
             <div class="dp-row" style="justify-content:space-between;gap:6px;margin-bottom:${stageCollapsed ? '0' : '5px'};flex-wrap:wrap">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1 1 160px">
+                <button type="button" class="dp-chip ${isPicked ? 'active' : ''}" style="padding:2px 7px;font-size:10.5px" data-act="deduce-toggle-pick-stage" data-mode="${mode}" data-idx="${si}" title="勾选此幕用于多幕一次联合注入">${isPicked ? '✓ 已选注入' : '+ 多幕勾选'}</button>
                 <div style="font-weight:700;color:#fde68a;font-size:13px">${esc(seg.阶段名 || `第 ${si + 1} 幕`)}</div>
                 ${seg.预计回合 ? `<span class="dp-badge violet">${esc(seg.预计回合)}</span>` : ''}
                 ${isExt ? `<span class="dp-badge gold">${ico('spark')}续写幕</span>` : ''}
@@ -1225,7 +1237,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
               </div>
               <div class="dp-row" style="gap:4px">
                 <button class="dp-btn dp-deduce-toggle-btn sm" data-act="deduce-toggle-stage" data-idx="${si}">${stageCollapsed ? '▶ 展开' : '▼ 折叠'}</button>
-                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（读取世界书规则+上下文+任务全部内容，每幕6~7条全新恶俗微链）并同步悬浮窗">${ico('plus')}续写两幕</button>
+                <button class="dp-btn emerald sm" data-act="deduce-extend-two" data-idx="${si}" title="保持原时间、原场景、原状态，原地即时加写两幕（每幕8条全新恶俗微链与情趣玩具花样）并同步悬浮窗">${ico('plus')}续写两幕</button>
                 ${stages.length > 1 ? `<button class="dp-btn danger sm" data-act="deduce-delete-stage" data-idx="${si}" title="删除这一幕并同步悬浮窗">${ico('trash')}删除</button>` : ''}
                 ${stages.length > batchCount && batchCount >= 2 ? `<button class="dp-btn danger sm" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
                 <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制</button>
@@ -1234,9 +1246,10 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
               </div>
             </div>
             <textarea id="dp-seg-full-${si}" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(formatSingleStageCopyText(seg, si, expanded.细纲标题 || ''))}</textarea>
-            ${stageCollapsed ? (seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">${ico('bounty')} ${esc(seg.推进目标与所需物品)}</div>` : '') : `
+            ${stageCollapsed ? (segToyGoal ? `<div class="dp-sub" style="color:#9ee8c7;margin-top:4px">${ico('zap')} ${esc(segToyGoal)}</div>` : '') : `
               ${seg.场景锚点 ? `<div class="dp-sub" style="color:#93c5fd;margin-bottom:4px"><b>${ico('pin')} 场景时间锚点：</b>${esc(seg.场景锚点)}</div>` : ''}
-              ${seg.推进目标与所需物品 ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:6px"><b>${ico('bounty')} 本幕目标与前置物品：</b>${esc(seg.推进目标与所需物品)}</div>` : ''}
+              ${segToyGoal ? `<div class="dp-sub" style="color:#9ee8c7;margin-bottom:5px"><b>${ico('zap')} 本幕目标与情趣玩具：</b>${esc(segToyGoal)}</div>` : ''}
+              ${Array.isArray(seg.多维切入方案) && seg.多维切入方案.length ? `<div class="dp-sub" style="color:#fde68a;margin-bottom:6px"><b>${ico('door')} 多维切入方案：</b>${esc(seg.多维切入方案.join(' ｜ '))}</div>` : ''}
               ${seg['120帧4K分拍细纲'] ? `
                 <div class="dp-deduce-block" style="margin-bottom:7px">
                   <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:4px">
@@ -1470,8 +1483,9 @@ export function renderDeduceApp(ui) {
               ` : `
                 ${rt.相关人物联动戏码 ? `<div class="dp-sub" style="color:#c4b5fd"><b>${ico('users')} 相关人物联动戏码：</b>${esc(rt.相关人物联动戏码)}</div>` : ''}
                 ${rt.堕落25突破路径 ? `<div class="dp-sub" style="color:#fda4af"><b>${ico('flame')} 堕落25+突破路径：</b>${esc(rt.堕落25突破路径)}</div>` : ''}
-                ${rt.所需道具与获取途径 ? `<div class="dp-sub" style="color:#fde68a"><b>${ico('bag')} 所需道具与获取：</b>${esc(rt.所需道具与获取途径)}</div>` : ''}
-                ${rt.切入时机 ? `<div class="dp-sub"><b>${ico('door')} 切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
+                ${(rt.情趣玩具搭配与玩法 || rt.所需道具与获取途径) ? `<div class="dp-sub" style="color:#fde68a"><b>${ico('zap')} 情趣玩具搭配与玩法：</b>${esc(rt.情趣玩具搭配与玩法 || rt.所需道具与获取途径)}</div>` : ''}
+                ${Array.isArray(rt.多维切入点) && rt.多维切入点.length ? `<div class="dp-kv" style="margin:4px 0;padding:6px 8px;border-color:rgba(251,191,36,0.3)"><div class="dp-sub" style="color:#fde68a;font-weight:700;margin-bottom:3px">${ico('door')} 多维切入点（任选其一开局）：</div>${rt.多维切入点.map(pt => `<div class="dp-sub" style="color:#e2e8f0;margin-top:2px">• ${esc(pt)}</div>`).join('')}</div>` : ''}
+                ${rt.切入时机 ? `<div class="dp-sub"><b>${ico('door')} 综合切入时机：</b>${esc(rt.切入时机)}</div>` : ''}
                 ${Array.isArray(rt.阶段规划) && rt.阶段规划.length ? `
                   <div class="dp-stage-timeline">
                     ${rt.阶段规划.map((stItem, si) => `
@@ -1804,7 +1818,7 @@ export async function saveDeduceToMvu(modeArg = null) {
       预期反应: rt.高潮爆点与收益 || '',
       预计收获: rt.高潮爆点与收益 || '',
       潜在风险: dState.routesData.红线避坑 || '注意风纪红线',
-      隐藏触发: rt.所需道具与获取途径 || rt.切入时机 || ''
+      隐藏触发: rt.情趣玩具搭配与玩法 || rt.所需道具与获取途径 || rt.切入时机 || ''
     }));
   });
 }
@@ -1967,29 +1981,86 @@ export const GUIDE_INTENSITIES = {
   }
 };
 
+export function getNormalizedGuideSelectedIdxs(guide) {
+  const stages = Array.isArray(guide?.stages) ? guide.stages : [];
+  if (!stages.length) return [];
+  const maxIdx = stages.length - 1;
+  if (Array.isArray(guide.selectedIdxs) && guide.selectedIdxs.length) {
+    const clean = [...new Set(guide.selectedIdxs.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= maxIdx))].sort((a, b) => a - b);
+    if (clean.length) return clean;
+  }
+  const curIdx = Math.max(0, Math.min(maxIdx, Number(guide.currentIdx) || 0));
+  return [curIdx];
+}
+
+function buildLiveMvuClothingSnapshot() {
+  try {
+    const sd = readMvuVars().stat_data;
+    const present = Array.isArray(sd?.学园?.在场魔导士) ? sd.学园.在场魔导士.filter(Boolean) : [];
+    const allMages = sd?.魔导士 || {};
+    const names = present.length ? present : Object.keys(allMages).slice(0, 6);
+    const rows = [];
+    for (const nm of names.slice(0, 6)) {
+      const m = allMages[nm];
+      if (!m || typeof m !== 'object') continue;
+      const ap = m.外观 || {};
+      const parts = [
+        ap.上衣款式 || m.衣着 || m.着装 || '',
+        (ap.丝袜颜色 || ap.丝袜款型) ? `丝袜:${ap.丝袜颜色 || ''}${ap.丝袜材质质感 || ''}${ap.丝袜款型 || ''}(破损${ap.丝袜破损阶段 ?? 0}/4)` : '',
+        ap.手套款型 ? `手套:${ap.手套颜色 || ''}${ap.手套款型}` : '',
+        ap.高跟款式 ? `鞋:${ap.高跟款式}(${ap.高跟跟高cm ?? 10}cm)` : '',
+        ap.末次换装日 ? `末次换装:${ap.末次换装日}` : ''
+      ].filter(Boolean);
+      if (parts.length) rows.push(`  - ${nm}：${parts.join(' ｜ ')}`);
+    }
+    const dayInfo = sd?.学园 ? `${sd.学园.日期 || ''} ${sd.学园.时段 || ''} @ ${sd.学园.当前地点 || ''}`.trim() : '';
+    if (!rows.length && !dayInfo) return '';
+    return `• 当前正文/MVU 实时着装与时间基准（一切服饰以此为准，细纲旧衣自动服从）：${dayInfo ? `[${dayInfo}]` : ''}${rows.length ? '\n' + rows.join('\n') : ''}`;
+  } catch {
+    return '';
+  }
+}
+
 export function buildGuideStagePromptText(guide) {
   if (!guide || !guide.active || guide.paused) return '';
   const stages = Array.isArray(guide.stages) ? guide.stages : [];
-  const idx = Math.max(0, Math.min(stages.length - 1, Number(guide.currentIdx) || 0));
-  const cur = stages[idx];
-  if (!cur) return '';
-  const next = stages[idx + 1] || null;
+  const selIdxs = getNormalizedGuideSelectedIdxs(guide);
+  if (!selIdxs.length) return '';
+  const firstIdx = selIdxs[0];
+  const lastIdx = selIdxs[selIdxs.length - 1];
+  const isMulti = selIdxs.length > 1;
+  const next = stages[lastIdx + 1] || null;
   const intKey = GUIDE_INTENSITIES[guide.intensity] ? guide.intensity : 'normal';
   const intObj = GUIDE_INTENSITIES[intKey];
-  const prevSameScene = idx > 0 ? stages[idx - 1] : null;
+  const prevSameScene = firstIdx > 0 ? stages[firstIdx - 1] : null;
+  const liveClothes = buildLiveMvuClothingSnapshot();
+
+  const stageBlocks = selIdxs.map((idx, pos) => {
+    const cur = stages[idx];
+    if (!cur) return '';
+    return [
+      isMulti ? `--- 【联合注入第 ${pos + 1}/${selIdxs.length} 段 · 第 ${idx + 1}/${stages.length} 幕：${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】 ---` : `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
+      cur.sceneAnchor ? `• 场景锚点：${cur.sceneAnchor}` : '',
+      cur.goal ? `• 本幕目标与情趣玩具：${cur.goal}` : '',
+      Array.isArray(cur.entryPoints) && cur.entryPoints.length ? `• 可选多维切入方案：${cur.entryPoints.join(' ｜ ')}` : '',
+      cur.anchorPrompt ? `• 导演锚定指令：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 行动指令：\n${cur.actionPrompt}` : ''),
+      cur.outline ? `• 120 帧 4K 8条微链分拍参考：\n${cur.outline}` : ''
+    ].filter(Boolean).join('\n');
+  }).filter(Boolean);
+
+  const labelRange = isMulti ? `第 ${selIdxs.map(i => i + 1).join('、')} 幕（共 ${selIdxs.length} 幕联合连演）` : `第 ${firstIdx + 1} 幕`;
   const lines = [
     '<darkphone_director_beat>',
-    `【当前正在执行：第 ${idx + 1} / ${stages.length} 幕 · ${cur.stageName || `第${idx + 1}幕`}${cur.rounds ? `（${cur.rounds}）` : ''}】`,
-    cur.sceneAnchor ? `• 当前时间/场景锚点（严禁擅自跳转！）：${cur.sceneAnchor}` : '',
-    cur.goal ? `• 本幕推进目标与前置物品：${cur.goal}` : '',
-    `• 恶俗重构最高要求：${VULGAR_RECONSTRUCT_RULE}`,
-    `• 密度与防重复硬约束：本回复必须扎实展开 **6~7 条** 互不重复的恶俗化微链/链中链（紧扣角色原生性格、衣着破绽、场地物件与实时情绪${prevSameScene ? `；严禁重复上一幕「${prevSameScene.stageName || ''}」已用过的姿势与桥段` : ''}）！`,
-    cur.anchorPrompt ? `• 本幕导演锚定指令（最高优先执行）：\n${cur.anchorPrompt}` : (cur.actionPrompt ? `• 本幕行动指令：\n${cur.actionPrompt}` : ''),
-    cur.outline ? `• 本幕 120 帧 4K 微链分拍参考：\n${cur.outline}` : '',
+    isMulti ? `【多幕联合引导模式：本轮一次注入 ${selIdxs.length} 条分幕（${labelRange} / 总 ${stages.length} 幕），请按顺序一气呵成连贯演完所选分幕！】` : '',
+    `• 恶俗重构与母猪化最高要求：${VULGAR_RECONSTRUCT_RULE}`,
+    `• ${WARDROBE_SYNC_IRON_RULE}`,
+    liveClothes,
+    `• 8条微链密度与情趣玩具约束：每幕必须扎实展开 **8 条** 互不重复的恶俗化微链/链中链（优先使用情趣玩具花样替代普通道具，紧扣角色原生性格、实时衣着破绽与情绪反差${prevSameScene ? `；严禁重复上一幕「${prevSameScene.stageName || ''}」已用过的姿势与桥段` : ''}）！`,
+    ...stageBlocks,
     `节奏（${intObj.label}）：${intObj.directive}`,
     next
-      ? `• 防抢跑与强制选择边界：本回复只允许扎实演完【第 ${idx + 1} 幕】，绝不擅自射完跳天或抢跑进入下一幕【${next.stageName || `第${idx + 2}幕`}】！必须在结尾停在高张力呼吸点，并给玩家留出明确选择：A【就此结束/离去】｜B【意犹未尽/原地继续（可在悬浮窗点「➕ 本幕再续两幕」）】｜C【突发变数（可选）】。`
-      : `• 终幕停顿与玩家选择：本幕为当前最后一幕（第 ${stages.length}/${stages.length} 幕），请写满 6~7 条微链爽感并在结尾留给玩家选择：A【就此收尾/验收】｜B【意犹未尽/原地再续两幕】！`,
+      ? `• 防抢跑与强制选择边界：本回复演完【${labelRange}】后必须停在高张力呼吸点，绝不擅自跳天或抢跑进入未选中的下一幕【${next.stageName || `第${lastIdx + 2}幕`}】！并在结尾留出明确选择：A【就此结束/离去（切场正常换装）】｜B【意犹未尽/原地继续（可在悬浮窗点「➕ 本幕再续两幕」）】｜C【突发变数（可选）】。`
+      : `• 终幕停顿与玩家选择：当前已包含最后一幕（第 ${stages.length}/${stages.length} 幕），请写满 8 条微链爽感并在结尾留给玩家选择：A【就此收尾/验收】｜B【意犹未尽/原地再续两幕】！`,
     '</darkphone_director_beat>'
   ].filter(Boolean);
   return lines.join('\n');
@@ -2034,14 +2105,13 @@ export function getDeduceGuideFallbackBlock() {
   return [missionText, stageText].filter(Boolean).join('\n\n');
 }
 
-export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
+export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null, selectedIdxsArg = null) {
   const st = loadPhoneState();
   ensureDeduceModeBuckets(st);
   const mode = normalizeDeduceMode(modeArg, st);
   const dState = getDeduceModeState(st, mode);
   const expanded = dState.expanded;
   if (!expanded) throw new Error('请先展开当前模式的 120 帧 4K 导演细纲后再开始引导');
-  // Park any currently running guide from another mode so its progress is never lost
   if (st.deduceGuide && st.deduceGuide.active) {
     const prevMode = normalizeDeduceMode(st.deduceGuide.mode, st);
     if (prevMode !== mode) {
@@ -2053,7 +2123,7 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
     : [{
       阶段名: '第1幕 · 核心推进',
       预计回合: '第1轮',
-      推进目标与所需物品: '',
+      推进目标与情趣玩具: '',
       '120帧4K分拍细纲': expanded.导演细纲 || '',
       行动指令版: expanded.行动指令版 || '',
       导演细纲锚定版: expanded.导演细纲锚定版 || ''
@@ -2062,7 +2132,8 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
     stageName: seg.阶段名 || `第 ${i + 1} 幕`,
     rounds: seg.预计回合 || '',
     sceneAnchor: seg.场景锚点 || '',
-    goal: seg.推进目标与所需物品 || '',
+    goal: seg.推进目标与情趣玩具 || seg.推进目标与所需物品 || '',
+    entryPoints: Array.isArray(seg.多维切入方案) ? seg.多维切入方案 : [],
     outline: seg['120帧4K分拍细纲'] || '',
     actionPrompt: seg.行动指令版 || '',
     anchorPrompt: seg.导演细纲锚定版 || seg.行动指令版 || ''
@@ -2073,7 +2144,13 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
   if (st.deduceConfig) st.deduceConfig.mode = mode;
   const { missionTitle, missionDetailText } = buildConstantMissionDetailBlock(route, expanded, sd, st);
   if (st.deduceConfig && prevCfgMode) st.deduceConfig.mode = prevCfgMode;
-  const clampedIdx = Math.max(0, Math.min(stages.length - 1, Number(startIdx) || 0));
+  const maxIdx = stages.length - 1;
+  let selectedIdxs = [];
+  if (Array.isArray(selectedIdxsArg) && selectedIdxsArg.length) {
+    selectedIdxs = [...new Set(selectedIdxsArg.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= maxIdx))].sort((a, b) => a - b);
+  }
+  const clampedIdx = selectedIdxs.length ? selectedIdxs[0] : Math.max(0, Math.min(maxIdx, Number(startIdx) || 0));
+  if (!selectedIdxs.length) selectedIdxs = [clampedIdx];
 
   const newGuide = {
     mode,
@@ -2087,6 +2164,8 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
     missionDetailText,
     stages,
     currentIdx: clampedIdx,
+    selectedIdxs,
+    batchSpan: Math.max(1, selectedIdxs.length),
     startedAt: Date.now()
   };
   st.deduceGuide = newGuide;
@@ -2096,23 +2175,78 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null) {
   return st.deduceGuide;
 }
 
+export function setGuideBatchSpan(span = 1) {
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const g = st.deduceGuide;
+  if (!g || !g.active || !Array.isArray(g.stages) || !g.stages.length) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  const s = Math.max(1, Math.min(g.stages.length, Math.floor(Number(span) || 1)));
+  const curSel = getNormalizedGuideSelectedIdxs(g);
+  const anchor = curSel.length ? curSel[0] : Math.max(0, Math.min(g.stages.length - 1, Number(g.currentIdx) || 0));
+  const nextSel = [];
+  for (let i = anchor; i < Math.min(g.stages.length, anchor + s); i++) nextSel.push(i);
+  g.mode = gMode;
+  g.batchSpan = s;
+  g.currentIdx = nextSel[0];
+  g.selectedIdxs = nextSel;
+  st.deduceModeGuides[gMode] = { ...g };
+  savePhoneState(st);
+  syncDeduceGuideInjection(g);
+  return g;
+}
+
+export function toggleGuideSelectedStage(idxInput) {
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const g = st.deduceGuide;
+  if (!g || !g.active || !Array.isArray(g.stages) || !g.stages.length) return null;
+  const idx = Number(idxInput);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= g.stages.length) return g;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  const cur = new Set(getNormalizedGuideSelectedIdxs(g));
+  if (cur.has(idx)) {
+    if (cur.size > 1) cur.delete(idx);
+  } else {
+    cur.add(idx);
+  }
+  const nextSel = [...cur].sort((a, b) => a - b);
+  g.mode = gMode;
+  g.selectedIdxs = nextSel;
+  g.currentIdx = nextSel[0];
+  g.batchSpan = nextSel.length;
+  st.deduceModeGuides[gMode] = { ...g };
+  savePhoneState(st);
+  syncDeduceGuideInjection(g);
+  return g;
+}
+
 export function advanceDeduceGuide(delta = 1) {
   const st = loadPhoneState();
   ensureDeduceModeBuckets(st);
   const g = st.deduceGuide;
   if (!g || !g.active || !Array.isArray(g.stages) || !g.stages.length) return { done: false, guide: null };
   const gMode = normalizeDeduceMode(g.mode, st);
-  const nextIdx = (Number(g.currentIdx) || 0) + delta;
-  if (nextIdx >= g.stages.length) {
-    // Completed final act of this mode's guide!
+  const curSel = getNormalizedGuideSelectedIdxs(g);
+  const span = Math.max(1, Number(g.batchSpan) || curSel.length || 1);
+  let nextStart;
+  if (delta > 0) {
+    nextStart = curSel[curSel.length - 1] + 1;
+  } else {
+    nextStart = Math.max(0, curSel[0] - span);
+  }
+  if (nextStart >= g.stages.length) {
     st.deduceGuide = null;
     st.deduceModeGuides[gMode] = null;
     savePhoneState(st);
     syncDeduceGuideInjection(null);
     return { done: true, guide: null };
   }
+  const nextSel = [];
+  for (let i = nextStart; i < Math.min(g.stages.length, nextStart + span); i++) nextSel.push(i);
   g.mode = gMode;
-  g.currentIdx = Math.max(0, Math.min(g.stages.length - 1, nextIdx));
+  g.currentIdx = nextSel[0];
+  g.selectedIdxs = nextSel;
   g.paused = false;
   st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
@@ -2237,12 +2371,12 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
     `【绝对硬性铁律】`,
     `1. **零时间跳跃**：两幕都必须留在同一个时间点与同一个场景内（如原为第1天·旧校舍，则两幕分别为「续幕1（第1天·旧校舍续）」和「续幕2（第1天·旧校舍再续）」），严禁切到下一天或别的场所！`,
     `2. **恶俗大脑重构（每一条微链必过）**：${VULGAR_RECONSTRUCT_RULE}`,
-    `3. **每幕必须塞满 6~7 条全新恶俗化微链与链中链**：使用 \`[微链1]\` 至 \`[微链6/7]\` 的连贯动态流结构，穿插白话 \`(导演指令：...)\`，写满肉浪、黏液、湿热声响、身份反差与双向极致爽感！`,
-    `4. **严禁千篇一律重复上一幕**：你必须避开下方「已演过·禁重复」里已经用过的姿势、道具玩法、挑逗部位与口头禅，每一幕都必须拿出全新的变招与新的微意外转折！`,
+    `3. **每幕必须塞满 8 条全新恶俗化微链与链中链**：使用 \`[微链1]\` 至 \`[微链8]\` 的连贯动态流结构，穿插白话 \`(导演指令：...)\`，用成人情趣玩具取代普通道具，写透肉浪黏液、急不可耐母猪脸与性格差异化骚态、双向极致爽感！`,
+    `4. **严禁千篇一律重复上一幕 & 衣着实时同步**：避开下方「已演过·禁重复」已用过的姿势、情趣玩具玩法、挑逗部位与口头禅，且衣着必须严格服从当前正文实时穿着，绝不写死冲突旧衣服！`,
     `5. **必须衔接任务全部细节与相关人物**：若是任务攻坚模式，严禁丢掉任务具体验货要求、相关人物关系与堕落 25+ 进度线；若是自由模式，紧扣玩家自选人物或自由剧情种子！`,
     `6. **每幕结尾必须留给玩家三选一**：\`A【就此结束/离去】｜B【意犹未尽/原地继续】｜C【突发变数（门外声响/查岗/闯入）】\`！`,
     `严格返回单个合法 JSON 对象：`,
-    `{"新增幕次":[{"阶段名":"...（标明原场景续1/续2）","预计回合":"原地续演第1轮","场景锚点":"与原幕完全一致的时间与地点","推进目标与所需物品":"写明本续幕的加码目标、任务/人物推进点及与上一幕的玩法差异点","120帧4K分拍细纲":"500~820字，必须完整含 [微链1]~[微链6/7] + (导演指令：...) + 末尾【本幕结尾玩家选择】A/B/C","行动指令版":"95~160字第一人称行动与台词（原地续演不跳天）","导演细纲锚定版":"200~320字本幕行动+[导演指令：...]（写死6~7条微链、反重复、不跳天、留A/B/C选择）"},{"阶段名":"...（原地续2）","预计回合":"原地续演第2轮","场景锚点":"...","推进目标与所需物品":"...","120帧4K分拍细纲":"500~820字，含全新 [微链1]~[微链6/7] + (导演指令：...) + 末尾A/B/C选择","行动指令版":"...","导演细纲锚定版":"..."}]}`
+    `{"新增幕次":[{"阶段名":"...（标明原场景续1/续2）","预计回合":"原地续演第1轮","场景锚点":"与原幕完全一致的时间与地点","推进目标与情趣玩具":"写明本续幕加码目标、选用的情趣玩具花样及与上一幕的玩法差异点","多维切入方案":["切入法1：...","切入法2：..."],"120帧4K分拍细纲":"620~980字，必须完整含 [微链1]~[微链8] 共8条 + (导演指令：...) + 末尾【本幕结尾玩家选择】A/B/C","行动指令版":"95~160字第一人称行动与台词（原地续演不跳天）","导演细纲锚定版":"220~340字本幕行动+[导演指令：...]（写死8条恶俗微链、情趣玩具、急不可耐母猪脸、衣着服从实时正文、不跳天、留A/B/C选择）"},{"阶段名":"...（原地续2）","预计回合":"原地续演第2轮","场景锚点":"...","推进目标与情趣玩具":"...","多维切入方案":["..."],"120帧4K分拍细纲":"620~980字，含全新 [微链1]~[微链8] + (导演指令：...) + 末尾A/B/C选择","行动指令版":"...","导演细纲锚定版":"..."}]}`
   ].filter(Boolean).join('\n\n');
 
   const userMsg = JSON.stringify({
@@ -2499,9 +2633,12 @@ export function renderGuideHudHtml(guide) {
     })
     .filter(Boolean);
   const total = guide.stages.length;
-  const idx = Math.max(0, Math.min(total - 1, Number(guide.currentIdx) || 0));
+  const selIdxs = getNormalizedGuideSelectedIdxs(guide);
+  const selSet = new Set(selIdxs);
+  const idx = selIdxs[0] ?? 0;
+  const lastSelIdx = selIdxs[selIdxs.length - 1] ?? idx;
   const cur = guide.stages[idx] || {};
-  const isLast = idx >= total - 1;
+  const isLast = lastSelIdx >= total - 1;
   const isExt = !!cur.isExtended;
   const batchId = cur.extendedBatchId || '';
   const batchCount = batchId ? guide.stages.filter(x => x && x.extendedBatchId === batchId).length : 0;
@@ -2510,12 +2647,13 @@ export function renderGuideHudHtml(guide) {
   const injectedPreview = buildGuideStagePromptText(guide) || String(cur.anchorPrompt || cur.actionPrompt || '');
   const dCfg = getDeduceConfig(st);
   const guideExtendDir = String(dCfg.extendDirByMode?.[gMode] || '');
+  const selLabel = selIdxs.length > 1 ? `第 ${selIdxs.map(i => i + 1).join('+')} / ${total} 幕` : `第 ${idx + 1}/${total} 幕`;
 
   if (guide.minimized) {
     return `
       <div class="dp-guide-pill" data-act="deduce-guide-toggle-min" title="点击展开剧情引导小窗">
         <span class="dp-guide-pill-dot ${guide.paused ? 'paused' : ''}"></span>
-        <span>${esc(gModeMeta.label.split(' ')[0])} ${idx + 1}/${total}</span>
+        <span>${esc(gModeMeta.label.split(' ')[0])} ${selIdxs.map(i => i + 1).join('+')}/${total}</span>
         <span style="opacity:.82;font-size:10.5px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(cur.stageName || '')}</span>
       </div>
     `;
@@ -2528,7 +2666,7 @@ export function renderGuideHudHtml(guide) {
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
             ${ico('compass')}
             <span class="dp-guide-pill-badge">${esc(gModeMeta.label)} · ${guide.paused ? '已暂停' : '引导中'}</span>
-            <span class="dp-badge violet" style="font-size:10px">第 ${idx + 1}/${total} 幕</span>
+            <span class="dp-badge violet" style="font-size:10px">${selLabel}</span>
             ${isExt ? `<span class="dp-badge gold" style="font-size:10px">${ico('spark')}续写</span>` : ''}
             <span style="font-weight:700;font-size:11.5px;color:#f8fafc;min-width:0;overflow-wrap:anywhere">${esc(cur.stageName || `第 ${idx + 1} 幕`)}</span>
           </div>
@@ -2556,9 +2694,20 @@ export function renderGuideHudHtml(guide) {
             <button type="button" class="dp-guide-int-btn ${intKey === k ? 'active' : ''}" data-act="deduce-guide-intensity" data-val="${k}">${esc(item.label)}</button>
           `).join('')}
         </div>
-        <div class="dp-guide-caption">${esc(intObj.caption)}${guide.paused ? '（当前已暂停注入）' : ''}</div>
+        ${total > 1 ? `
+          <div class="dp-guide-multi-box">
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-bottom:4px">
+              <span style="font-size:10px;color:#fbcfe8;font-weight:700">一次注入幕数：</span>
+              ${[1, 2, 3].filter(n => n <= total).map(n => `<button type="button" class="dp-guide-mini ${selIdxs.length === n ? 'done' : ''}" style="padding:2px 6px;font-size:10px" data-act="deduce-guide-set-span" data-val="${n}">${n === 1 ? '单幕' : `连注${n}幕`}</button>`).join('')}
+            </div>
+            <div class="dp-guide-stage-pills">
+              ${guide.stages.map((s, si) => `<button type="button" class="dp-guide-stage-pill ${selSet.has(si) ? 'active' : ''}" data-act="deduce-guide-toggle-idx" data-idx="${si}" title="点击切换是否将第 ${si + 1} 幕加入本次同时注入：${esc(s.stageName || '')}">${si + 1}幕</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <div class="dp-guide-caption">${esc(intObj.caption)}${guide.paused ? '（当前已暂停注入）' : ' · 已启用实时衣着防冲突同步'}</div>
 
-        <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(cur.anchorPrompt || cur.actionPrompt || '')}</textarea>
+        <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(selIdxs.map(i => guide.stages[i]?.anchorPrompt || guide.stages[i]?.actionPrompt || '').filter(Boolean).join('\n\n'))}</textarea>
         <textarea id="dp-guide-cur-mission-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(guide.missionDetailText || '')}</textarea>
 
         <div>
@@ -2580,7 +2729,7 @@ export function renderGuideHudHtml(guide) {
         ${guide.expandedPreview ? `
           <div class="dp-guide-preview">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;flex-wrap:wrap">
-              <span style="color:#5eead4;font-weight:700;font-size:10.5px">【当前注入 · 第 ${idx + 1} 幕（${esc(intObj.label)}）】</span>
+              <span style="color:#5eead4;font-weight:700;font-size:10.5px">【当前注入 · ${selLabel}（${esc(intObj.label)}）】</span>
               <div style="display:flex;gap:4px">
                 <button type="button" class="dp-guide-mini" data-act="copy-text" data-from-id="dp-guide-cur-anchor-copy">复制</button>
                 <button type="button" class="dp-guide-mini" data-act="fill-st-input" data-from-id="dp-guide-cur-anchor-copy">${ico('zap')}填框</button>

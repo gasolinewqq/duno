@@ -494,14 +494,37 @@ export function getTierSlots(sd) {
   return counts;
 }
 
-export function findMatchingBagItem(bag, regex) {
-  if (!bag || typeof bag !== 'object') return null;
-  for (const [k, v] of Object.entries(bag)) {
-    if (!regex.test(k)) continue;
-    const qty = typeof v === 'number' ? v : (v && typeof v === 'object' ? Number(v.数量 || v.count || 0) : 0);
-    if (qty > 0) return { key: k, qty };
+export function parseBagItemEntry(v) {
+  if (typeof v === 'number' && Number.isFinite(v)) return { qty: Math.max(0, Math.round(v)), desc: '' };
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const rawQ = v.数量 ?? v.count ?? v.qty;
+    const n = Number(rawQ);
+    return { qty: Number.isFinite(n) ? Math.max(0, Math.round(n)) : 1, desc: String(v.描述 || v.desc || '').trim() };
   }
-  return null;
+  if (typeof v === 'string' && v.trim()) {
+    const s = v.trim();
+    if (/^\d+$/.test(s)) return { qty: parseInt(s, 10), desc: '' };
+    return { qty: 1, desc: s };
+  }
+  return { qty: 0, desc: '' };
+}
+
+export function findAllMatchingBagItems(bag, regex, excludeRe = null) {
+  if (!bag || typeof bag !== 'object') return [];
+  const hits = [];
+  for (const [k, v] of Object.entries(bag)) {
+    const { qty, desc } = parseBagItemEntry(v);
+    if (qty <= 0) continue;
+    const hay = `${k} ${desc}`;
+    if (excludeRe && excludeRe.test(k) && !/原味|换下|褪下|沾精|湿透|穿过的|余温/.test(hay)) continue;
+    if (regex.test(hay)) hits.push({ key: k, qty, desc });
+  }
+  return hits;
+}
+
+export function findMatchingBagItem(bag, regex, excludeRe = null) {
+  const hits = findAllMatchingBagItems(bag, regex, excludeRe);
+  return hits.length ? hits[0] : null;
 }
 
 export function consumeBagItem(bag, key) {
@@ -514,10 +537,14 @@ export function consumeBagItem(bag, key) {
     return true;
   }
   if (cur && typeof cur === 'object') {
-    const q = Number(cur.数量 ?? cur.count ?? 0);
+    const q = Number(cur.数量 ?? cur.count ?? 1);
     if (q <= 0) return false;
     if (q <= 1) delete bag[key];
     else bag[key] = { 数量: Math.round(q) - 1, 描述: String(cur.描述 ?? '') };
+    return true;
+  }
+  if (typeof cur === 'string' && cur.trim()) {
+    delete bag[key];
     return true;
   }
   return false;

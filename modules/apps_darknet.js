@@ -3,7 +3,7 @@
 import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl, setCharacterAvatarFromImage } from './storage.js';
 import { avatarHtml } from './apps_archive.js';
-import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, consumeBagItem, addBagItem } from './mvu.js';
+import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, findAllMatchingBagItems, parseBagItemEntry, consumeBagItem, addBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
 import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
@@ -126,10 +126,10 @@ export function computeBountyRewardSpec(tier = 'C', difficulty = '★★', rawRe
 }
 
 export const SPECIALTY_SELL_RULES = [
-  { key: 'lingerie', label: '原味私物（丝袜/内衣）', pts: 3, repKey: '原味私物已售', maxWeek: 3, bagRe: /原味|内衣|私物|换下.*丝袜|贴身/ },
-  { key: 'semen', label: '精液样本试管', pts: 4, repKey: '精液样本已售', maxWeek: 2, bagRe: /精液|样本|试管/ },
-  { key: 'milk', label: '核心鲜乳瓶装', pts: 8, repKey: '泌乳已售', maxWeek: 3, bagRe: /鲜乳|母乳|核心乳|乳汁/ },
-  { key: 'photo', label: '高危外溢床照/密录', pts: 8, repKey: '外溢床照已售', maxWeek: 2, bagRe: /床照|密照|偷拍|录像|影像|春宫/ }
+  { key: 'lingerie', label: '原味私物（丝袜/内衣/胖次）', pts: 3, repKey: '原味私物已售', maxWeek: 3, bagRe: /原味|内衣|内裤|胖次|丁字裤|胸罩|文胸|丝袜|黑丝|白丝|肉丝|网袜|连裤袜|过膝袜|长筒袜|渔网袜|手套|私物|贴身|沾精|湿透|换下|褪下|蕾丝|穿过的|余温/, excludeRe: /礼盒|套装|精油|药|项圈|震动|跳蛋|润滑|凭证|密钥|通行|卡/ },
+  { key: 'semen', label: '精液/体液样本试管', pts: 4, repKey: '精液样本已售', maxWeek: 2, bagRe: /精液|白浊|样本|试管|采集瓶|采精|浓精|爱液|淫水|体液|避孕套|安全套|套子/, excludeRe: /礼盒|凭证|密钥/ },
+  { key: 'milk', label: '核心鲜乳/母乳瓶装', pts: 8, repKey: '泌乳已售', maxWeek: 3, bagRe: /鲜乳|母乳|核心乳|乳汁|母奶|奶水|甜奶|奶瓶|泌乳|鲜奶/, excludeRe: /刺激精油|催乳药|礼盒|凭证|密钥/ },
+  { key: 'photo', label: '高危外溢床照/视频/把柄', pts: 8, repKey: '外溢床照已售', maxWeek: 2, bagRe: /床照|密照|偷拍|录像|影像|春宫|视频|照片|裸照|私照|艳照|自拍|密录|留影|把柄|黑料|高潮照|母猪脸|音像|留证/, excludeRe: /凭证|密钥/ }
 ];
 
 export const INTEL_TRACKS = [
@@ -1149,27 +1149,57 @@ export function renderMarketApp(ui) {
         <div class="dp-sub" style="margin-bottom:10px">当前声望阶梯 <b>${esc(rates.repTitle)}</b>：全品类每周寄售上限 <b>+${rates.sellCapBonus} 件</b>，收购价倍率 <b>×${rates.sellPriceMult}</b>（Lv.1 +0 / Lv.2 +1 / Lv.3 +3 / Lv.4 +5）。</div>
         ${SPECIALTY_SELL_RULES.map(rawRule => {
           const rule = getEffectiveSellRule(rawRule, rep);
-          const found = findMatchingBagItem(bag, rule.bagRe);
+          const matches = findAllMatchingBagItems(bag, rule.bagRe, rule.excludeRe);
+          const totalMatchedQty = matches.reduce((s, x) => s + x.qty, 0);
+          const found = matches[0] || null;
           const used = Number(rec[rule.repKey]) || 0;
           const capReached = used >= rule.maxWeekEff;
           const canSell = !!found && !capReached;
           return `
             <div class="dp-shop-item ${canSell ? 'affordable' : 'locked'}" style="margin-bottom:8px">
               <div class="dp-shop-top">
-                <div>
+                <div style="min-width:0;flex:1">
                   <div class="dp-card-title">${esc(rule.label)}</div>
-                  <div class="dp-sub">本周限额：${used}/${rule.maxWeekEff}（基础${rule.maxWeek}+声望${rates.sellCapBonus}） · 背包库存：${found ? `<b style="color:#a7f3d0">${esc(found.key)} ×${found.qty}</b>` : '<span style="color:#fecdd3">0 件（请先在正文中获取）</span>'}</div>
+                  <div class="dp-sub">本周限额：${used}/${rule.maxWeekEff}（基础${rule.maxWeek}+声望${rates.sellCapBonus}） · 匹配库存：${found ? `<b style="color:#a7f3d0">共 ${totalMatchedQty} 件（${matches.slice(0, 3).map(m => `${esc(m.key)}×${m.qty}`).join('、')}${matches.length > 3 ? '…' : ''}）</b>` : '<span style="color:#fecdd3">0 件（若背包有其它命名战利品，可在下方直售台出售）</span>'}</div>
                 </div>
                 <div class="dp-shop-price">+${rule.ptsEff} 暗网点</div>
               </div>
+              ${matches.length > 1 && !capReached ? `
+                <div class="dp-row" style="gap:4px;margin:5px 0">
+                  ${matches.slice(0, 8).map(m => `<button class="dp-btn emerald sm" style="padding:3px 7px;font-size:10.5px" data-act="market-sell" data-key="${rule.key}" data-item="${esc(m.key)}">卖「${esc(m.key)}」(+${rule.ptsEff})</button>`).join('')}
+                </div>
+              ` : ''}
               <div class="dp-shop-foot">
-                <span class="dp-sub">${capReached ? '本周寄售额度已满（提升声望可扩充上限）' : (found ? '点击即扣除 1 件并入账暗网点' : '无可售实物')}</span>
-                <button class="dp-btn ${canSell ? 'emerald' : ''} sm" data-act="market-sell" data-key="${rule.key}" ${canSell ? '' : 'disabled'}>
+                <span class="dp-sub">${capReached ? '本周寄售额度已满（提升声望可扩充上限）' : (found ? `点击即扣除 1 件「${esc(found.key)}」并入账暗网点` : '暂未命中该分类关键词')}</span>
+                <button class="dp-btn ${canSell ? 'emerald' : ''} sm" data-act="market-sell" data-key="${rule.key}" data-item="${found ? esc(found.key) : ''}" ${canSell ? '' : 'disabled'}>
                   ${canSell ? `寄售 1 件 (+${rule.ptsEff} 暗网点)` : (capReached ? '本周已达上限' : '背包无库存')}
                 </button>
               </div>
             </div>`;
         }).join('')}
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:4px">背包实物直接黑市变现（兜底识别所有命名物品）</div>
+        <div class="dp-sub" style="margin-bottom:8px">无论正文里获得了什么名称的私物、纪念品、影像或战利品，只要已进入 MVU 物品栏都可直接在此一键变现（按声望倍率 ×${rates.sellPriceMult} 实时估价）。</div>
+        ${(() => {
+          const sellable = Object.entries(bag || {}).map(([k, v]) => {
+            const { qty, desc } = parseBagItemEntry(v);
+            return { key: k, qty, desc };
+          }).filter(it => it.qty > 0 && !/密钥|引荐凭证|通行证/.test(it.key));
+          if (!sellable.length) return '<div class="dp-sub" style="color:#fecdd3">当前 MVU 物品栏为空（若你刚在正文获得物品，请确认正文底部 MVU 变量已写入「主角.物品栏」，或点右上角刷新按钮同步）。</div>';
+          return sellable.map(it => {
+            const estPts = estimateBagItemSellPrice(it.key, it.desc, rep);
+            return `
+              <div class="dp-kv" style="margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <div style="min-width:0;flex:1 1 150px">
+                  <div style="font-weight:700;color:#f8fafc;font-size:12px">${esc(it.key)} <span class="dp-badge gold">×${it.qty}</span></div>
+                  ${it.desc ? `<div class="dp-sub" style="margin-top:2px">${esc(it.desc.slice(0, 80))}${it.desc.length > 80 ? '…' : ''}</div>` : ''}
+                </div>
+                <button class="dp-btn gold sm" data-act="market-sell-bag-item" data-item="${esc(it.key)}">直售 1 件 (+${estPts}暗网点)</button>
+              </div>`;
+          }).join('');
+        })()}
       </div>
 
       <div class="dp-card">
@@ -1250,7 +1280,19 @@ export async function useMarketBagItem(name) {
   return changes.join(' · ') || eff.msg || '已生效';
 }
 
-export async function sellSpecialtyItem(ruleKey) {
+export function estimateBagItemSellPrice(itemName, desc = '', rep = 0) {
+  const hay = `${itemName || ''} ${desc || ''}`;
+  const rates = getRates(rep);
+  let base = 4;
+  for (const r of SPECIALTY_SELL_RULES) {
+    if (r.bagRe.test(hay)) { base = Math.max(base, r.pts); }
+  }
+  if (/礼盒|高定|圣域|五阶|四阶|限量|孤品|密档|把柄|黑金|绯红/.test(hay)) base = Math.max(base, 10);
+  else if (/三阶|精液|鲜乳|母乳|床照|视频|录像|项圈|震动|跳蛋/.test(hay)) base = Math.max(base, 6);
+  return Math.max(2, Math.round(base * rates.sellPriceMult));
+}
+
+export async function sellSpecialtyItem(ruleKey, preferredItemName = '') {
   const rawRule = SPECIALTY_SELL_RULES.find(r => r.key === ruleKey);
   if (!rawRule) throw new Error('未知特产类型');
   const sd = readMvuVars(true).stat_data;
@@ -1258,8 +1300,9 @@ export async function sellSpecialtyItem(ruleKey) {
   const rule = getEffectiveSellRule(rawRule, rep);
   const used = Number(sd.主角.本周暗网记录[rule.repKey]) || 0;
   if (used >= rule.maxWeekEff) throw new Error(`本周「${rule.label}」寄售已达上限 (${rule.maxWeekEff}/${rule.maxWeekEff})，提升声望可扩充额度`);
-  const found = findMatchingBagItem(sd.主角.物品栏, rule.bagRe);
-  if (!found) throw new Error(`背包内没有可寄售的「${rule.label}」，请先在正文收集战利品`);
+  const matches = findAllMatchingBagItems(sd.主角.物品栏, rule.bagRe, rule.excludeRe);
+  const found = (preferredItemName && matches.find(m => m.key === preferredItemName)) || matches[0] || null;
+  if (!found) throw new Error(`背包内没有可寄售的「${rule.label}」，若物品名称特殊请在下方「背包实物直接黑市变现」出售`);
 
   await writeMvuVars((d) => {
     const ok = consumeBagItem(d.主角.物品栏, found.key);
@@ -1268,6 +1311,24 @@ export async function sellSpecialtyItem(ruleKey) {
     d.主角.暗网点数 += rule.ptsEff;
   });
   return { itemName: found.key, pts: rule.ptsEff };
+}
+
+export async function sellAnyBagItem(itemName) {
+  const key = String(itemName || '').trim();
+  if (!key) throw new Error('未指定要变现的物品');
+  const sd = readMvuVars(true).stat_data;
+  const bag = sd.主角.物品栏 || {};
+  if (!(key in bag)) throw new Error(`背包中未找到「${key}」`);
+  const { qty, desc } = parseBagItemEntry(bag[key]);
+  if (qty <= 0) throw new Error(`「${key}」当前库存为 0`);
+  const rep = Number(sd.主角.暗网声望) || 0;
+  const pts = estimateBagItemSellPrice(key, desc, rep);
+  await writeMvuVars((d) => {
+    const ok = consumeBagItem(d.主角.物品栏, key);
+    if (!ok) throw new Error('扣除背包库存失败');
+    d.主角.暗网点数 += pts;
+  });
+  return { itemName: key, pts };
 }
 
 export async function apiGenerateCustomItem(reqText) {

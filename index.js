@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.5 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.6 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -23,7 +23,7 @@ import {
 import {
   renderBountyApp, apiRefreshBountyBatch,
   renderIntelApp, buyCustomIntel, resolveRankRange,
-  renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, apiGenerateCustomItem,
+  renderMarketApp, buyMarketItem, useMarketBagItem, sellSpecialtyItem, sellAnyBagItem, apiGenerateCustomItem,
   renderAuctionApp, apiRefreshAuction,
   writeIntelToWorldbook, generateIntelPortrait
 } from './modules/apps_darknet.js';
@@ -45,7 +45,7 @@ import {
   apiAnalyzeDeduce, apiExpandDeduceRoute, apiChatDeduce,
   editAndResendDeduceChat, resendDeduceChat, regenDeduceChat, deleteDeduceChatMsg,
   saveDeduceToMvu,
-  syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded,
+  syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded, setGuideBatchSpan, toggleGuideSelectedStage, getNormalizedGuideSelectedIdxs,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
@@ -164,6 +164,7 @@ const ui = {
   deduceFocusByMode: { bounty: '', character: '', story: '' },
   deduceCollapsedRoutesByMode: { bounty: {}, character: {}, story: {} },
   deduceCollapsedStagesByMode: { bounty: {}, character: {}, story: {} },
+  deducePickedStagesByMode: { bounty: {}, character: {}, story: {} },
   comicTab: 'create',
   comicCfgOpen: false,
   comicCharSearch: '',
@@ -688,7 +689,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.5</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.6</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -1889,10 +1890,18 @@ async function handleAction(el) {
   }
   if (act === 'market-sell') {
     try {
-      const res = await sellSpecialtyItem(el.dataset.key);
+      const res = await sellSpecialtyItem(el.dataset.key, el.dataset.item || '');
       showToast(`寄售成功：已扣除【${res.itemName}】，入账 +${res.pts} 暗网点`);
     } catch (e) { showToast(e.message); }
-    await renderScreen();
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'market-sell-bag-item') {
+    try {
+      const res = await sellAnyBagItem(el.dataset.item || '');
+      showToast(`黑市直售成功：已扣除【${res.itemName}】，入账 +${res.pts} 暗网点`);
+    } catch (e) { showToast(e.message); }
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'market-ex-out') {
@@ -2822,14 +2831,14 @@ async function handleAction(el) {
       extraDir = String(box?.value || '').trim();
     }
     ui.busy = true;
-    ui.busyText = '正在原地加写两幕（每幕6~7条恶俗微链）…';
+    ui.busyText = '正在原地加写两幕（每幕8条恶俗微链与情趣玩具）…';
     showToast('⏳ 正在保持原时间、原场景原地续写两幕并同步悬浮窗…');
     try {
       const res = await apiExtendDeduceStageTwoActs(Number.isFinite(idxArg) ? idxArg : null, null, extraDir);
       renderGuideHud();
       if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
       if (ui.open) await renderScreen({ force: true });
-      showToast(`已原地加写 ${res.added} 幕（每幕6~7条全新恶俗微链）并已同步悬浮窗！`);
+      showToast(`已原地加写 ${res.added} 幕（每幕8条全新恶俗微链与情趣玩具）并已同步悬浮窗！`);
     } catch (e) {
       showToast(`续写失败：${e.message || e}`);
     } finally {
@@ -2908,6 +2917,53 @@ async function handleAction(el) {
     ui.open = true;
     ui.app = 'deduce';
     await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-toggle-pick-stage') {
+    const idx = Number(el.dataset.idx);
+    const curMode = el.dataset.mode || getDeduceConfig().mode;
+    if (!Number.isFinite(idx)) return;
+    if (!ui.deducePickedStagesByMode) ui.deducePickedStagesByMode = { bounty: {}, character: {}, story: {} };
+    if (!ui.deducePickedStagesByMode[curMode]) ui.deducePickedStagesByMode[curMode] = {};
+    ui.deducePickedStagesByMode[curMode][idx] = !ui.deducePickedStagesByMode[curMode][idx];
+    if (ui.fsChatMode === 'deduce') await renderFullscreenOverlay();
+    else await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'deduce-guide-start-picked') {
+    try {
+      const curMode = el.dataset.mode || getDeduceConfig().mode;
+      const map = (ui.deducePickedStagesByMode && ui.deducePickedStagesByMode[curMode]) || {};
+      const picked = Object.keys(map).filter(k => map[k]).map(Number).filter(Number.isInteger).sort((a, b) => a - b);
+      if (!picked.length) { showToast('请先勾选至少 1 条分幕'); return; }
+      const g = startDeduceGuideFromExpanded(picked[0], curMode, picked);
+      const c = loadConfig();
+      if (c.guideHudPos) { c.guideHudPos = null; saveConfig(c); }
+      const existingHud = document.getElementById('dp-guide-hud');
+      if (existingHud) { existingHud.style.left = 'auto'; existingHud.style.top = '64px'; existingHud.style.right = '12px'; existingHud.style.bottom = 'auto'; }
+      ui.fsChatMode = '';
+      await renderFullscreenOverlay();
+      ui.open = false;
+      await renderScreen({ force: true });
+      renderGuideHud();
+      showToast(`已开启多幕联合注入：第 ${getNormalizedGuideSelectedIdxs(g).map(i => i + 1).join('+')} / ${g.stages.length} 幕！`);
+    } catch (e) { showToast(e.message || '开启多幕联合引导失败'); }
+    return;
+  }
+  if (act === 'deduce-guide-set-span') {
+    const span = Math.max(1, Number(el.dataset.val) || 1);
+    const g = setGuideBatchSpan(span);
+    renderGuideHud();
+    if (ui.open && ui.app === 'deduce') await renderScreen({ force: true });
+    if (g) showToast(`已切换为一次注入 ${getNormalizedGuideSelectedIdxs(g).length} 幕（第 ${getNormalizedGuideSelectedIdxs(g).map(i => i + 1).join('+')} 幕）`);
+    return;
+  }
+  if (act === 'deduce-guide-toggle-idx') {
+    const idx = Number(el.dataset.idx);
+    const g = toggleGuideSelectedStage(idx);
+    renderGuideHud();
+    if (ui.open && ui.app === 'deduce') await renderScreen({ force: true });
+    if (g) showToast(`当前注入分幕：第 ${getNormalizedGuideSelectedIdxs(g).map(i => i + 1).join('+')} 幕`);
     return;
   }
   if (act === 'deduce-guide-intensity') {
@@ -4401,7 +4457,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.5)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.6)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -5121,7 +5177,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.5] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.6] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

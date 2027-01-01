@@ -2189,3 +2189,34 @@
   margin-top: 2px;
   flex: 0 0 auto;
 }
+.dp-guide-multi-box {
+  padding: 5px 7px;
+  border-radius: 8px;
+  background: rgba(167, 139, 250, 0.08);
+  border: 1px solid rgba(167, 139, 250, 0.25);
+}
+.dp-guide-stage-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 64px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.dp-guide-stage-pill {
+  cursor: pointer;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  line-height: 1.35;
+}
+.dp-guide-stage-pill.active {
+  color: #fff;
+  background: linear-gradient(135deg, rgba(244, 114, 182, 0.85), rgba(147, 51, 234, 0.85));
+  border-color: rgba(244, 114, 182, 0.9);
+}
