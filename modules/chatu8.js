@@ -150,13 +150,14 @@ export async function generateViaChatu8(prompt, meta = {}) {
   const es = ctx.eventSource;
   const reqId = 'dp-c8-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
   const targetName = String(meta.target || '').trim();
-  const basePrompt = targetName ? ensureCrossoverTagInPrompt(prompt, targetName) : String(prompt || '').trim();
+  const basePrompt = (targetName && !meta.skipCrossover) ? ensureCrossoverTagInPrompt(prompt, targetName) : String(prompt || '').trim();
   const pref = String(cfg.imgPrefix || '').trim();
   const skipPrefix = !!meta.skipPrefix;
   const hasPrefAlready = pref && basePrompt.toLowerCase().includes('very aesthetic') && basePrompt.toLowerCase().includes('masterpiece');
   const fullPrompt = (!skipPrefix && !hasPrefAlready && pref ? pref + ' ' : '') + basePrompt;
-  const baseNeg = String(cfg.imgNegative || '').trim();
-  const extraNeg = String(meta.negative || '').trim();
+  const hasOverrideNeg = meta.overrideNegative != null;
+  const baseNeg = hasOverrideNeg ? '' : String(cfg.imgNegative || '').trim();
+  const extraNeg = String(hasOverrideNeg ? meta.overrideNegative : (meta.negative || '')).trim();
   const negPrompt = extraNeg && baseNeg ? `${baseNeg}, ${extraNeg}` : (extraNeg || baseNeg);
 
   const dataUrl = await new Promise((resolve, reject) => {
@@ -192,9 +193,14 @@ export async function generateViaChatu8(prompt, meta = {}) {
     }, 120000);
 
     try {
-      es.emit('generate-image-request', negPrompt
+      const emitBody = negPrompt
         ? { id: reqId, prompt: fullPrompt, negative_prompt: negPrompt }
-        : { id: reqId, prompt: fullPrompt });
+        : { id: reqId, prompt: fullPrompt };
+      if (Number(meta.width) > 0 && Number(meta.height) > 0) {
+        emitBody.width = Number(meta.width);
+        emitBody.height = Number(meta.height);
+      }
+      es.emit('generate-image-request', emitBody);
     } catch (err) {
       settled = true;
       cleanup();

@@ -542,7 +542,8 @@ export function renderSettingsApp(ui) {
     forumBump: '暗网论坛AI网友/当事人跟帖',
     clubLore: '社团理念/待遇/日常周末设定与活动生成',
     customItem: '黑市高定 / 情趣道具锻造',
-    wardrobeGen: '私人衣柜 · 高定/情趣服装设计'
+    wardrobeGen: '私人衣柜 · 高定/情趣服装设计',
+    comic: '暗网漫画台 · NovelAI V5 分镜导演'
   };
   const apiBadge = getApiBadgeInfo(cfg);
 

@@ -1229,6 +1229,7 @@ export function renderExpandedBlueprintHtml(expanded, uiState = {}, modeArg = nu
                 ${stages.length > 1 ? `<button class="dp-btn danger sm" data-act="deduce-delete-stage" data-idx="${si}" title="删除这一幕并同步悬浮窗">${ico('trash')}删除</button>` : ''}
                 ${stages.length > batchCount && batchCount >= 2 ? `<button class="dp-btn danger sm" data-act="deduce-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}
                 <button class="dp-btn sm" data-act="copy-text" data-from-id="dp-seg-full-${si}" title="复制这一幕完整细纲与全部提示词">${ico('copy')}复制</button>
+                <button class="dp-btn primary sm" data-act="deduce-to-comic" data-mode="${mode}" data-idx="${si}" title="将这一幕 120 帧细纲一键导入「暗网漫画」并生成 NovelAI V5 多格分镜">${ico('comic')}转漫画</button>
                 <button class="dp-btn gold sm" data-act="deduce-guide-start" data-idx="${si}" title="从这一幕开始悬浮引导注入并进入正文">▶ 引导</button>
               </div>
             </div>

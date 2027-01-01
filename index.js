@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.5.2 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.0 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -78,6 +78,12 @@ import {
   applyLoreChatOps, undoWorldbookChange,
   renderSettingsApp, fetchModelsSafe, runApiQuickTest
 } from './modules/apps_studio.js';
+import {
+  renderComicApp, renderComicReaderHtml, getComicDraft, saveComicDraft,
+  loadRecentChatIntoComicDraft, importDeduceStageToComic, apiGenerateComicPlan,
+  recompileComicEpisode, generateComicPageImage, generateAllComicImages,
+  deleteComicPage, deleteComicEpisode
+} from './modules/apps_comic.js';
 
 const APP_META = [
   { id: 'bounty', name: '悬赏委托', icon: 'bounty', tone: 'dp-tone-rose' },
@@ -94,6 +100,7 @@ const APP_META = [
   { id: 'rankings', name: '暗网里榜', icon: 'trophy', tone: 'dp-tone-gold' },
   { id: 'cad', name: 'CAD调校', icon: 'zap', tone: 'dp-tone-rose' },
   { id: 'deduce', name: '系统推演', icon: 'compass', tone: 'dp-tone-violet' },
+  { id: 'comic', name: '暗网漫画', icon: 'comic', tone: 'dp-tone-pink' },
   { id: 'ledger', name: '战绩日程', icon: 'calendar', tone: 'dp-tone-emerald' },
   { id: 'lorebook', name: '世界书工坊', icon: 'lorebook', tone: 'dp-tone-cyan' },
   { id: 'settings', name: '终端设置', icon: 'settings', tone: 'dp-tone-rose' }
@@ -155,6 +162,15 @@ const ui = {
   deduceFocusByMode: { bounty: '', character: '', story: '' },
   deduceCollapsedRoutesByMode: { bounty: {}, character: {}, story: {} },
   deduceCollapsedStagesByMode: { bounty: {}, character: {}, story: {} },
+  comicTab: 'create',
+  comicCfgOpen: false,
+  comicCharSearch: '',
+  comicEditPageIdx: -1,
+  comicReturnApp: '',
+  comicReturnFsMode: '',
+  comicReaderEpId: '',
+  comicConfirmDelEp: '',
+  comicConfirmDelPage: '',
   deduceEditIdx: -1,
   wbEditIdx: -1,
   fsChatMode: '',      // '' | 'deduce' | 'lorebook'
@@ -489,6 +505,12 @@ async function openDarkPhoneLightbox(el) {
     const ids = [...new Set(msgs.map(m => m.imgId).filter(Boolean))];
     await preloadImageUrls(ids);
     items = ids.map(id => ({ id, url: getCachedImageUrl(id), target: charName, charName, caption: `${charName} · 微信私密照` })).filter(x => x.url);
+  } else if (gallery === 'comic') {
+    const ep = (st.comicEpisodes || []).find(x => x && x.id === el.dataset.epId);
+    const pages = (ep && ep.pages) || [];
+    const ids = pages.map(p => p && p.imgId).filter(Boolean);
+    await preloadImageUrls(ids);
+    items = pages.map((p, idx) => p && p.imgId ? ({ id: p.imgId, url: getCachedImageUrl(p.imgId), target: ep?.title || '暗网漫画', charName: '', caption: `${ep?.title || '暗网漫画'} · 第 ${idx + 1} / ${pages.length} 页` }) : null).filter(x => x && x.url);
   }
 
   if (!items.length && targetId) {
@@ -648,7 +670,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.5.2</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.0</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -675,6 +697,7 @@ function renderHomeDesktop() {
           if (a.id === 'chat' && unreadCount > 0) badge = `<span class="dp-app-count">${unreadCount}</span>`;
           if (a.id === 'bag' && bagCount > 0) badge = `<span class="dp-app-count" style="background:#059669">${bagCount}</span>`;
           if (a.id === 'archive' && archiveCount > 0) badge = `<span class="dp-app-count" style="background:#0284c7">${archiveCount}</span>`;
+          if (a.id === 'comic' && (st.comicEpisodes || []).length > 0) badge = `<span class="dp-app-count" style="background:#9333ea">${(st.comicEpisodes || []).length}</span>`;
           return `
             <button class="dp-app-tile" data-act="open-app" data-app="${a.id}">
               <div class="dp-app-icon ${a.tone}">${appIco(a.icon)}${badge}</div>
@@ -739,6 +762,14 @@ async function preloadVisibleMedia() {
   }
   if (ui.app === 'chat' && ui.activeChatTarget) {
     for (const m of st.chats[ui.activeChatTarget] || []) if (m.imgId) ids.push(m.imgId);
+  }
+  if (ui.app === 'comic' || ui.comicReaderEpId) {
+    for (const ep of st.comicEpisodes || []) {
+      if (!ep || !Array.isArray(ep.pages)) continue;
+      if (ui.comicReaderEpId === ep.id || ui.app === 'comic') {
+        for (const pg of ep.pages) if (pg && pg.imgId) ids.push(pg.imgId);
+      }
+    }
   }
   if (ids.length) await preloadImageUrls(ids);
 }
@@ -805,7 +836,7 @@ async function renderScreen(opts = {}) {
   const selStart = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionStart : null;
   const selEnd = preserveFocusId && activeEl && activeEl.id === preserveFocusId ? activeEl.selectionEnd : null;
 
-  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'deduce') {
+  if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'deduce' || ui.app === 'comic') {
     await preloadWorldbookCharacters();
   }
   if (ui.app !== 'vault') {
@@ -873,6 +904,7 @@ async function renderScreen(opts = {}) {
     else if (ui.app === 'rankings') html = renderRankingsApp(ui);
     else if (ui.app === 'cad') html = renderCadApp(ui);
     else if (ui.app === 'deduce') html = renderDeduceApp(ui);
+    else if (ui.app === 'comic') html = renderComicApp(ui);
     else if (ui.app === 'ledger') html = renderLedgerApp();
     else if (ui.app === 'lorebook') html = await renderLorebookApp(ui);
     else if (ui.app === 'settings') html = renderSettingsApp(ui);
@@ -922,6 +954,51 @@ async function renderScreen(opts = {}) {
   });
   if (ui.fsChatMode) {
     renderFullscreenOverlay().catch(() => {});
+  }
+  if (ui.comicReaderEpId) {
+    renderComicReaderOverlay().catch(() => {});
+  }
+}
+
+let _comicDelConfirmTimer = null;
+function armComicDeleteConfirm(kind, val) {
+  clearTimeout(_comicDelConfirmTimer);
+  if (kind === 'ep') { ui.comicConfirmDelEp = val; ui.comicConfirmDelPage = ''; }
+  else { ui.comicConfirmDelPage = val; ui.comicConfirmDelEp = ''; }
+  _comicDelConfirmTimer = setTimeout(() => {
+    ui.comicConfirmDelEp = '';
+    ui.comicConfirmDelPage = '';
+    if (ui.comicReaderEpId) renderComicReaderOverlay().catch(() => {});
+    if (ui.open && ui.app === 'comic') renderScreen().catch(() => {});
+  }, 4200);
+}
+
+async function renderComicReaderOverlay(scrollToPageIdx = -1) {
+  const ov = document.getElementById('dp-comic-reader');
+  if (!ov) return;
+  if (!ui.comicReaderEpId) {
+    ov.classList.remove('open');
+    ov.innerHTML = '';
+    return;
+  }
+  const st = loadPhoneState();
+  const ep = (st.comicEpisodes || []).find(x => x && x.id === ui.comicReaderEpId);
+  if (ep && Array.isArray(ep.pages)) {
+    const ids = ep.pages.map(p => p && p.imgId).filter(Boolean);
+    if (ids.length) await preloadImageUrls(ids);
+  }
+  const prevScroll = ov.querySelector('#dp-cr-scroll');
+  const prevTop = prevScroll ? prevScroll.scrollTop : 0;
+  ov.classList.add('open');
+  ov.innerHTML = renderComicReaderHtml(ui);
+  const nextScroll = ov.querySelector('#dp-cr-scroll');
+  if (nextScroll) {
+    if (scrollToPageIdx >= 0) {
+      const target = nextScroll.querySelector('.dp-cr-page[data-page-idx="' + scrollToPageIdx + '"]');
+      if (target) target.scrollIntoView({ behavior: 'auto', block: 'start' });
+    } else if (prevTop > 0) {
+      nextScroll.scrollTop = prevTop;
+    }
   }
 }
 
@@ -3746,6 +3823,210 @@ async function handleAction(el) {
     await renderScreen();
     return;
   }
+  /* --- Comic Studio & Vertical Reader Actions --- */
+  if (act === 'deduce-to-comic') {
+    try {
+      const mode = el.dataset.mode || getDeduceConfig().mode;
+      const idx = Number(el.dataset.idx || 0);
+      const res = importDeduceStageToComic(mode, idx);
+      ui.comicReturnApp = 'deduce';
+      ui.comicReturnFsMode = ui.fsChatMode === 'deduce' ? 'deduce' : '';
+      if (ui.fsChatMode) {
+        ui.fsChatMode = '';
+        await renderFullscreenOverlay();
+      }
+      ui.app = 'comic';
+      ui.comicTab = 'create';
+      ui.open = true;
+      showToast(`已导入「${res.stageName}」至暗网漫画${res.detected.length ? `（已锁定角色：${res.detected.join('、')}）` : ''}`);
+      await renderScreen({ force: true });
+    } catch (e) {
+      showToast(e?.message || String(e));
+    }
+    return;
+  }
+  if (act === 'comic-return-upper') {
+    const targetApp = ui.comicReturnApp || 'deduce';
+    const restoreFs = ui.comicReturnFsMode || '';
+    ui.comicReturnApp = '';
+    ui.comicReturnFsMode = '';
+    ui.app = targetApp;
+    await renderScreen({ force: true });
+    if (restoreFs) {
+      ui.fsChatMode = restoreFs;
+      await renderFullscreenOverlay();
+    }
+    return;
+  }
+  if (act === 'comic-tab') {
+    ui.comicTab = el.dataset.val || 'create';
+    ui.comicConfirmDelEp = '';
+    ui.comicConfirmDelPage = '';
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-toggle-cfg') {
+    ui.comicCfgOpen = !ui.comicCfgOpen;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-load-chat') {
+    try {
+      const r = loadRecentChatIntoComicDraft();
+      showToast(`已读取最近 ${r.count} 条正文${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
+      await renderScreen({ force: true });
+    } catch (e) {
+      showToast(e?.message || String(e));
+    }
+    return;
+  }
+  if (act === 'comic-clear-script') {
+    saveComicDraft({ script: '' });
+    showToast('已清空漫画台本');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-toggle-char') {
+    const nm = String(el.dataset.name || '').trim();
+    if (!nm) return;
+    const cur = getComicDraft().selectedChars || [];
+    const set = new Set(cur);
+    if (set.has(nm)) set.delete(nm); else set.add(nm);
+    saveComicDraft({ selectedChars: [...set] });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-plan-only' || act === 'comic-plan-and-draw') {
+    const autoImage = act === 'comic-plan-and-draw';
+    await runBusy(autoImage ? 'AI 正在规划 NovelAI V5 漫画分镜并排队制图...' : 'AI 正在规划 NovelAI V5 漫画分镜提示词...', async () => {
+      const ep = await apiGenerateComicPlan({ autoImage });
+      ui.comicTab = 'create';
+      ui.comicEditPageIdx = -1;
+      showToast(autoImage ? `已生成《${ep.title}》（${ep.pages.length}页），已送入智绘姬队列制图！` : `已规划《${ep.title}》（${ep.pages.length}页分镜），可微调提示词或点击出图`);
+    });
+    return;
+  }
+  if (act === 'comic-select-ep') {
+    const epId = el.dataset.id || '';
+    if (epId) {
+      saveComicDraft({ activeEpisodeId: epId });
+      ui.comicTab = 'create';
+      ui.comicEditPageIdx = -1;
+      await renderScreen({ force: true });
+    }
+    return;
+  }
+  if (act === 'comic-recompile-ep') {
+    const epId = el.dataset.id || '';
+    if (recompileComicEpisode(epId)) {
+      showToast('已按当前画风与 NAI V5 编译模式重新编译全部页面提示词');
+      await renderScreen({ force: true });
+    }
+    return;
+  }
+  if (act === 'comic-toggle-edit-page') {
+    const idx = Number(el.dataset.idx);
+    ui.comicEditPageIdx = ui.comicEditPageIdx === idx ? -1 : idx;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-draw-page') {
+    const epId = el.dataset.id || '';
+    const idx = Number(el.dataset.idx || 0);
+    try {
+      generateComicPageImage(epId, idx).catch((err) => showToast(err?.message || '漫画制图失败'));
+      showToast(`已将第 ${idx + 1} 页加入智绘姬生图队列`);
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+    } catch (e) {
+      showToast(e?.message || String(e));
+    }
+    return;
+  }
+  if (act === 'comic-draw-all') {
+    const epId = el.dataset.id || '';
+    const n = generateAllComicImages(epId, false);
+    if (n > 0) {
+      showToast(`已将 ${n} 页全部加入智绘姬后台队列（可继续操作手机）`);
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+    } else {
+      showToast('当前没有可绘制的漫画面页');
+    }
+    return;
+  }
+  if (act === 'comic-open-reader') {
+    const epId = el.dataset.id || '';
+    const pgIdx = el.dataset.page != null ? Number(el.dataset.page) : -1;
+    if (!epId) return;
+    ui.comicReaderEpId = epId;
+    ui.comicConfirmDelEp = '';
+    ui.comicConfirmDelPage = '';
+    await renderComicReaderOverlay(pgIdx);
+    return;
+  }
+  if (act === 'comic-close-reader') {
+    ui.comicReaderEpId = '';
+    ui.comicConfirmDelEp = '';
+    ui.comicConfirmDelPage = '';
+    await renderComicReaderOverlay();
+    if (ui.open) await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-reader-top') {
+    const sc = document.getElementById('dp-cr-scroll');
+    if (sc) sc.scrollTo({ top: 0, behavior: 'smooth' });
+    return;
+  }
+  if (act === 'comic-zoom-page') {
+    const epId = el.dataset.id || '';
+    const idx = Number(el.dataset.idx || 0);
+    const st = loadPhoneState();
+    const ep = (st.comicEpisodes || []).find(x => x && x.id === epId);
+    const pg = ep && ep.pages && ep.pages[idx];
+    if (!pg || !pg.imgId) { showToast('该页尚未出图'); return; }
+    await openDarkPhoneLightbox({ dataset: { gallery: 'comic', epId, imgId: pg.imgId, idx: String(idx) } });
+    return;
+  }
+  if (act === 'comic-delete-page') {
+    const epId = el.dataset.id || '';
+    const idx = Number(el.dataset.idx || 0);
+    const key = epId + ':' + idx;
+    if (ui.comicConfirmDelPage !== key) {
+      armComicDeleteConfirm('page', key);
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+      showToast('再点一次确认删除该页漫画及图片');
+      return;
+    }
+    ui.comicConfirmDelPage = '';
+    const r = await deleteComicPage(epId, idx);
+    if (r.removedEpisode && ui.comicReaderEpId === epId) ui.comicReaderEpId = '';
+    if (ui.comicEditPageIdx === idx) ui.comicEditPageIdx = -1;
+    showToast(r.removedEpisode ? '已删除最后一页并移除该话' : `已删除第 ${idx + 1} 页漫画`);
+    await renderComicReaderOverlay();
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-delete-ep' || act === 'comic-delete-ep-reader') {
+    const epId = el.dataset.id || '';
+    if (!epId) return;
+    if (ui.comicConfirmDelEp !== epId) {
+      armComicDeleteConfirm('ep', epId);
+      if (ui.comicReaderEpId) await renderComicReaderOverlay();
+      await renderScreen({ force: true });
+      showToast('再点一次确认删除整话漫画及全部图片');
+      return;
+    }
+    ui.comicConfirmDelEp = '';
+    await deleteComicEpisode(epId);
+    if (ui.comicReaderEpId === epId) ui.comicReaderEpId = '';
+    showToast('已删除整话漫画并清理关联图片');
+    await renderComicReaderOverlay();
+    await renderScreen({ force: true });
+    return;
+  }
+
   if (act === 'dp-export-all' || act === 'dp-export-all-imgs') {
     const withImgs = act === 'dp-export-all-imgs';
     await runBusy(withImgs ? '正在打包全量备份（含相册图片）...' : '正在导出轻量全量备份...', async () => {
@@ -3957,7 +4238,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.5.2)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.0)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4279,6 +4560,18 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
           return;
         }
+        if (t.classList && t.classList.contains('dp-comic-cfg-sel')) {
+          const k = t.dataset.key;
+          if (k) {
+            const val = (k === 'pages' || k === 'ctxCount') ? Number(t.value) : t.value;
+            const patch = { [k]: val };
+            if (k === 'color' && val === 'mono') patch.styleId = 'bw_manga';
+            if (k === 'color' && val === 'full' && getComicDraft().styleId === 'bw_manga') patch.styleId = 'soft_round';
+            saveComicDraft(patch);
+            await renderScreen({ force: true });
+          }
+          return;
+        }
         if (t.id === 'dp-sync-bridge-on') {
           const c = loadConfig();
           c.syncEventsToPrompt = !!t.checked;
@@ -4369,6 +4662,24 @@ function mountDarkPhone() {
         } else if (e.target.id === 'dp-add-friend-q') {
           ui.addFriendSearch = e.target.value;
           debounceSearch('dp-add-friend-q', 200);
+        } else if (e.target.id === 'dp-comic-script') {
+          saveComicDraft({ script: e.target.value || '' });
+        } else if (e.target.id === 'dp-comic-char-q') {
+          ui.comicCharSearch = e.target.value;
+          debounceSearch('dp-comic-char-q', 200);
+        } else if (e.target.classList && e.target.classList.contains('dp-comic-custom-inp')) {
+          const k = e.target.dataset.key;
+          if (k) saveComicDraft({ [k]: e.target.value || '' });
+        } else if (e.target.classList && (e.target.classList.contains('dp-comic-pg-prompt') || e.target.classList.contains('dp-comic-pg-neg'))) {
+          const epId = e.target.dataset.id;
+          const idx = Number(e.target.dataset.idx);
+          const st = loadPhoneState();
+          const ep = (st.comicEpisodes || []).find(x => x && x.id === epId);
+          if (ep && ep.pages && ep.pages[idx]) {
+            if (e.target.classList.contains('dp-comic-pg-prompt')) ep.pages[idx].compiledPrompt = e.target.value || '';
+            else ep.pages[idx].compiledNegative = e.target.value || '';
+            savePhoneState(st);
+          }
         }
       });
 
@@ -4466,6 +4777,29 @@ function mountDarkPhone() {
         });
       }
 
+      if (!document.getElementById('dp-comic-reader')) {
+        const crOv = document.createElement('div');
+        crOv.id = 'dp-comic-reader';
+        crOv.className = 'dp-comic-reader';
+        document.body.appendChild(crOv);
+        crOv.addEventListener('click', (e) => {
+          const el = e.target.closest('[data-act]');
+          if (!el) return;
+          if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return;
+          handleAction(el);
+        });
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && ui.comicReaderEpId) {
+            const lb = document.getElementById('dp-lightbox');
+            if (lb && lb.classList.contains('open')) return;
+            handleAction({ dataset: { act: 'comic-close-reader' } });
+          }
+        });
+        window.addEventListener('sakurain-darkphone-comic-updated', () => {
+          if (ui.comicReaderEpId) renderComicReaderOverlay().catch(() => {});
+          if (ui.open && ui.app === 'comic') renderScreen().catch(() => {});
+        });
+      }
       initComposerResizer();
 
       shell.addEventListener('focusout', () => {
@@ -4560,7 +4894,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.5.2] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.0] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

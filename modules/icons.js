@@ -227,6 +227,22 @@ export const APP_ICONS = {
     <path d="M18.6 10.2l1.4 3 3 1.4-3 1.4-1.4 3-1.4-3-3-1.4 3-1.4 1.4-3Z" fill="url(#dp-g-lb-2)"/>
   </svg>`,
 
+  comic: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="dp-g-cmc-1" x1="5" y1="4" x2="31" y2="32" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#fae8ff"/><stop offset="50%" stop-color="#c084fc"/><stop offset="100%" stop-color="#7e22ce"/>
+      </linearGradient>
+      <linearGradient id="dp-g-cmc-2" x1="10" y1="8" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#fef3c7"/><stop offset="100%" stop-color="#f472b6"/>
+      </linearGradient>
+    </defs>
+    <rect x="5.2" y="5.2" width="25.6" height="25.6" rx="4.2" fill="url(#dp-g-cmc-1)" fill-opacity="0.14" stroke="url(#dp-g-cmc-1)" stroke-width="1.5"/>
+    <rect x="8.2" y="8.2" width="11" height="9" rx="1.5" fill="url(#dp-g-cmc-1)" fill-opacity="0.28" stroke="url(#dp-g-cmc-1)" stroke-width="1.2"/>
+    <rect x="21.2" y="8.2" width="6.6" height="9" rx="1.5" fill="url(#dp-g-cmc-2)" fill-opacity="0.28" stroke="url(#dp-g-cmc-2)" stroke-width="1.2"/>
+    <rect x="8.2" y="19.2" width="19.6" height="8.6" rx="1.5" fill="url(#dp-g-cmc-1)" fill-opacity="0.22" stroke="url(#dp-g-cmc-1)" stroke-width="1.2"/>
+    <path d="M11 22.2h8.5a2 2 0 0 1 2 2v1.2l-2.6-1.2H11v-2Z" fill="url(#dp-g-cmc-2)"/>
+  </svg>`,
+
   settings: `<svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="dp-g-set-1" x1="5" y1="5" x2="31" y2="31" gradientUnits="userSpaceOnUse">
@@ -302,7 +318,10 @@ export const ICONS = {
   thumbUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 10.6v9.6H4.2a1.2 1.2 0 0 1-1.2-1.2v-7.2a1.2 1.2 0 0 1 1.2-1.2h3.3Zm0 0 3.4-6.4a2.2 2.2 0 0 1 3.4 2.1l-.8 3.5h5.1a2 2 0 0 1 2 2.4l-1.2 6.2a2.2 2.2 0 0 1-2.2 1.8H7.5" fill="currentColor" fill-opacity="0.16"/></svg>',
   scroll: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3.8h10.8a2.2 2.2 0 0 1 2.2 2.2v12.2a2.2 2.2 0 0 1-2.2 2.2H6.4A2.4 2.4 0 0 1 4 18V6.2A2.4 2.4 0 0 1 6.4 3.8H7Z" fill="currentColor" fill-opacity="0.14"/><path d="M8.5 8.6h7M8.5 12.2h7M8.5 15.8h4.5"/></svg>',
   door: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 20.6V4.4A1.6 1.6 0 0 1 7 2.8h10a1.6 1.6 0 0 1 1.6 1.6v16.2" fill="currentColor" fill-opacity="0.14"/><path d="M3 20.6h18"/><circle cx="15" cy="12" r="1" fill="currentColor" stroke="none"/></svg>',
-  palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7h1.8A3.5 3.5 0 0 0 21 10.1C21 6.2 17 3 12 3Z" fill="currentColor" fill-opacity="0.16"/><circle cx="7.8" cy="10.2" r="1" fill="currentColor" stroke="none"/><circle cx="11.2" cy="7.4" r="1" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.4" r="1" fill="currentColor" stroke="none"/></svg>'
+  palette: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18h1.5a2.2 2.2 0 0 0 1.6-3.7 2.2 2.2 0 0 1 1.6-3.7h1.8A3.5 3.5 0 0 0 21 10.1C21 6.2 17 3 12 3Z" fill="currentColor" fill-opacity="0.16"/><circle cx="7.8" cy="10.2" r="1" fill="currentColor" stroke="none"/><circle cx="11.2" cy="7.4" r="1" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.4" r="1" fill="currentColor" stroke="none"/></svg>',
+  comic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="3.2" width="17.6" height="17.6" rx="2.8" fill="currentColor" fill-opacity="0.12"/><rect x="5.6" y="5.6" width="7" height="5.6" rx="1" fill="currentColor" fill-opacity="0.22"/><rect x="14.4" y="5.6" width="4" height="5.6" rx="1" fill="currentColor" fill-opacity="0.22"/><rect x="5.6" y="13" width="12.8" height="5.4" rx="1" fill="currentColor" fill-opacity="0.18"/></svg>',
+  bookOpen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.2A2.2 2.2 0 0 1 4.7 3H11v16H4.7a2.2 2.2 0 0 0-2.2 2V5.2Z" fill="currentColor" fill-opacity="0.14"/><path d="M21.5 5.2A2.2 2.2 0 0 0 19.3 3H13v16h6.3a2.2 2.2 0 0 1 2.2 2V5.2Z" fill="currentColor" fill-opacity="0.2"/></svg>',
+  arrowUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
 };
 
 let _icoInstanceSeq = 0;

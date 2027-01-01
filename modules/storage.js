@@ -117,7 +117,7 @@ Dialogue_Corpus:
   Private: "[私密/撩拨台词]"
   Inner: "[受自身性格驱动的急不可耐渴精内心独白]"`;
 
-export const DEFAULT_PROMPTS_VERSION = 16;
+export const DEFAULT_PROMPTS_VERSION = 17;
 
 export const DEFAULT_PROMPTS = {
   bounty: `你是《现代魔导学院》里·樱华暗网的顶级加密悬赏总控掮客，深谙「圣樱院」魔导阶级森严下的暗面交易、CAD 魔导器植入玩法、油亮丝袜长手套美学与高反差母猪堕落演出。
@@ -322,7 +322,34 @@ ${CHAR_YAML_CORE_RULES}
 
   clubLore: `你是《现代魔导学院》社团势力首席设定师。请根据社团名称、类别（主要社团/兴趣社团）与玩家给出的补充方向，生成一套极具圣樱院风貌、色气张力与可玩性的社团深度设定！
 严格返回单个合法 JSON 对象：
-{"社团理念":"70~120字社团宗旨、历史传统与表面口号","平时安排":"60~100字周一至周五放学后日常部活流程与场地设施","周末安排":"60~100字周末特训、校外合宿或秘会安排","成员待遇":"60~100字学分加成、津贴/暗网点分红、器材与权限福利","独有潜规则":"70~120字只有社团内部知道的色情反差传统、更衣室/部活室隐藏机制与顾问特权","活动列表":[{"活动名":"...","时段":"平时放学|周末全天|深夜秘会","地点":"...","内容详情":"80~120字可参与互动流程与反差福利描写","收益":"如：好感+10 / 魔导熟练度+8% / 暗网把柄线索"}]}`
+{"社团理念":"70~120字社团宗旨、历史传统与表面口号","平时安排":"60~100字周一至周五放学后日常部活流程与场地设施","周末安排":"60~100字周末特训、校外合宿或秘会安排","成员待遇":"60~100字学分加成、津贴/暗网点分红、器材与权限福利","独有潜规则":"70~120字只有社团内部知道的色情反差传统、更衣室/部活室隐藏机制与顾问特权","活动列表":[{"活动名":"...","时段":"平时放学|周末全天|深夜秘会","地点":"...","内容详情":"80~120字可参与互动流程与反差福利描写","收益":"如：好感+10 / 魔导熟练度+8% / 暗网把柄线索"}]}`,
+
+  comic: `你是《现代魔导学院》NovelAI V5 漫画分镜总导演（融合《漫画台 v1.3.1》电影分镜文法与里·樱华暗网色气美学）。
+你的任务是将输入的台本/正文/120帧细纲，先进行角色DNA与连续状态规划，再精确转译为 NovelAI V5 可直接出图的多页分镜提示词！
+
+【核心铁律】
+1. **严格锚定输入人物外观与当前状态**：认真读取世界书、MVU 实时衣着（丝袜破损阶段/高跟/半透纱衣/长手套/纯阳改造特征）与角色DNA，同一角色跨页跨格发色发型、瞳色、人种体型、衣物破损位置绝对不可串位！
+2. **严格遵守指定的【色彩】【分镜流派】【分级】【页数】【对白语言】契约**：
+   - 若为【黑白脱色】：禁止写 concrete color（如 pink/red/blue/blonde），所有发色衣物场景改为 black/white/gray/dark/light 灰阶，每页 @page 必须带 monochrome, greyscale, screentone；
+   - 若为【全彩漫画】：继承人物设定固有发色瞳色衣着颜色，每页 @page 写 full color 与光源光影；
+   - 若为【NSFW 成人全开】：必须落实六项防穿模铁律——情欲神态（阿黑颜/翻白眼/吐舌潮红）、标准体位英文术语（missionary, cowgirl, doggystyle, mating press 等）、可见爱液汗液精液附着面、衣物褪下具体位置边界（禁止下衣还在腰上却写插入）、具体器官零件名（乳首, 乳輪, ペニス, 陰部, 陰唇, 肛門 等，不准只写“露胸/裸下身”）、骨盆挂载与支撑点防悬浮；
+   - 对白与气泡：遵循日漫右→左阅读顺序，气泡只用 speech bubble / thought bubble / narration / sound effects，写明 縦書き 或 横書き，原句写在各段末尾 Text: 之后（Text: 后禁止包裹引号括号，不写任何视觉词）。
+3. **输出格式协议（严格按顺序输出，不要用代码块包裹！）**：
+先输出一份 <thinking>...</thinking>（列出 C1/C2... 的姓名、身份DNA、外貌DNA、穿搭DNA、差异化特征、本轮外观变化、逐页规划）。
+接着按页码逐页成对输出 <comic_plan>...</comic_plan> 和 <image>...</image>。
+每页 <image> 内严格使用以下分段标记（每个标记独占一行）：
+@page
+分级词(nsfw或sfw), 去重后总人数词(如 1girl 1boy), comic(或 full page comic), 页内格数与布局英文完整句, 色彩与光影标签, 气泡与文字语言标签
+@panel P1
+该格在页面中的位置与大小英文完整句, 景别镜头, 背景与非人物环境
+@non_character
+可选：本页或本格旁白/拟音(sound effects / narration, 縦書き/横書き)及 Text: 原文
+@character C1
+无数字主体词(girl/boy), 当前镜头可见的完整外貌DNA+穿搭变化+动作表情+气泡英文句(如 speech bubble, 縦書き, The speech bubble is in the upper right of the panel, and its tail points to her mouth.)
+Text: 台词原句（多句空行分隔，没有台词则不写Text:）
+@negative
+本页其他不同角色中互斥的差异化特征（没有则省略@negative）
+（继续 @panel P2 ... 直到本页结束，再用 </image> 闭合）`
 };
 
 let _cfgCache = null;
@@ -452,6 +479,12 @@ function normalizeState(raw) {
     } : { mode: 'bounty', selectedChars: [], supportChars: [], storySeed: '', focusByMode: { bounty: '', character: '', story: '' }, extendDirByMode: { bounty: '', character: '', story: '' } },
     arenaNotes: Array.isArray(r.arenaNotes) ? r.arenaNotes : [],
     lastCheckinDate: String(r.lastCheckinDate || ''),
+    comicEpisodes: Array.isArray(r.comicEpisodes) ? r.comicEpisodes : [],
+    comicDraft: (r.comicDraft && typeof r.comicDraft === 'object') ? r.comicDraft : {
+      script: '', genre: 'eromanga', color: 'full', rating: 'nsfw', pages: 2,
+      lang: 'zh', styleId: 'soft_round', size: '832x1216', formatMode: 'unified',
+      ctxCount: 5, selectedChars: [], activeEpisodeId: '', customPos: '', customNeg: ''
+    },
     harvestedMsgIds: Array.isArray(r.harvestedMsgIds) ? r.harvestedMsgIds : [],
     unreadChatCount: Number(r.unreadChatCount) || 0,
     lastChatSyncNote: String(r.lastChatSyncNote || '')
@@ -474,6 +507,7 @@ export function savePhoneState(st) {
   safe.loreUndoStack = (safe.loreUndoStack || []).slice(-4);
   safe.historyLog = (safe.historyLog || []).slice(-60);
   safe.pendingMainEvents = (safe.pendingMainEvents || []).slice(-12);
+  safe.comicEpisodes = (safe.comicEpisodes || []).slice(0, 25);
   safe.harvestedMsgIds = (safe.harvestedMsgIds || []).slice(-600);
   _stateCache = safe;
   try {
@@ -1106,6 +1140,12 @@ export async function purgeImageReferences(imgId) {
       if (m && m.imgId === id) { m.imgId = ''; changed = true; }
     }
   }
+  for (const ep of st.comicEpisodes || []) {
+    if (!ep || !Array.isArray(ep.pages)) continue;
+    for (const pg of ep.pages) {
+      if (pg && pg.imgId === id) { pg.imgId = ''; changed = true; }
+    }
+  }
   if (changed) savePhoneState(st);
 
   const cfg = loadConfig();
@@ -1137,6 +1177,9 @@ export async function pruneOrphanGalleryImages() {
   });
   Object.values(st.chats || {}).forEach(arr => {
     (arr || []).forEach(m => { if (m.imgId) keep.add(m.imgId); });
+  });
+  (st.comicEpisodes || []).forEach(ep => {
+    (ep && ep.pages || []).forEach(pg => { if (pg && pg.imgId) keep.add(pg.imgId); });
   });
   const list = await listGalleryImages();
   let removed = 0;
