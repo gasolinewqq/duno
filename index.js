@@ -53,7 +53,7 @@ import {
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
   DEDUCE_MODE_META, getDeduceModeState, setDeduceModeState, switchActiveGuideToMode,
-  apiGenerateIntelSandtable, apiExpandIntelPhase, loadIntelPhaseIntoExpanded,
+  apiGenerateIntelSandtable, apiPlanIntelPhaseSessions, apiExpandIntelSession, loadIntelSessionIntoExpanded, apiExpandIntelPhase, loadIntelPhaseIntoExpanded,
   apiSyncIntelOfflineLife, toggleIntelOfflineInjectToHud, getIntelCampaignState,
   renderLedgerApp, doDailyCheckin
 } from './modules/apps_extra.js';
@@ -3068,7 +3068,7 @@ async function handleAction(el) {
       await apiGenerateIntelSandtable(key, focusTxt);
       ui.intelCollapseTopo = false;
       ui.intelCollapsedPhases = {};
-      showToast(`【${key}】多米诺战略沙盘已生成！可按阶段展开 120 帧八微链细纲`);
+      showToast(`【${key}】第1层战略沙盘与最弱一环已生成！请任选阶段拆解「4~5个慢热攻略场次」`);
     });
     return;
   }
@@ -3119,16 +3119,39 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'intel-expand-phase') {
+  if (act === 'intel-plan-sessions' || act === 'intel-expand-phase') {
     const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
     const idx = Number(el.dataset.idx) || 0;
     const targetVal = document.getElementById(`dp-intel-ph-target-${idx}`)?.value || '';
     const noteVal = document.getElementById(`dp-intel-ph-note-${idx}`)?.value || '';
-    await runBusy(`正在展开【${key}】阶段 ${idx + 1} 的 120 帧 4K 八微链细纲...`, async () => {
-      await apiExpandIntelPhase(key, idx, targetVal, noteVal);
-      if (ui.deduceCollapsedStagesByMode) ui.deduceCollapsedStagesByMode.intel = {};
-      showToast(`阶段 ${idx + 1} 的 120 帧八微链细纲已展开，可直接一键注入悬浮引导！`);
+    await runBusy(`正在为【${key}】阶段 ${idx + 1} 拆解 4~5 个慢热独立攻略场次...`, async () => {
+      const res = await apiPlanIntelPhaseSessions(key, idx, targetVal, noteVal);
+      const cnt = res?.plan?.场次列表?.length || 4;
+      showToast(`阶段 ${idx + 1} 已拆解为 ${cnt} 个慢热独立场次！请任选场次点「第3步：展开本场次 120 帧分幕」`);
     });
+    return;
+  }
+  if (act === 'intel-expand-session') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const pIdx = Number(el.dataset.pidx) || 0;
+    const sIdx = Number(el.dataset.sidx) || 0;
+    const noteVal = document.getElementById(`dp-intel-sess-note-${pIdx}-${sIdx}`)?.value || '';
+    await runBusy(`正在展开【${key}】阶段${pIdx + 1} · 场次${sIdx + 1} 的 120 帧 4K 八微链分幕...`, async () => {
+      await apiExpandIntelSession(key, pIdx, sIdx, noteVal);
+      if (ui.deduceCollapsedStagesByMode) ui.deduceCollapsedStagesByMode.intel = {};
+      showToast(`阶段${pIdx + 1}·场次${sIdx + 1} 的 120 帧八微链细纲已展开，可直接注入悬浮引导！`);
+    });
+    return;
+  }
+  if (act === 'intel-load-session') {
+    const key = el.dataset.key || getDeduceConfig().intelTargetKey || '';
+    const pIdx = Number(el.dataset.pidx) || 0;
+    const sIdx = Number(el.dataset.sidx) || 0;
+    try {
+      loadIntelSessionIntoExpanded(key, pIdx, sIdx);
+      showToast(`已载入阶段${pIdx + 1}·场次${sIdx + 1} 的 120 帧细纲`);
+      await renderScreen({ force: true });
+    } catch (e) { showToast(e.message || String(e)); }
     return;
   }
   if (act === 'intel-load-phase') {
