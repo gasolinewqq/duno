@@ -517,9 +517,10 @@ export function findAllMatchingBagItems(bag, regex, excludeRe = null) {
     if (qty <= 0) continue;
     const hay = `${k} ${desc}`;
     if (excludeRe && excludeRe.test(k) && !/原味|换下|褪下|沾精|湿透|穿过的|余温/.test(hay)) continue;
-    if (regex.test(hay)) hits.push({ key: k, qty, desc });
+    const keyHit = regex.test(k);
+    if (keyHit || regex.test(desc)) hits.push({ key: k, qty, desc, _score: keyHit ? 2 : 1 });
   }
-  return hits;
+  return hits.sort((a, b) => b._score - a._score).map(({ key, qty, desc }) => ({ key, qty, desc }));
 }
 
 export function findMatchingBagItem(bag, regex, excludeRe = null) {

@@ -127,7 +127,7 @@ export function computeBountyRewardSpec(tier = 'C', difficulty = '★★', rawRe
 
 export const SPECIALTY_SELL_RULES = [
   { key: 'lingerie', label: '原味私物（丝袜/内衣/胖次）', pts: 3, repKey: '原味私物已售', maxWeek: 3, bagRe: /原味|内衣|内裤|胖次|丁字裤|胸罩|文胸|丝袜|黑丝|白丝|肉丝|网袜|连裤袜|过膝袜|长筒袜|渔网袜|手套|私物|贴身|沾精|湿透|换下|褪下|蕾丝|穿过的|余温/, excludeRe: /礼盒|套装|精油|药|项圈|震动|跳蛋|润滑|凭证|密钥|通行|卡/ },
-  { key: 'semen', label: '精液/体液样本试管', pts: 4, repKey: '精液样本已售', maxWeek: 2, bagRe: /精液|白浊|样本|试管|采集瓶|采精|浓精|爱液|淫水|体液|避孕套|安全套|套子/, excludeRe: /礼盒|凭证|密钥/ },
+  { key: 'semen', label: '精液/体液样本试管', pts: 4, repKey: '精液样本已售', maxWeek: 2, bagRe: /精液|白浊|样本|试管|采集瓶|采精|浓精|爱液|淫水|体液|避孕套|安全套|套子/, excludeRe: /礼盒|凭证|密钥|丝袜|黑丝|白丝|内裤|胖次|内衣|胸罩|手套/ },
   { key: 'milk', label: '核心鲜乳/母乳瓶装', pts: 8, repKey: '泌乳已售', maxWeek: 3, bagRe: /鲜乳|母乳|核心乳|乳汁|母奶|奶水|甜奶|奶瓶|泌乳|鲜奶/, excludeRe: /刺激精油|催乳药|礼盒|凭证|密钥/ },
   { key: 'photo', label: '高危外溢床照/视频/把柄', pts: 8, repKey: '外溢床照已售', maxWeek: 2, bagRe: /床照|密照|偷拍|录像|影像|春宫|视频|照片|裸照|私照|艳照|自拍|密录|留影|把柄|黑料|高潮照|母猪脸|音像|留证/, excludeRe: /凭证|密钥/ }
 ];
