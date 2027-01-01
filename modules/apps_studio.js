@@ -288,7 +288,7 @@ export async function renderLorebookApp(ui) {
           </div>
           ${(() => {
             const selBytes = entries.filter(e => uidSet.has(e.uid)).reduce((s, e) => s + (Number(e.bytes) || 0), 0);
-            const allSelBytes = Number(ctxInfo.bytes) || selBytes;
+            const allSelBytes = Number(ctxSummary?.bytes) || selBytes;
             const kb = (allSelBytes / 1024).toFixed(1);
             const mb = (allSelBytes / (1024 * 1024)).toFixed(2);
             const level = allSelBytes > 1024 * 1024 ? 'danger' : (allSelBytes > 300 * 1024 ? 'gold' : 'emerald');
