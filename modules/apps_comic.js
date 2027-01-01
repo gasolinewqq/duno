@@ -7,11 +7,17 @@ import {
 } from './storage.js';
 import { readMvuVars, getSTContext } from './mvu.js';
 import { callDarknetLLM } from './llm.js';
-import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status } from './chatu8.js';
+import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8ActivePresetInfo } from './chatu8.js';
 import { collectUnifiedCharacters } from './apps_archive.js';
 import { getDeduceModeState } from './apps_extra.js';
 
 export const COMIC_STYLES = {
+  chatu8_current: {
+    id: 'chatu8_current',
+    label: '直连智绘姬当前预设',
+    positive: '',
+    negative: ''
+  },
   soft_round: {
     id: 'soft_round',
     label: '柔光圆润全彩',
@@ -76,17 +82,22 @@ export const COMIC_SIZES = [
 export function getComicDraft(stArg = null) {
   const st = stArg || loadPhoneState();
   const d = st.comicDraft && typeof st.comicDraft === 'object' ? st.comicDraft : {};
+  const rawPages = Number(d.pages);
+  const safePages = Number.isFinite(rawPages) && rawPages >= 1 ? Math.floor(rawPages) : 2;
+  const rawCtx = Number(d.ctxCount);
+  const safeCtx = Number.isFinite(rawCtx) && rawCtx >= 1 ? Math.floor(rawCtx) : 1;
+  const fmt = (d.formatMode === 'chatu8_roles' || d.formatMode === 'pipe') ? 'chatu8_roles' : 'unified';
   return {
     script: String(d.script || ''),
     genre: COMIC_GENRES[d.genre] ? d.genre : 'eromanga',
     color: d.color === 'mono' ? 'mono' : 'full',
     rating: d.rating === 'sfw' ? 'sfw' : 'nsfw',
-    pages: Math.max(1, Math.min(4, Number(d.pages) || 2)),
+    pages: safePages,
     lang: d.lang === 'ja' ? 'ja' : 'zh',
-    styleId: COMIC_STYLES[d.styleId] ? d.styleId : 'soft_round',
+    styleId: COMIC_STYLES[d.styleId] ? d.styleId : 'chatu8_current',
     size: COMIC_SIZES.some(x => x.id === d.size) ? d.size : '832x1216',
-    formatMode: d.formatMode === 'pipe' ? 'pipe' : 'unified',
-    ctxCount: Math.max(1, Math.min(12, Number(d.ctxCount) || 5)),
+    formatMode: fmt,
+    ctxCount: safeCtx,
     selectedChars: Array.isArray(d.selectedChars) ? d.selectedChars.filter(Boolean) : [],
     activeEpisodeId: String(d.activeEpisodeId || ''),
     customPos: String(d.customPos || ''),
@@ -102,44 +113,65 @@ export function saveComicDraft(patch = {}) {
   return st.comicDraft;
 }
 
-function stripChatNoise(raw) {
-  return String(raw || '')
-    .replace(/<status>[\s\S]*?<\/status>/gi, '')
-    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
-    .replace(/<darkphone_sync>[\s\S]*?<\/darkphone_sync>/gi, '')
-    .replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, '')
-    .replace(/<details[\s\S]*?<\/details>/gi, '')
+export function extractPureAiStoryText(raw) {
+  let s = String(raw || '').replace(/\r\n?/g, '\n');
+  // 1. Strip complete reasoning / thinking / planning blocks
+  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning|cot|scratchpad|analysis|plan|comic_plan|image)\b[^>]*>[\s\S]*?<\/(?:think|thinking|thought|thoughts|reasoning|cot|scratchpad|analysis|plan|comic_plan|image)>/gi, '');
+  // 2. Strip orphan leading reasoning block when model omitted opening <think>/<thinking> tag
+  const orphanThinkEnd = s.match(/^([\s\S]*?)<\/(?:think|thinking|thought|thoughts|reasoning)>/i);
+  if (orphanThinkEnd) s = s.slice(orphanThinkEnd[0].length);
+  // 3. Strip unclosed trailing <think>/<thinking> if cut off
+  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning)\b[^>]*>[\s\S]*$/i, '');
+  // 4. Strip MVU / status / sync / details / style / script / comic-page HTML / comments
+  s = s
+    .replace(/<UpdateVariable\b[^>]*>[\s\S]*?<\/UpdateVariable>/gi, '')
+    .replace(/<status\b[^>]*>[\s\S]*?<\/status>/gi, '')
     .replace(/<StatusPlaceHolder\s*\/?>/gi, '')
+    .replace(/<darkphone_sync\b[^>]*>[\s\S]*?<\/darkphone_sync>/gi, '')
+    .replace(/<details\b[^>]*>[\s\S]*?<\/details>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<div\s+class="(?:custom-)?n5c-page"[\s\S]*?<\/div>/gi, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\[\[N5C_HISTORY_[^\]]*\]\]/g, '')
+    // Strip fenced MVU JSON-patch / YAML variable update code blocks if any leaked outside tags
+    .replace(/```(?:json|json_patch|yaml|yml)?\s*\n[\s\S]*?(?:stat_data|UpdateVariable|\"op\"\s*:\s*\"(?:replace|add|remove)\")[\s\S]*?```/gi, '')
+    // Strip standalone <darkmsg>/<wechat>/<wx> outer tags while keeping or omitting? Omit raw system wrappers
+    .replace(/<(?:darkmsg|wechat|wx)\b[^>]*>[\s\S]*?<\/(?:darkmsg|wechat|wx)>/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+  return s;
 }
 
 export function loadRecentChatIntoComicDraft(countArg = null) {
   const st = loadPhoneState();
   const draft = getComicDraft(st);
-  const count = Math.max(1, Math.min(12, Number(countArg ?? draft.ctxCount) || 5));
+  const rawCnt = Number(countArg ?? draft.ctxCount);
+  const count = Number.isFinite(rawCnt) && rawCnt >= 1 ? Math.floor(rawCnt) : 1;
   const ctx = getSTContext();
   const chat = Array.isArray(ctx?.chat) ? ctx.chat : [];
-  if (!chat.length) throw new Error('当前酒馆聊天记录为空，无法读取正文');
-  const slice = chat.slice(-count);
-  const lines = [];
-  for (let i = 0; i < slice.length; i++) {
-    const m = slice[i];
-    if (!m || !m.mes) continue;
-    const clean = stripChatNoise(m.mes);
+  if (!chat.length) throw new Error('当前酒馆聊天记录为空，无法读取 AI 正文');
+  // Strictly collect ONLY non-user, non-system AI story replies (NEVER read user input!)
+  const aiTurns = [];
+  for (let i = chat.length - 1; i >= 0 && aiTurns.length < count; i--) {
+    const m = chat[i];
+    if (!m || m.is_user || m.is_system || typeof m.mes !== 'string') continue;
+    const clean = extractPureAiStoryText(m.mes);
     if (!clean) continue;
-    const who = m.is_user ? (ctx.name1 || '主角') : (m.name || ctx.name2 || '旁白');
-    lines.push('[' + who + ']: ' + clean.slice(0, 1400));
+    aiTurns.unshift({ floor: i + 1, text: clean });
   }
-  if (!lines.length) throw new Error('近期正文中没有可用的剧情文本');
-  const script = lines.join('\n\n');
+  if (!aiTurns.length) throw new Error('未在当前聊天中找到可用的 AI 正文楼层');
+  const script = aiTurns.length === 1
+    ? aiTurns[0].text
+    : aiTurns.map((t, idx) => '=== AI 正文第 ' + (idx + 1) + ' 轮（#' + t.floor + '楼）===\n' + t.text).join('\n\n');
   const allChars = collectUnifiedCharacters();
   const detected = allChars
     .filter(c => c && c.name && script.includes(c.name))
     .map(c => c.name)
-    .slice(0, 6);
-  const nextChars = [...new Set([...(draft.selectedChars || []), ...detected])].slice(0, 8);
+    .slice(0, 8);
+  const nextChars = detected.length ? detected : (draft.selectedChars || []);
   saveComicDraft({ script, ctxCount: count, selectedChars: nextChars });
-  return { count: lines.length, detected };
+  return { count: aiTurns.length, totalChars: script.length, detected };
 }
 
 export function importDeduceStageToComic(mode, idx) {
@@ -252,10 +284,12 @@ function splitCaptionText(val) {
 
 export function compileComicPage(rawImageBlock, cfgArg = null) {
   const draft = cfgArg || getComicDraft();
-  const style = COMIC_STYLES[draft.styleId] || COMIC_STYLES.soft_round;
-  const stylePos = draft.styleId === 'custom' ? draft.customPos.trim() : style.positive;
-  const styleNeg = (draft.styleId === 'custom' ? draft.customNeg.trim() : style.negative)
-    || COMIC_STYLES.clean.negative;
+  const useChatu8Current = draft.styleId === 'chatu8_current';
+  const style = COMIC_STYLES[draft.styleId] || COMIC_STYLES.chatu8_current;
+  const stylePos = useChatu8Current ? '' : (draft.styleId === 'custom' ? draft.customPos.trim() : style.positive);
+  const styleNeg = useChatu8Current
+    ? ''
+    : ((draft.styleId === 'custom' ? draft.customNeg.trim() : style.negative) || COMIC_STYLES.clean.negative);
 
   const parsed = parseImageSections(rawImageBlock);
   const allTexts = [];
@@ -292,7 +326,7 @@ export function compileComicPage(rawImageBlock, cfgArg = null) {
       if (cp.visual) {
         const slotLine = cp.text ? (cp.visual + '\nText: ' + cp.text) : cp.visual;
         panelSegs.push(cp.text ? (cp.visual + ', Text: ' + cp.text) : cp.visual);
-        charSlots.push({ positive: slotLine, negative: c.negative || '' });
+        charSlots.push({ positive: slotLine, negative: c.negative || '', center: c.center || '' });
       } else if (cp.text) {
         panelSegs.push('Text: ' + cp.text);
       }
@@ -313,16 +347,21 @@ export function compileComicPage(rawImageBlock, cfgArg = null) {
     };
   }
 
+  // Sanitize semicolons for st-chatu8 Scene Composition / Character N Prompt parser
+  const noSemi = (t) => String(t || '').replace(/;/g, ',').trim();
   let compiledPrompt = '';
   let compiledNegative = styleNeg;
-  if (draft.formatMode === 'pipe' && charSlots.length > 0) {
-    const baseTextTail = allTexts.length ? ('\nText: ' + allTexts.join('\n\n')) : '';
-    const baseBlock = baseVisuals.filter(Boolean).join(', ') + baseTextTail;
-    compiledPrompt = [baseBlock, ...charSlots.map(s => s.positive)].join(' | ');
-    const hasCharNeg = charSlots.some(s => s.negative);
-    if (hasCharNeg) {
-      compiledNegative = [styleNeg, ...charSlots.map(s => s.negative || '')].join(' | ');
-    }
+  if ((draft.formatMode === 'chatu8_roles' || draft.formatMode === 'pipe') && charSlots.length > 0) {
+    // Native st-chatu8 NovelAI V5 multi-character syntax (activates Divide_roles -> v4_prompt.caption.char_captions)
+    const sceneBlock = noSemi(baseVisuals.filter(Boolean).join(', '));
+    const lines = ['Scene Composition: ' + sceneBlock + ';'];
+    charSlots.slice(0, 6).forEach((s, idx) => {
+      const num = idx + 1;
+      const centerStr = s.center ? (' | centers: [' + noSemi(s.center) + ']') : '';
+      lines.push('Character ' + num + ' Prompt: ' + noSemi(s.positive) + centerStr + ';');
+      if (s.negative) lines.push('Character ' + num + ' UC: ' + noSemi(s.negative) + ';');
+    });
+    compiledPrompt = lines.join('\n');
   } else {
     const seen = new Set();
     const deduped = [];
@@ -437,7 +476,7 @@ export async function apiGenerateComicPlan({ autoImage = false } = {}) {
     ? '【色彩模式：黑白脱色网点】严禁具体色相词（blue/red/pink/yellow 等），全部转为 black/white/gray/dark/light 灰阶，每页 @page 必须含 monochrome, greyscale, screentone。'
     : '【色彩模式：全彩漫画】继承角色设定发色、瞳色、服装及丝袜本色，每页 @page 必须含 full color 及场景光源方向。';
   const ratingRule = draft.rating === 'nsfw'
-    ? '【分级：NSFW成人全开】严格执行六项防穿模：情欲神态（阿黑颜/翻白眼/潮红）、标准体位英文（missionary/cowgirl/doggystyle/mating press等）、体液附着面、衣物褪下具体位置边界、器官零件具体名称（乳首, 乳輪, ペニス, 陰部, 陰唇, 肛門等）、骨盆挂载与手部支撑点。'
+    ? '【分级：NSFW成人全开】严格执行七项铁律：情欲神态（阿黑颜/翻白眼/潮红）、标准体位英文（missionary/cowgirl/doggystyle/mating press等）、体液附着面、衣物褪下具体位置边界、器官零件具体名称（乳首, 乳輪, ペニス, 陰部, 陰唇, 肛門等）、骨盆挂载与手部支撑点，以及【同发色大量阴毛硬性要求】：凡画面可见女性下身、裸露耻丘、丝袜透裆、掀裙或性交时，必须写出与该角色发色完全同色的大量浓密阴毛（如 excessive <hair color> pubic hair, thick <hair color> pubic hair, dense pubic hair；黑白模式写 excessive dark/light pubic hair, thick pubic hair），严禁画成无毛白虎；若有穿内裤/蕾丝胖次/丁字裤/泳裤，也必须明确写出大量同色阴毛从内裤边缘与大腿根部浓密溢出（如 <hair color> pubic hair peeking out from panties, thick <hair color> pubic hair overflowing panty edges, excessive pubic hair）。'
     : '【分级：SFW适龄日常】着装完好，无主要性器官裸露。';
   const langRule = draft.lang === 'ja'
     ? '【对白语言：日文】所有 Text: 原文翻译或写成自然日文漫画台词与拟音，使用 縦書き。'
@@ -457,10 +496,10 @@ export async function apiGenerateComicPlan({ autoImage = false } = {}) {
     '\n【本轮待转译台本 / 剧情正文】\n' + script
   ].filter(Boolean).join('\n');
 
-  // Strictly preserve full worldbook context (never skipWorldbookContext)
+  // Strictly preserve full worldbook context (never skipWorldbookContext); scale maxTokens with user-chosen page count
   const rawReply = await callDarknetLLM(sysPrompt, userPrompt, {
     jsonMode: false,
-    maxTokens: Math.max(4800, Number(cfg.maxTokens) || 4800)
+    maxTokens: Math.max(4800, draft.pages * 1800, Number(cfg.maxTokens) || 4800)
   });
 
   const parsed = parseComicReply(rawReply, draft);
@@ -535,7 +574,7 @@ export function generateComicPageImage(episodeId, pageIdx) {
       tag: '漫画·' + ep.title.slice(0, 12) + '·P' + (pageIdx + 1),
       skipPrefix: true,
       skipCrossover: true,
-      overrideNegative: pg.compiledNegative,
+      overrideNegative: pg.compiledNegative || '',
       width,
       height
     }),
@@ -629,6 +668,7 @@ export function renderComicApp(ui) {
   const activeEp = episodes.find(e => e && e.id === draft.activeEpisodeId) || episodes[0] || null;
   const tab = ui.comicTab || 'create';
   const c8 = detectChatu8Status();
+  const c8Preset = getChatu8ActivePresetInfo();
   const allChars = collectUnifiedCharacters();
   const charSearch = String(ui.comicCharSearch || '').trim().toLowerCase();
   const shownChars = allChars.filter(c => !charSearch || c.name.toLowerCase().includes(charSearch) || String(c.role || '').toLowerCase().includes(charSearch)).slice(0, 36);
@@ -683,12 +723,16 @@ export function renderComicApp(ui) {
           </div>
 
           <div class="dp-row" style="gap:5px;margin-bottom:7px">
-            <button class="dp-btn gold sm" data-act="comic-load-chat">${ico('refresh')}读取近期正文(${draft.ctxCount}条)</button>
+            <button class="dp-btn gold sm" data-act="comic-load-chat">${ico('refresh')}读取 AI 完整正文(${draft.ctxCount}轮)</button>
             <button class="dp-btn sm" data-act="comic-clear-script">${ico('trash')}清空台本</button>
             <button class="dp-btn sm" data-act="comic-toggle-cfg">${ico('settings')}${ui.comicCfgOpen ? '收起参数' : '展开分镜参数'}</button>
           </div>
 
-          <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可直接粘贴一段剧情/台本，或点上方「读取近期正文」，或在「系统推演」点任意一幕的「转漫画」一键导入！">${esc(draft.script)}</textarea>
+          <div class="dp-sub" style="margin-bottom:5px;color:#cbd5e1">
+            当前：<b>${draft.pages} 页</b> · <b>${esc((COMIC_STYLES[draft.styleId] || {}).label || '自定义')}</b>${draft.styleId === 'chatu8_current' && c8Preset.connected ? `（${esc(c8Preset.presetName)}）` : ''} · 仅读取 AI 纯净正文（自动过滤用户输入与思维链）
+          </div>
+
+          <textarea class="dp-textarea" id="dp-comic-script" rows="4" style="min-height:84px;max-height:220px;resize:vertical;line-height:1.5;font-size:12px" placeholder="可直接粘贴剧情/台本，或点上方「读取 AI 完整正文」（仅读取完整 AI 正文，不读用户输入和思维链），或在「系统推演」点任意幕「转漫画」导入！">${esc(draft.script)}</textarea>
 
           ${ui.comicCfgOpen ? `
             <div class="dp-comic-cfg-box">
@@ -706,14 +750,12 @@ export function renderComicApp(ui) {
                 </label>
                 <label class="dp-field" style="margin:0"><span class="dp-label">内容分级</span>
                   <select class="dp-select dp-comic-cfg-sel" data-key="rating">
-                    <option value="nsfw" ${draft.rating === 'nsfw' ? 'selected' : ''}>NSFW 成人全开</option>
+                    <option value="nsfw" ${draft.rating === 'nsfw' ? 'selected' : ''}>NSFW 成人全开(含同色阴毛)</option>
                     <option value="sfw" ${draft.rating === 'sfw' ? 'selected' : ''}>SFW 适龄日常</option>
                   </select>
                 </label>
-                <label class="dp-field" style="margin:0"><span class="dp-label">生成页数</span>
-                  <select class="dp-select dp-comic-cfg-sel" data-key="pages">
-                    ${[1, 2, 3, 4].map(n => '<option value="' + n + '" ' + (draft.pages === n ? 'selected' : '') + '>' + n + ' 页</option>').join('')}
-                  </select>
+                <label class="dp-field" style="margin:0"><span class="dp-label">生成页数（自由输入无上限）</span>
+                  <input type="number" class="dp-input" id="dp-comic-pages-inp" min="1" step="1" inputmode="numeric" value="${draft.pages}" placeholder="如 2 / 6 / 10">
                 </label>
                 <label class="dp-field" style="margin:0"><span class="dp-label">对白语言</span>
                   <select class="dp-select dp-comic-cfg-sel" data-key="lang">
@@ -723,7 +765,7 @@ export function renderComicApp(ui) {
                 </label>
                 <label class="dp-field" style="margin:0"><span class="dp-label">画风预设</span>
                   <select class="dp-select dp-comic-cfg-sel" data-key="styleId">
-                    ${Object.values(COMIC_STYLES).map(s => '<option value="' + s.id + '" ' + (draft.styleId === s.id ? 'selected' : '') + '>' + esc(s.label) + '</option>').join('')}
+                    ${Object.values(COMIC_STYLES).map(s => '<option value="' + s.id + '" ' + (draft.styleId === s.id ? 'selected' : '') + '>' + esc(s.label) + (s.id === 'chatu8_current' && c8Preset.connected ? ('（' + esc(c8Preset.presetName) + '）') : '') + '</option>').join('')}
                   </select>
                 </label>
                 <label class="dp-field" style="margin:0"><span class="dp-label">画布尺寸</span>
@@ -734,15 +776,26 @@ export function renderComicApp(ui) {
                 <label class="dp-field" style="margin:0"><span class="dp-label">NAI V5 编译模式</span>
                   <select class="dp-select dp-comic-cfg-sel" data-key="formatMode">
                     <option value="unified" ${draft.formatMode === 'unified' ? 'selected' : ''}>整页融合（通用稳定）</option>
-                    <option value="pipe" ${draft.formatMode === 'pipe' ? 'selected' : ''}>NAI V5 | 多角色分槽</option>
+                    <option value="chatu8_roles" ${draft.formatMode === 'chatu8_roles' ? 'selected' : ''}>智绘姬 NAI V5 分角色槽</option>
                   </select>
                 </label>
-                <label class="dp-field" style="margin:0"><span class="dp-label">读取正文楼层数</span>
-                  <select class="dp-select dp-comic-cfg-sel" data-key="ctxCount">
-                    ${[2, 3, 5, 8, 10].map(n => '<option value="' + n + '" ' + (draft.ctxCount === n ? 'selected' : '') + '>最近 ' + n + ' 条</option>').join('')}
-                  </select>
+                <label class="dp-field" style="margin:0"><span class="dp-label">读取 AI 正文轮数（默认1轮）</span>
+                  <input type="number" class="dp-input" id="dp-comic-ctx-inp" min="1" step="1" inputmode="numeric" value="${draft.ctxCount}" placeholder="1">
                 </label>
               </div>
+
+              <div class="dp-row" style="gap:4px;margin-top:6px">
+                <span class="dp-sub" style="margin-right:2px">页数快选：</span>
+                ${[1, 2, 4, 6, 8, 12].map(n => '<button type="button" class="dp-chip ' + (draft.pages === n ? 'active' : '') + '" data-act="comic-set-pages" data-val="' + n + '">' + n + '页</button>').join('')}
+              </div>
+
+              ${draft.styleId === 'chatu8_current' ? `
+                <div class="dp-kv" style="margin-top:7px;border-color:rgba(52,211,153,0.4);padding:7px 9px">
+                  <div class="dp-sub" style="color:#a7f3d0"><b>${ico('link')} 已直连智绘姬当前预设：</b>${c8Preset.connected ? `${esc(c8Preset.presetName)}（模式:${esc(c8Preset.mode)}${c8Preset.model ? ' / ' + esc(c8Preset.model) : ''}）` : '未检测到智绘姬运行，出图时将直接透传不额外叠加画师串'}</div>
+                  ${c8Preset.connected && c8Preset.fixedPrompt ? `<div class="dp-sub" style="margin-top:3px;overflow-wrap:anywhere">前置词：${esc(c8Preset.fixedPrompt.slice(0, 140))}${c8Preset.fixedPrompt.length > 140 ? '…' : ''}</div>` : ''}
+                  ${c8Preset.warnComicUcp ? `<div class="dp-sub" style="margin-top:3px;color:#fde68a">提示：智绘姬当前 NovelAI UCP 为「${esc(c8Preset.ucp)}」（内含 multiple views / screentone），画多格漫画建议在智绘姬把 UCP 设为 None 或 Light。</div>` : ''}
+                </div>
+              ` : ''}
 
               ${draft.styleId === 'custom' ? `
                 <div class="dp-field" style="margin-top:7px"><span class="dp-label">自定义画风正面词</span><input class="dp-input dp-comic-custom-inp" data-key="customPos" value="${esc(draft.customPos)}" placeholder="如 artist:..., masterpiece, best quality"></div>

@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.6.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.6.1 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -670,7 +670,7 @@ function renderHomeDesktop() {
         <div class="dp-hero-top">
           <div>
             <div class="dp-hero-brand">里·樱华暗网魔导手机 OS</div>
-            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.0</div>
+            <div class="dp-hero-sub">${esc(rates.tokenName)} · 多世界书(${(cfg.selectedBooks || []).length}本) · 独立API终端 v3.6.1</div>
           </div>
           <span class="dp-badge ${cfg.apiMode === 'custom' && cfg.apiUrl ? 'emerald' : 'gold'}">${cfg.apiMode === 'custom' ? (cfg.apiUrl ? '独立API' : '待配API') : '酒馆主连'}</span>
         </div>
@@ -3873,11 +3873,17 @@ async function handleAction(el) {
   if (act === 'comic-load-chat') {
     try {
       const r = loadRecentChatIntoComicDraft();
-      showToast(`已读取最近 ${r.count} 条正文${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
+      showToast(`已读取最新 ${r.count} 轮完整 AI 正文（共 ${r.totalChars} 字，已过滤用户输入与思维链）${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
       await renderScreen({ force: true });
     } catch (e) {
       showToast(e?.message || String(e));
     }
+    return;
+  }
+  if (act === 'comic-set-pages') {
+    const n = Math.max(1, Math.floor(Number(el.dataset.val) || 1));
+    saveComicDraft({ pages: n });
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'comic-clear-script') {
@@ -4238,7 +4244,7 @@ function injectSillyTavernNativeEntries() {
       box.className = 'inline-drawer';
       box.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>里·樱华暗网魔导手机 OS (v3.6.0)</b>
+          <b>里·樱华暗网魔导手机 OS (v3.6.1)</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px">
@@ -4563,13 +4569,28 @@ function mountDarkPhone() {
         if (t.classList && t.classList.contains('dp-comic-cfg-sel')) {
           const k = t.dataset.key;
           if (k) {
-            const val = (k === 'pages' || k === 'ctxCount') ? Number(t.value) : t.value;
+            const val = (k === 'pages' || k === 'ctxCount') ? Math.max(1, Math.floor(Number(t.value) || 1)) : t.value;
             const patch = { [k]: val };
-            if (k === 'color' && val === 'mono') patch.styleId = 'bw_manga';
-            if (k === 'color' && val === 'full' && getComicDraft().styleId === 'bw_manga') patch.styleId = 'soft_round';
+            const curStyle = getComicDraft().styleId;
+            if (k === 'color' && val === 'mono' && curStyle === 'soft_round') patch.styleId = 'bw_manga';
+            if (k === 'color' && val === 'full' && curStyle === 'bw_manga') patch.styleId = 'soft_round';
             saveComicDraft(patch);
             await renderScreen({ force: true });
           }
+          return;
+        }
+        if (t.id === 'dp-comic-pages-inp') {
+          const n = Math.max(1, Math.floor(Number(t.value) || 1));
+          t.value = String(n);
+          saveComicDraft({ pages: n });
+          await renderScreen({ force: true });
+          return;
+        }
+        if (t.id === 'dp-comic-ctx-inp') {
+          const n = Math.max(1, Math.floor(Number(t.value) || 1));
+          t.value = String(n);
+          saveComicDraft({ ctxCount: n });
+          await renderScreen({ force: true });
           return;
         }
         if (t.id === 'dp-sync-bridge-on') {
@@ -4664,6 +4685,12 @@ function mountDarkPhone() {
           debounceSearch('dp-add-friend-q', 200);
         } else if (e.target.id === 'dp-comic-script') {
           saveComicDraft({ script: e.target.value || '' });
+        } else if (e.target.id === 'dp-comic-pages-inp') {
+          const n = Math.floor(Number(e.target.value));
+          if (Number.isFinite(n) && n >= 1) saveComicDraft({ pages: n });
+        } else if (e.target.id === 'dp-comic-ctx-inp') {
+          const n = Math.floor(Number(e.target.value));
+          if (Number.isFinite(n) && n >= 1) saveComicDraft({ ctxCount: n });
         } else if (e.target.id === 'dp-comic-char-q') {
           ui.comicCharSearch = e.target.value;
           debounceSearch('dp-comic-char-q', 200);
@@ -4894,7 +4921,7 @@ function mountDarkPhone() {
         ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); });
       }
       subscribeImageQueue(() => updateImageQueueBar());
-      console.log('[Sakurain DarkPhone OS v3.6.0] Mounted successfully!');
+      console.log('[Sakurain DarkPhone OS v3.6.1] Mounted successfully!');
       const syncResize = () => { if (ui.open) syncMobileShellGeometry(); };
       window.addEventListener('resize', syncResize);
       if (window.visualViewport) window.visualViewport.addEventListener('resize', syncResize);

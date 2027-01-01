@@ -122,6 +122,35 @@ export function detectChatu8Status() {
   return { ready: true, mode: mode || '已就绪', reason: `已连接智绘姬 (${mode || '默认后端'})` };
 }
 
+export function getChatu8ActivePresetInfo() {
+  const ctx = getSTContext();
+  const extCfg = ctx && ctx.extensionSettings && (ctx.extensionSettings['st-chatu8'] || ctx.extensionSettings.chatu8);
+  if (!extCfg || typeof extCfg !== 'object') {
+    return { connected: false, mode: '', model: '', presetName: '', fixedPrompt: '', fixedPromptEnd: '', negativePrompt: '', ucp: '', aqt: '', warnComicUcp: false };
+  }
+  const mode = String(extCfg.mode || 'novelai');
+  const yusheKey = 'yusheid_' + mode;
+  const presetName = String(extCfg[yusheKey] || extCfg.yusheid_novelai || '默认');
+  const yusheMap = extCfg.yushe && typeof extCfg.yushe === 'object' ? extCfg.yushe : {};
+  const curPreset = (yusheMap[presetName] && typeof yusheMap[presetName] === 'object') ? yusheMap[presetName] : {};
+  const ucp = String(extCfg.UCP_novelai || '');
+  const aqt = String(extCfg.AQT_novelai || '');
+  const ucpNorm = ucp.toLowerCase().replace(/[\s_-]+/g, '');
+  const warnComicUcp = mode === 'novelai' && (ucpNorm === 'heavy' || ucpNorm === 'humanfocus' || ucpNorm === 'furryfocus');
+  return {
+    connected: true,
+    mode,
+    model: String(extCfg.novelaimode || ''),
+    presetName,
+    fixedPrompt: String(curPreset.fixedPrompt || '').trim(),
+    fixedPromptEnd: String(curPreset.fixedPrompt_end || '').trim(),
+    negativePrompt: String(curPreset.negativePrompt || '').trim(),
+    ucp,
+    aqt,
+    warnComicUcp
+  };
+}
+
 async function normalizeToDataUrl(imageData) {
   if (!imageData || typeof imageData !== 'string') return null;
   if (imageData.startsWith('data:')) return imageData;
