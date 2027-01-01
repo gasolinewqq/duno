@@ -741,7 +741,7 @@ async function loadDirectorRuleDigest() {
   try {
     const hits = await findWorldbookRuleExcerpts(['120帧性爱导演细纲编写指南', '活人感性爱动态与花样交互指南']);
     if (!hits.length) return '';
-    return hits.map(h => `【世界书权威规则：${h.comment}】\n${String(h.content || '').slice(0, 3200)}`).join('\n\n');
+    return hits.map(h => `【世界书权威规则：${h.comment}】\n${String(h.content || '')}`).join('\n\n');
   } catch {
     return '';
   }
