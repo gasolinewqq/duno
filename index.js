@@ -10,11 +10,11 @@ import {
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
   migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount, flushPhoneState,
   upsertApiProfile, applyApiProfile, deleteApiProfile, hydrateHeavyStateFromIdb, syncChatSlotForCurrentChat,
-  reconcileCharacterMediaFromGallery, DEFAULT_FISH_TTS
+  reconcileCharacterMediaFromGallery, DEFAULT_FISH_TTS, DEFAULT_STORY_POPUP
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat, invalidateWeChatHarvestCache } from './modules/lwb.js';
-import { abortActiveRequest } from './modules/llm.js';
+import { abortActiveRequest, callDarknetLLM } from './modules/llm.js';
 import { enqueueChatu8Job, generateViaChatu8, getImageQueueState, subscribeImageQueue, clearPendingImageQueue, switchChatu8ActivePreset } from './modules/chatu8.js';
 import {
   listWorldbooks, resolveActiveBookNames,
@@ -103,6 +103,8 @@ import {
   previewFishVoice, getTtsCacheStats, clearTtsAudioCache, subscribeTtsPlayState,
   stripTalkEmoForPrompt, resolveVoiceForSpeaker
 } from './modules/tts.js';
+import { applyBuiltinPromptRegexes, installAllBuiltinStRegexes } from './modules/builtin_regex.js';
+import { installStoryActionPopup, refreshMessageQuickButtons } from './modules/story_popup.js';
 
 const APP_META = [
   { id: 'bounty', name: '悬赏委托', icon: 'bounty', tone: 'dp-tone-rose' },
@@ -4553,8 +4555,14 @@ async function handleAction(el) {
     if (bnEl && bnEl.value.trim()) f.voiceBookName = bnEl.value.trim();
     const langEl = document.getElementById('dp-tts-language');
     if (langEl && ['zh', 'ja', 'en'].includes(langEl.value)) f.language = langEl.value;
+    const brEl = document.getElementById('dp-tts-builtin-regex');
+    if (brEl) f.builtinRegexEnabled = !!brEl.checked;
+    const wxModeEl = document.getElementById('dp-tts-wx-mode');
+    if (wxModeEl && ['chip', 'hide', 'raw'].includes(wxModeEl.value)) f.darkmsgDisplayMode = wxModeEl.value;
     const stripEl = document.getElementById('dp-tts-strip-prompt');
     if (stripEl) f.stripPromptTalkEmo = !!stripEl.checked;
+    const stripWxEl = document.getElementById('dp-tts-strip-darkmsg');
+    if (stripWxEl) f.stripPromptDarkmsg = !!stripWxEl.checked;
     const fqEl = document.getElementById('dp-tts-fallback-quotes');
     if (fqEl) f.fallbackQuotes = !!fqEl.checked;
     const urlEl = document.getElementById('dp-tts-base-url');
@@ -4578,7 +4586,20 @@ async function handleAction(el) {
     const cmEl = document.getElementById('dp-tts-cache-mb');
     if (cmEl) f.cacheMaxMB = Math.max(10, Math.min(500, Number(cmEl.value) || 80));
     c.fishTts = f;
+
+    const sp = { ...DEFAULT_STORY_POPUP, ...(c.storyPopup || {}) };
+    const spEnEl = document.getElementById('dp-sp-enabled');
+    if (spEnEl) sp.enabled = !!spEnEl.checked;
+    const spLpEl = document.getElementById('dp-sp-longpress');
+    if (spLpEl) sp.longPressMs = Math.max(280, Math.min(1000, Number(spLpEl.value) || 430));
+    const spAltEl = document.getElementById('dp-sp-altclick');
+    if (spAltEl) sp.altClick = !!spAltEl.checked;
+    const spBtnEl = document.getElementById('dp-sp-msgbtn');
+    if (spBtnEl) sp.showMsgButton = !!spBtnEl.checked;
+    c.storyPopup = sp;
+
     saveConfig(c);
+    refreshMessageQuickButtons();
     return c;
   }
 
@@ -4626,8 +4647,8 @@ async function handleAction(el) {
   }
   if (act === 'tts-install-regex') {
     try {
-      await installTalkEmoPromptRegex();
-      showToast('已安装酒馆全局防污染正则（发送历史自动剔除 <Talk-Emo>）');
+      const cnt = await installAllBuiltinStRegexes();
+      showToast(`已同步全套 ${cnt} 条内置正则到酒馆（语音 Talk-Emo + 微信 darkmsg/wechat + 同步标记；不依赖酒馆正则也已原生生效）`);
     } catch (e) {
       showToast(e?.message || String(e), true);
     }
@@ -5745,19 +5766,33 @@ function mountDarkPhone() {
           if (inp) inp.value = (loadConfig().fishTts?.voices || {})[ui.ttsBindCharName] || '';
           return;
         }
-        if (t.id === 'dp-tts-enabled' || t.id === 'dp-tts-strip-prompt' || t.id === 'dp-tts-fallback-quotes' || t.id === 'dp-tts-block-on' || t.id === 'dp-tts-wechat-muffle') {
+        if (
+          t.id === 'dp-tts-enabled' || t.id === 'dp-tts-builtin-regex' || t.id === 'dp-tts-wx-mode'
+          || t.id === 'dp-tts-strip-prompt' || t.id === 'dp-tts-strip-darkmsg' || t.id === 'dp-tts-fallback-quotes'
+          || t.id === 'dp-tts-block-on' || t.id === 'dp-tts-wechat-muffle'
+          || t.id === 'dp-sp-enabled' || t.id === 'dp-sp-altclick' || t.id === 'dp-sp-msgbtn' || t.id === 'dp-sp-longpress'
+        ) {
           const c = loadConfig();
           const f = { ...DEFAULT_FISH_TTS, ...(c.fishTts || {}) };
+          const sp = { ...DEFAULT_STORY_POPUP, ...(c.storyPopup || {}) };
           if (t.id === 'dp-tts-enabled') f.enabled = !!t.checked;
+          else if (t.id === 'dp-tts-builtin-regex') f.builtinRegexEnabled = !!t.checked;
+          else if (t.id === 'dp-tts-wx-mode' && ['chip', 'hide', 'raw'].includes(t.value)) f.darkmsgDisplayMode = t.value;
           else if (t.id === 'dp-tts-strip-prompt') f.stripPromptTalkEmo = !!t.checked;
+          else if (t.id === 'dp-tts-strip-darkmsg') f.stripPromptDarkmsg = !!t.checked;
           else if (t.id === 'dp-tts-fallback-quotes') f.fallbackQuotes = !!t.checked;
           else if (t.id === 'dp-tts-block-on') f.blockEnabled = !!t.checked;
           else if (t.id === 'dp-tts-wechat-muffle') f.wechatMuffle = !!t.checked;
+          else if (t.id === 'dp-sp-enabled') sp.enabled = !!t.checked;
+          else if (t.id === 'dp-sp-altclick') sp.altClick = !!t.checked;
+          else if (t.id === 'dp-sp-msgbtn') sp.showMsgButton = !!t.checked;
+          else if (t.id === 'dp-sp-longpress') sp.longPressMs = Math.max(280, Math.min(1000, Number(t.value) || 430));
           c.fishTts = f;
+          c.storyPopup = sp;
           saveConfig(c);
           scheduleChatTtsInlineRefresh();
-          if (t.id === 'dp-tts-enabled') {
-            showToast(f.enabled ? '已开启 Fish Audio 正文对白点播与微信发声' : '已关闭 Fish Audio 点播语音');
+          refreshMessageQuickButtons();
+          if (t.id === 'dp-tts-enabled' || t.id === 'dp-sp-enabled' || t.id === 'dp-tts-builtin-regex') {
             await renderScreen({ force: true });
           }
           return;
@@ -6290,7 +6325,7 @@ function mountDarkPhone() {
           if (added > 0 && !ui.open) showToast('暗网微信收到 ' + added + ' 条来自正文的新消息');
           if (ui.open) renderScreen();
         } catch {}
-        try { scheduleChatTtsInlineRefresh(); } catch {}
+        try { scheduleChatTtsInlineRefresh(); refreshMessageQuickButtons(); } catch {}
       };
       const onChatEvent = () => {
         invalidateMvuCache();
@@ -6315,14 +6350,9 @@ function mountDarkPhone() {
           syncDeduceGuideInjection();
           const guideFallback = getDeduceGuideFallbackBlock();
           const c = loadConfig();
-          // Strip historical <Talk-Emo> tags from non-system messages before LLM prompt generation
-          if (c.fishTts?.stripPromptTalkEmo !== false && evData && Array.isArray(evData.chat)) {
-            for (const m of evData.chat) {
-              if (!m || m.role === 'system' || typeof m.content !== 'string') continue;
-              if (/<Talk-Emo\s*>/i.test(m.content)) {
-                m.content = stripTalkEmoForPrompt(m.content);
-              }
-            }
+          // Built-in prompt regexes: strip historical <Talk-Emo>, older <darkmsg>/<wechat>, and internal sync tags
+          if (evData && Array.isArray(evData.chat)) {
+            applyBuiltinPromptRegexes(evData.chat, c);
           }
           let syncBlock = '';
           if (c.syncEventsToPrompt !== false) {
@@ -6375,14 +6405,88 @@ function mountDarkPhone() {
         ctx.eventSource.on('MESSAGE_UPDATED', onChatEvent);
         ctx.eventSource.on('MESSAGE_EDITED', onChatEvent);
         ctx.eventSource.on('MESSAGE_SWIPED', onChatEvent);
-        ctx.eventSource.on('MORE_MESSAGES_LOADED', () => scheduleChatTtsInlineRefresh());
-        ctx.eventSource.on('CHAT_LOADED', () => scheduleChatTtsInlineRefresh());
+        ctx.eventSource.on('MORE_MESSAGES_LOADED', () => { scheduleChatTtsInlineRefresh(); refreshMessageQuickButtons(); });
+        ctx.eventSource.on('CHAT_LOADED', () => { scheduleChatTtsInlineRefresh(); refreshMessageQuickButtons(); });
         ctx.eventSource.on('GENERATION_ENDED', onChatEvent);
         ctx.eventSource.on('CHAT_COMPLETION_PROMPT_READY', onPromptSyncReady);
         ctx.eventSource.on('GENERATE_BEFORE_COMBINE_PROMPTS', onPromptSyncReady);
-        ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); installChatTtsInline(showToast); });
+        ctx.eventSource.on('APP_READY', () => { injectSillyTavernNativeEntries(); onChatEvent(); renderGuideHud(); installChatTtsInline(showToast); refreshMessageQuickButtons(); });
       }
       installChatTtsInline(showToast);
+      installStoryActionPopup({
+        onToast: (msg, isErr) => showToast(msg),
+        detectSpeakers: (text) => {
+          const allChars = collectUnifiedCharacters();
+          return matchComicCharsInText(allChars, String(text || '')).map(c => c.name).filter(Boolean);
+        },
+        onGenerateStoryImage: async (snap) => {
+          const allChars = collectUnifiedCharacters();
+          const hits = matchComicCharsInText(allChars, snap.paragraphText || snap.fullText || '').slice(0, 2);
+          const primaryName = snap.overrideSpeaker || hits[0]?.name || snap.primarySpeaker || '正文场景';
+          const charLocks = hits.map(ch => {
+            const cNai = sanitizeNai45Tags(ch.naiPrompt || '');
+            return `${ch.name}: ${cNai || ch.body || ''}`;
+          }).filter(Boolean).join('\n');
+          queueImageTask({
+            label: `正文生图·${primaryName}`,
+            toastMsg: `正文生图【${primaryName}】`,
+            run: async () => {
+              const sys = `你是 NovelAI v4.5 剧情插画提示词编排器。把给定的小说段落转化为精准、高质量的 NAI v4.5 英文视觉提示词（只输出一行纯英文逗号分隔 tag，不要解释、不要中文、不要 markdown）。若有锁定角色外观词条，必须完整融入并保留发色/瞳色/服装细节。`;
+              const userP = `${charLocks ? `锁定角色外貌词条：\n${charLocks}\n\n` : ''}剧情段落：\n${String(snap.paragraphText || '').slice(0, 900)}`;
+              let promptEn = '';
+              try {
+                promptEn = await callDarknetLLM(sys, userP, { maxTokens: 320, skipWorldbookContext: true, taskKind: 'fast' });
+              } catch {}
+              const finalPrompt = sanitizeNai45Tags(promptEn || `${hits.map(h => h.naiPrompt).filter(Boolean).join(', ')}, cinematic anime scene`);
+              const gen = await generateViaChatu8(finalPrompt, { target: primaryName, tag: '正文快捷生图' });
+              if (gen?.dataUrl) {
+                const saved = await saveGalleryImage({ target: primaryName, tag: '正文快捷生图', prompt: finalPrompt, dataUrl: gen.dataUrl });
+                openLightbox(saved.id);
+              }
+              return gen;
+            }
+          });
+        },
+        onOpenComicFromMes: async (mesId) => {
+          ui.open = true;
+          ui.app = 'comic';
+          ui.comicTab = 'studio';
+          if (Number.isFinite(mesId) && mesId >= 0) {
+            loadSelectedAiTurnsIntoComicDraft([mesId]);
+            showToast(`已将第 #${mesId} 楼剧情导入暗网漫画制作台！`);
+          }
+          await renderScreen({ force: true });
+        },
+        onOpenWechat: async (speaker) => {
+          try { harvestDarkmsgsFromChat(true); } catch {}
+          ui.open = true;
+          ui.app = 'chat';
+          ui.chatTab = 'chats';
+          ui.activeChatGroupId = '';
+          if (speaker) {
+            const st2 = loadPhoneState();
+            const match = Object.keys(st2.chats || {}).find(k => k === speaker || k.includes(speaker) || speaker.includes(k));
+            if (match) ui.activeChatTarget = match;
+          }
+          await renderScreen({ force: true });
+        },
+        onOpenArchiveChar: async (speaker) => {
+          ui.open = true;
+          ui.app = 'archive';
+          ui.archiveEditProfile = false;
+          ui.archiveEditYaml = false;
+          const ch = speaker ? collectUnifiedCharacters().find(c => c.name === speaker || c.name.includes(speaker)) : null;
+          ui.archiveChar = ch ? ch.name : '';
+          await renderScreen({ force: true });
+        },
+        onOpenTtsSettings: async () => {
+          ui.open = true;
+          ui.app = 'settings';
+          ui.setTab = 'tts';
+          await refreshTtsUiMeta();
+          await renderScreen({ force: true });
+        }
+      });
       subscribeTtsPlayState(() => {
         if (ui.open && (ui.app === 'chat' || (ui.app === 'settings' && ui.setTab === 'tts'))) {
           renderScreen().catch(() => {});

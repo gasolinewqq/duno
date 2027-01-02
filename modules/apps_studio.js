@@ -1,7 +1,7 @@
 // Studio & System Apps: Multi-Worldbook Workshop (True Full-Screen AI Chat + <LorebookEdit>/JSON Ops + Multi-Book Coexistence + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState, getLoreUndoCount, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE, DEFAULT_FISH_TTS } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, getLoreUndoCount, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE, DEFAULT_FISH_TTS, DEFAULT_STORY_POPUP } from './storage.js';
 import { readMvuVars, buildMainPromptSyncPreview, getSTContext } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, streamDarknetLLM, fetchModelList } from './llm.js';
@@ -719,15 +719,59 @@ export function renderSettingsApp(ui) {
         <div class="dp-row" style="gap:6px;margin-top:8px">
           <button class="dp-btn emerald sm" data-act="tts-mount-wb">${ico('plus')}安装 / 更新并挂载语音世界书</button>
           <button class="dp-btn sm" data-act="tts-unmount-wb">从全局卸下</button>
-          <button class="dp-btn gold sm" data-act="tts-install-regex">安装酒馆防污染正则</button>
+          <button class="dp-btn gold sm" data-act="tts-install-regex">同步全套正则到酒馆(可选)</button>
         </div>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11.5px;cursor:pointer">
-          <input type="checkbox" id="dp-tts-strip-prompt" ${f.stripPromptTalkEmo !== false ? 'checked' : ''}> 发送历史给正文模型前自动剥离旧 &lt;Talk-Emo&gt; 标签（防上下文污染/省 Token）
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:5px;font-size:11.5px;cursor:pointer">
-          <input type="checkbox" id="dp-tts-fallback-quotes" ${f.fallbackQuotes ? 'checked' : ''}> 无 &lt;Talk-Emo&gt; 标签的旧楼层兼容提取普通双引号（点击消息底部按钮播放）
-        </label>
+        <div class="dp-kv" style="margin-top:9px;border-color:rgba(167,139,250,0.35)">
+          <div style="font-weight:700;color:#ddd6fe;margin-bottom:5px">插件全内置正则引擎（免导入 JSON，已原生自动运行）</div>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-tts-builtin-regex" ${f.builtinRegexEnabled !== false ? 'checked' : ''}> 启用插件内置正文正则（隐藏 &lt;Talk-Emo&gt;、微信 &lt;darkmsg&gt;/&lt;wechat&gt;/&lt;wx&gt;/&lt;微信&gt; 与内部同步标记）
+          </label>
+          <div class="dp-row" style="gap:6px;align-items:center;margin-bottom:6px">
+            <span style="font-size:11px;opacity:.85">正文微信标签展示方式：</span>
+            <select class="dp-select" id="dp-tts-wx-mode" style="flex:1 1 160px;padding:4px 8px;font-size:11px">
+              <option value="chip" ${(f.darkmsgDisplayMode || 'chip') === 'chip' ? 'selected' : ''}>渲染成「💬 微信提示胶囊」（可直点进微信 / 听语音）</option>
+              <option value="hide" ${f.darkmsgDisplayMode === 'hide' ? 'selected' : ''}>正文完全隐藏（仅暗网微信 App 内收取查看）</option>
+              <option value="raw" ${f.darkmsgDisplayMode === 'raw' ? 'selected' : ''}>保留原始标签不处理</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-tts-strip-prompt" ${f.stripPromptTalkEmo !== false ? 'checked' : ''}> 发送历史给正文模型前自动剥离旧 &lt;Talk-Emo&gt; 标签（防污染/省 Token）
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-tts-strip-darkmsg" ${f.stripPromptDarkmsg !== false ? 'checked' : ''}> 发送历史给正文模型前自动剥离 2 层前的旧 &lt;darkmsg&gt;/&lt;wechat&gt; 标签
+          </label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-tts-fallback-quotes" ${f.fallbackQuotes ? 'checked' : ''}> 无 &lt;Talk-Emo&gt; 标签的旧楼层兼容提取普通双引号（点击消息底部按钮播放）
+          </label>
+        </div>
       </div>
+
+      ${(() => {
+        const sp = { ...DEFAULT_STORY_POPUP, ...(cfg.storyPopup || {}) };
+        return `
+        <div class="dp-card">
+          <div class="dp-card-head">
+            <div>
+              <div class="dp-card-title">正文防冲突快捷弹窗（正文生语音 · 正文生图 · 微信）</div>
+              <div class="dp-sub" style="margin-top:2px">专为避开其他插件「双击/三击段落」设计：采用<b>长按段落 / Alt+单击 / 楼层「📱 暗网」按钮</b>触发，物理隔离绝不冲突！</div>
+            </div>
+            <span class="dp-badge ${sp.enabled !== false ? 'emerald' : 'danger'}">${sp.enabled !== false ? '已启用' : '已关闭'}</span>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin:7px 0 5px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-sp-enabled" ${sp.enabled !== false ? 'checked' : ''}> 启用正文段落快捷弹窗（支持直接朗读选中段 / AI拆解配音 / 正文生图）
+          </label>
+          <div class="dp-row" style="gap:8px;align-items:center;margin-bottom:5px">
+            <span style="font-size:11.5px">长按触发时长（毫秒）：</span>
+            <input class="dp-input" id="dp-sp-longpress" type="number" min="280" max="1000" step="20" value="${Number(sp.longPressMs) || 430}" style="width:78px;padding:4px 7px;font-size:11.5px">
+            <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer">
+              <input type="checkbox" id="dp-sp-altclick" ${sp.altClick !== false ? 'checked' : ''}> 桌面 Alt/Ctrl+单击触发
+            </label>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;cursor:pointer">
+            <input type="checkbox" id="dp-sp-msgbtn" ${sp.showMsgButton !== false ? 'checked' : ''}> 在每条 AI 回复操作栏显示「📱 暗网」快捷按钮
+          </label>
+        </div>`;
+      })()}
 
       <div class="dp-card">
         <div class="dp-card-head">

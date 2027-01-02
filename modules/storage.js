@@ -19,12 +19,22 @@ export const DEFAULT_FISH_TTS = {
   language: 'zh',
   voiceBookName: 'DarkPhone-Fish-Voice',
   stripPromptTalkEmo: true,
+  stripPromptDarkmsg: true,
+  builtinRegexEnabled: true,
+  darkmsgDisplayMode: 'chip',
   fallbackQuotes: false,
   blockEnabled: false,
   blockedNames: '',
   voices: {},
   wechatMuffle: false,
   cacheMaxMB: 80
+};
+
+export const DEFAULT_STORY_POPUP = {
+  enabled: true,
+  longPressMs: 430,
+  altClick: true,
+  showMsgButton: true
 };
 
 export const DEFAULT_RACE_NAI_WEIGHTS = {
@@ -494,12 +504,24 @@ function normalizeConfig(raw) {
         language: ['zh', 'ja', 'en'].includes(f.language) ? f.language : 'zh',
         voiceBookName: String(f.voiceBookName || DEFAULT_FISH_TTS.voiceBookName).trim() || DEFAULT_FISH_TTS.voiceBookName,
         stripPromptTalkEmo: f.stripPromptTalkEmo !== false,
+        stripPromptDarkmsg: f.stripPromptDarkmsg !== false,
+        builtinRegexEnabled: f.builtinRegexEnabled !== false,
+        darkmsgDisplayMode: ['chip', 'hide', 'raw'].includes(f.darkmsgDisplayMode) ? f.darkmsgDisplayMode : 'chip',
         fallbackQuotes: !!f.fallbackQuotes,
         blockEnabled: !!f.blockEnabled,
         blockedNames: String(f.blockedNames || ''),
         voices,
         wechatMuffle: !!f.wechatMuffle,
         cacheMaxMB: Math.max(10, Math.min(500, Number(f.cacheMaxMB) || 80))
+      };
+    })(),
+    storyPopup: (() => {
+      const sp = (r.storyPopup && typeof r.storyPopup === 'object') ? r.storyPopup : {};
+      return {
+        enabled: sp.enabled !== false,
+        longPressMs: Math.max(280, Math.min(1000, Number(sp.longPressMs) || DEFAULT_STORY_POPUP.longPressMs)),
+        altClick: sp.altClick !== false,
+        showMsgButton: sp.showMsgButton !== false
       };
     })()
   };

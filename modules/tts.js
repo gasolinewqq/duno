@@ -4,6 +4,11 @@
 import { loadConfig, saveConfig } from './storage.js';
 import { getSTContext } from './mvu.js';
 import { getWorldInfoApi, loadBookData, saveWorldInfoJson, clearWorldbookCaches } from './worldbook.js';
+import { callDarknetLLM, extractJsonBlock } from './llm.js';
+import {
+  extractDarkmsgChipsFromText, applyBuiltinDisplayRegexes,
+  stripTalkEmoTags, installAllBuiltinStRegexes
+} from './builtin_regex.js';
 
 export const FISH_ENGINES = ['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3', 'drama-3-preview'];
 export const FISH_VOICE_LANGUAGES = Object.freeze({
@@ -340,28 +345,36 @@ export async function unmountVoiceWorldbook(bookNameInput = '') {
 }
 
 export async function installTalkEmoPromptRegex() {
-  const ctx = getSTContext();
-  if (!ctx) throw new Error('未检测到 SillyTavern 上下文');
-  if (ctx.extensionSettings?.disabledExtensions?.includes('regex')) {
-    throw new Error('酒馆的正则扩展已禁用（但不影响本插件内建发送前自动剥离）');
-  }
-  let engine = null;
-  for (const path of ['/scripts/extensions/regex/engine.js', '../../../extensions/regex/engine.js']) {
-    try {
-      engine = await import(path);
-      if (engine) break;
-    } catch {}
-  }
-  if (!engine || !engine.getScriptsByType || !engine.saveScriptsByType || engine.SCRIPT_TYPES?.GLOBAL === undefined) {
-    throw new Error('无法加载酒馆正则接口；可直接使用本插件自带「发送前自动剥离」保护');
-  }
-  const type = engine.SCRIPT_TYPES.GLOBAL;
-  const scripts = engine.getScriptsByType(type);
-  if (!Array.isArray(scripts)) throw new Error('酒馆正则列表格式异常');
-  const next = scripts.filter(s => s && s.id !== TALK_EMO_PROMPT_REGEX.id);
-  next.push(JSON.parse(JSON.stringify(TALK_EMO_PROMPT_REGEX)));
-  await engine.saveScriptsByType(next, type);
-  return true;
+  return installAllBuiltinStRegexes();
+}
+
+export async function aiExtractDialogueFromParagraph(paragraphText, fallbackSpeaker = '') {
+  const clean = stripTalkEmoTags(String(paragraphText || '')).trim();
+  if (!clean) return [];
+  const sys = `你是小说台词配音拆解助手。请从给定剧情段落中提取【真正开口说出的对白】或【明确的第一人称内心独白】，按顺序输出 JSON。
+规则：
+1. 每条必须给出具体说话人姓名（若上下文未写明，可用 "${fallbackSpeaker || '角色'}"）。
+2. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
+3. 严禁把纯旁白、环境描写、动作描写当成对白。
+4. 严格返回 JSON：{"lines":[{"speaker":"角色名","text":"[标签]台词"}]}`;
+  const res = await callDarknetLLM(sys, `段落原文：\n${clean.slice(0, 1800)}`, {
+    jsonMode: true,
+    maxTokens: 900,
+    skipWorldbookContext: true,
+    taskKind: 'fast'
+  });
+  const parsed = extractJsonBlock(res);
+  const arr = Array.isArray(parsed?.lines) ? parsed.lines : (Array.isArray(parsed) ? parsed : []);
+  return arr
+    .map((x, idx) => ({
+      block: idx,
+      speaker: String(x?.speaker || fallbackSpeaker || '角色').trim(),
+      lang: 'zh',
+      text: String(x?.text || '').trim(),
+      valid: Boolean(x && String(x.text || '').trim()),
+      protocol: 'ai-extract'
+    }))
+    .filter(x => x.valid);
 }
 
 /* ==================== 2. Talk-Emo Protocol Parser ==================== */
@@ -1024,11 +1037,41 @@ export async function previewFishVoice({ voiceId = '', speaker = '', text = '' }
 /* ==================== 6. SillyTavern Chat DOM Click-to-Play Inline Controls ==================== */
 
 const SAFE_INLINE_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'DEL', 'MARK', 'SPAN', 'SMALL', 'BR', 'P', 'DIV', 'BLOCKQUOTE', 'Q']);
-const PROTECTED_SEL = '.dp-tts-inline, .dp-tts-dock, pre, code, script, style, textarea, input, select';
+const PROTECTED_SEL = '.dp-tts-inline, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn, pre, code, script, style, textarea, input, select';
 let _chatObserver = null;
 let _chatHooked = false;
 let _renderRaf = 0;
 let _onToastFn = null;
+
+function createWxChipFragment(doc, mesId, chip, fishCfg, state) {
+  const wrap = doc.createElement('span');
+  wrap.className = 'dp-wx-inline';
+  wrap.dataset.dpWxMes = String(mesId);
+  wrap.dataset.dpWxIdx = String(chip.index);
+  const partner = chip.from || chip.to || chip.speaker || '加密微信';
+  wrap.dataset.dpWxPartner = partner;
+
+  const openBtn = doc.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'dp-wx-chip-btn';
+  const preview = (chip.body || (chip.isImage ? '[图片]' : '[微信消息]')).replace(/\s+/g, ' ').slice(0, 30);
+  openBtn.textContent = `💬 ${partner}${chip.group ? `(${chip.group})` : ''}：${preview}${chip.body && chip.body.length > 30 ? '…' : ''}`;
+  openBtn.title = '点击打开 DarkPhone 加密微信查看完整消息';
+  wrap.appendChild(openBtn);
+
+  if (chip.isVoice && chip.body && fishCfg?.enabled) {
+    const uiKey = `wxtag:${mesId}:${chip.index}`;
+    const isActive = state.uiKey === uiKey && state.phase !== 'idle';
+    const vBtn = doc.createElement('button');
+    vBtn.type = 'button';
+    vBtn.className = 'dp-wx-voice-btn' + (isActive ? ' active' : '');
+    vBtn.dataset.dpWxVoice = '1';
+    vBtn.textContent = isActive ? (state.phase === 'generating' ? '⏳' : (state.phase === 'playing' ? '❚❚' : '▶')) : '🔊';
+    vBtn.title = '点击直接用 Fish Audio 播放这条微信语音';
+    wrap.appendChild(vBtn);
+  }
+  return wrap;
+}
 
 function createPillFragment(doc, mesId, record, fishCfg, state) {
   const wrap = doc.createElement('span');
@@ -1146,6 +1189,85 @@ function patchTalkDomForMessage(target, mesId, records, fishCfg, state) {
   replaceTextTokensInElement(doc, target, mesId, records, fishCfg, state);
 }
 
+function patchBuiltinWxDomForMessage(target, mesId, wxChips, fishCfg, state) {
+  const doc = target.ownerDocument;
+  const wxMode = fishCfg?.darkmsgDisplayMode || 'chip';
+  if (fishCfg?.builtinRegexEnabled === false || wxMode === 'raw') return;
+
+  // Replace raw <darkmsg>/<wechat>/<wx>/<微信> custom elements if present
+  for (const el of [...target.querySelectorAll('darkmsg, wechat, wx, 微信')]) {
+    if (el.parentElement?.closest(PROTECTED_SEL)) continue;
+    if (wxMode === 'hide') {
+      el.remove();
+      continue;
+    }
+    const rawTxt = el.textContent || '';
+    const chip = wxChips.find(c => c.body && rawTxt.includes(c.body.slice(0, 12))) || {
+      index: 0,
+      from: el.getAttribute('from') || el.getAttribute('sender') || el.getAttribute('name') || '加密微信',
+      to: el.getAttribute('to') || '',
+      group: el.getAttribute('group') || '',
+      body: rawTxt.trim(),
+      isVoice: /voice|语音/i.test(`${el.getAttribute('type') || ''} ${rawTxt}`)
+    };
+    el.replaceWith(createWxChipFragment(doc, mesId, chip, fishCfg, state));
+  }
+
+  // Replace literal <darkmsg>...</darkmsg> text spans if Markdown escaped them
+  const rawWalker = doc.createTreeWalker(target, 4 /* NodeFilter.SHOW_TEXT */);
+  const rawWxNodes = [];
+  while (rawWalker.nextNode()) {
+    const n = rawWalker.currentNode;
+    if (n.parentElement?.closest(PROTECTED_SEL)) continue;
+    if (/<(?:darkmsg|wechat|wx|微信)(?=\s|>)/i.test(n.data)) rawWxNodes.push(n);
+  }
+  for (const node of rawWxNodes) {
+    const re = /<(?:darkmsg|wechat|wx|微信)(?=\s|>)([^>]*)>([\s\S]*?)<\/(?:darkmsg|wechat|wx|微信)\s*>/gi;
+    const textVal = node.data;
+    if (!re.test(textVal)) continue;
+    re.lastIndex = 0;
+    const frag = doc.createDocumentFragment();
+    let lastIdx = 0;
+    let mm;
+    while ((mm = re.exec(textVal)) !== null) {
+      if (mm.index > lastIdx) frag.appendChild(doc.createTextNode(textVal.slice(lastIdx, mm.index)));
+      if (wxMode === 'chip') {
+        const parsed = extractDarkmsgChipsFromText(mm[0])[0];
+        const chip = wxChips.find(c => parsed && c.body === parsed.body) || parsed;
+        if (chip) frag.appendChild(createWxChipFragment(doc, mesId, chip, fishCfg, state));
+      }
+      lastIdx = mm.index + mm[0].length;
+    }
+    if (lastIdx < textVal.length) frag.appendChild(doc.createTextNode(textVal.slice(lastIdx)));
+    node.replaceWith(frag);
+  }
+
+  // Replace ⟦DPWX#⟧ placeholders inserted by applyBuiltinDisplayRegexes
+  const walker = doc.createTreeWalker(target, 4 /* NodeFilter.SHOW_TEXT */);
+  const tokenNodes = [];
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (n.parentElement?.closest(PROTECTED_SEL)) continue;
+    if (/⟦DPWX\d+⟧/.test(n.data)) tokenNodes.push(n);
+  }
+  for (const node of tokenNodes) {
+    const frag = doc.createDocumentFragment();
+    const parts = node.data.split(/(⟦DPWX\d+⟧)/g);
+    for (const part of parts) {
+      const m = /^⟦DPWX(\d+)⟧$/.exec(part);
+      if (m) {
+        const chip = wxChips[Number(m[1])];
+        if (chip && wxMode === 'chip') {
+          frag.appendChild(createWxChipFragment(doc, mesId, chip, fishCfg, state));
+        }
+      } else if (part) {
+        frag.appendChild(doc.createTextNode(part));
+      }
+    }
+    node.replaceWith(frag);
+  }
+}
+
 function reconcileMessageTtsControls(mesEl, target, mesId, records, fishCfg, state) {
   const wanted = records.filter(r => r && r.valid);
   const present = new Set();
@@ -1192,26 +1314,42 @@ export function refreshChatTtsInline() {
   const chatEl = document.getElementById('chat');
   if (!chatEl) return;
 
-  if (!f.enabled) {
-    chatEl.querySelectorAll('.dp-tts-inline, .dp-tts-dock').forEach(n => n.remove());
-    return;
-  }
-
   const ctx = getSTContext();
   const chatArr = Array.isArray(ctx?.chat) ? ctx.chat : [];
   const state = getTtsPlayState();
+
+  if (!f.enabled) {
+    chatEl.querySelectorAll('.dp-tts-inline, .dp-tts-dock').forEach(n => n.remove());
+  }
 
   for (const mesEl of chatEl.querySelectorAll('.mes[mesid]')) {
     const mesId = Number(mesEl.getAttribute('mesid'));
     const msg = chatArr[mesId];
     const target = mesEl.querySelector('.mes_text');
-    if (!target || !msg || msg.is_user || msg.is_system || target.querySelector('textarea')) continue;
-    const records = getDialogueRecords(msg.mes, {
-      fallbackQuotes: !!f.fallbackQuotes,
-      speaker: msg.name || ctx?.name2 || ''
-    });
-    patchTalkDomForMessage(target, mesId, records, f, state);
-    reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+    if (!target || !msg || msg.is_system || target.querySelector('textarea')) continue;
+
+    // Built-in WeChat regex chip / cleanup runs for both user & AI messages
+    if (f.builtinRegexEnabled !== false && f.darkmsgDisplayMode !== 'raw') {
+      const wxChips = extractDarkmsgChipsFromText(msg.mes);
+      patchBuiltinWxDomForMessage(target, mesId, wxChips, f, state);
+    } else {
+      target.querySelectorAll('.dp-wx-inline').forEach(n => n.remove());
+    }
+
+    if (msg.is_user) continue;
+    if (f.enabled) {
+      const records = getDialogueRecords(msg.mes, {
+        fallbackQuotes: !!f.fallbackQuotes,
+        speaker: msg.name || ctx?.name2 || ''
+      });
+      patchTalkDomForMessage(target, mesId, records, f, state);
+      reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+    } else if (f.builtinRegexEnabled !== false) {
+      // Built-in regex still hides raw <Talk-Emo> tags cleanly even when playback pills are off
+      for (const el of [...target.querySelectorAll('talk-emo')]) {
+        if (!el.parentElement?.closest(PROTECTED_SEL)) el.remove();
+      }
+    }
   }
 }
 
@@ -1236,9 +1374,17 @@ export function installChatTtsInline(onToast = null) {
       const formatter = ctx?.messageFormatter;
       if (formatter?.addHook && formatter.stage?.AFTER_REGEX) {
         formatter.addHook((text, c) => {
-          const f = loadConfig().fishTts || {};
-          if (!f.enabled || c?.isUser || c?.isSystem || c?.isReasoning) return text;
-          return stripTalkEmoWithPlaceholders(text);
+          const cfg = loadConfig();
+          const f = cfg.fishTts || {};
+          if (c?.isSystem || c?.isReasoning) return text;
+          let out = applyBuiltinDisplayRegexes(text, cfg);
+          if (c?.isUser) return out;
+          if (f.enabled) {
+            out = stripTalkEmoWithPlaceholders(out);
+          } else if (f.builtinRegexEnabled !== false) {
+            out = stripTalkEmoTags(out);
+          }
+          return out;
         }, { stage: formatter.stage.AFTER_REGEX });
       }
     } catch {}
@@ -1248,8 +1394,9 @@ export function installChatTtsInline(onToast = null) {
     const chatEl = document.getElementById('chat');
     if (chatEl && typeof MutationObserver !== 'undefined') {
       _chatObserver = new MutationObserver((mutations) => {
-        if (!loadConfig().fishTts?.enabled) return;
-        if (mutations.every(m => (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.dp-tts-inline, .dp-tts-dock'))) {
+        const f = loadConfig().fishTts || {};
+        if (!f.enabled && f.builtinRegexEnabled === false) return;
+        if (mutations.every(m => (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.dp-tts-inline, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn'))) {
           return;
         }
         scheduleChatTtsInlineRefresh();
@@ -1258,6 +1405,38 @@ export function installChatTtsInline(onToast = null) {
     }
 
     document.addEventListener('click', async (ev) => {
+      const wxWrap = ev.target?.closest?.('.dp-wx-inline');
+      if (wxWrap) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const mesId = Number(wxWrap.dataset.dpWxMes);
+        const wxIdx = Number(wxWrap.dataset.dpWxIdx);
+        const partner = wxWrap.dataset.dpWxPartner || '';
+        const isVoiceBtn = Boolean(ev.target?.closest?.('.dp-wx-voice-btn'));
+        if (isVoiceBtn) {
+          const c = getSTContext();
+          const msg = c?.chat?.[mesId];
+          const chip = msg ? extractDarkmsgChipsFromText(msg.mes)[wxIdx] : null;
+          if (chip?.body) {
+            try {
+              await playSingleTtsLine({
+                uiKey: `wxtag:${mesId}:${wxIdx}`,
+                text: chip.body,
+                speaker: chip.from || chip.speaker || partner,
+                muffle: true
+              });
+            } catch (err) {
+              if (typeof _onToastFn === 'function') _onToastFn(`微信语音播放失败：${err?.message || err}`);
+            }
+          }
+          return;
+        }
+        if (typeof window !== 'undefined' && window.SakurainDarkPhone?.open) {
+          window.SakurainDarkPhone.open('chat', partner);
+        }
+        return;
+      }
+
       const btn = ev.target?.closest?.('.dp-tts-play, .dp-tts-replay');
       if (!btn) return;
       const pill = btn.closest('.dp-tts-inline');
