@@ -1119,6 +1119,7 @@ export function switchActiveGuideToMode(modeArg) {
   if (saved && Array.isArray(saved.stages) && saved.stages.length) {
     st.deduceGuide = { ...saved, mode: targetMode, active: true, paused: false };
     st.deduceModeGuides[targetMode] = { ...st.deduceGuide };
+    syncGuideActionToTavernInput(st.deduceGuide);
     savePhoneState(st);
     syncDeduceGuideInjection(st.deduceGuide);
     return st.deduceGuide;
@@ -3534,6 +3535,85 @@ export function buildGuideStagePromptText(guide) {
   return lines.join('\n');
 }
 
+let _lastSyncedActionText = '';
+
+export function buildGuideActionCommandText(guide) {
+  if (!guide || !guide.active || guide.paused) return '';
+  const stages = Array.isArray(guide.stages) ? guide.stages : [];
+  const selIdxs = getNormalizedGuideSelectedIdxs(guide);
+  if (!selIdxs.length) return '';
+  const items = selIdxs.map(idx => {
+    const cur = stages[idx];
+    if (!cur) return null;
+    const cmd = String(cur.actionPrompt || cur.anchorPrompt || '').trim();
+    if (!cmd) return null;
+    return { idx, name: cur.stageName || `第 ${idx + 1} 幕`, cmd };
+  }).filter(Boolean);
+  if (!items.length) return '';
+  if (items.length === 1) {
+    const it = items[0];
+    return `【第${it.idx + 1}幕 · ${it.name} · 行动指令】\n${it.cmd}`;
+  }
+  return [
+    `【联合推进 第${items.map(x => x.idx + 1).join('+')}幕（共${items.length}幕）· 行动指令】`,
+    ...items.map(it => `[第${it.idx + 1}幕 · ${it.name}]\n${it.cmd}`)
+  ].join('\n\n');
+}
+
+export function syncGuideActionToTavernInput(guideArg = null, { force = false, removeOnly = false } = {}) {
+  if (typeof document === 'undefined') return { ok: false, reason: 'no-dom' };
+  const ta = document.getElementById('send_textarea') || document.querySelector('textarea#send_textarea');
+  if (!ta) return { ok: false, reason: 'no-textarea' };
+
+  const st = loadPhoneState();
+  const guide = guideArg !== undefined && guideArg !== null ? guideArg : st.deduceGuide;
+  const active = !!(guide && guide.active && !guide.paused && Array.isArray(guide.stages) && guide.stages.length);
+  const autoEnabled = guide ? (guide.autoFillInput !== false) : false;
+  const nextBlock = (!removeOnly && active && (force || autoEnabled)) ? buildGuideActionCommandText(guide) : '';
+
+  let curVal = String(ta.value || '');
+  const prevBlock = _lastSyncedActionText || String(guide?.lastInputActionBlock || '');
+
+  if (prevBlock && curVal.includes(prevBlock)) {
+    if (nextBlock && !removeOnly) {
+      curVal = curVal.split(prevBlock).join(nextBlock);
+    } else {
+      curVal = curVal.split(prevBlock).join('').replace(/\n{3,}/g, '\n\n').trim();
+    }
+  } else if (nextBlock && !removeOnly) {
+    if (!curVal.includes(nextBlock)) {
+      const trimmed = curVal.trim();
+      curVal = trimmed ? `${trimmed}\n\n${nextBlock}` : nextBlock;
+    }
+  } else {
+    return { ok: true, changed: false, count: 0 };
+  }
+
+  ta.value = curVal;
+  try { ta.dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+  _lastSyncedActionText = nextBlock;
+  if (guide && typeof guide === 'object') {
+    guide.lastInputActionBlock = nextBlock;
+  }
+  const selCount = active ? getNormalizedGuideSelectedIdxs(guide).length : 0;
+  return { ok: true, changed: true, count: selCount, text: nextBlock };
+}
+
+export function toggleGuideAutoFillInput() {
+  const st = loadPhoneState();
+  ensureDeduceModeBuckets(st);
+  const g = st.deduceGuide;
+  if (!g || !g.active) return null;
+  const gMode = normalizeDeduceMode(g.mode, st);
+  g.mode = gMode;
+  g.autoFillInput = g.autoFillInput === false;
+  st.deduceModeGuides[gMode] = { ...g };
+  savePhoneState(st);
+  if (g.autoFillInput) syncGuideActionToTavernInput(g, { force: true });
+  else syncGuideActionToTavernInput(g, { removeOnly: true });
+  return g;
+}
+
 export function syncDeduceGuideInjection(guideArg = null) {
   const st = loadPhoneState();
   const guide = guideArg !== null ? guideArg : st.deduceGuide;
@@ -3634,6 +3714,7 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null, selec
     paused: false,
     minimized: false,
     expandedPreview: false,
+    autoFillInput: st.deduceGuide?.autoFillInput !== false,
     intensity: 'normal',
     title: expanded.细纲标题 || route?.路线名 || '系统推演引导',
     missionTitle,
@@ -3648,6 +3729,7 @@ export function startDeduceGuideFromExpanded(startIdx = 0, modeArg = null, selec
   st.deduceModeGuides[mode] = { ...newGuide };
   savePhoneState(st);
   syncDeduceGuideInjection(st.deduceGuide);
+  syncGuideActionToTavernInput(st.deduceGuide);
   return st.deduceGuide;
 }
 
@@ -3669,6 +3751,7 @@ export function setGuideBatchSpan(span = 1) {
   st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
+  syncGuideActionToTavernInput(g);
   return g;
 }
 
@@ -3694,6 +3777,7 @@ export function toggleGuideSelectedStage(idxInput) {
   st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
+  syncGuideActionToTavernInput(g);
   return g;
 }
 
@@ -3712,6 +3796,7 @@ export function advanceDeduceGuide(delta = 1) {
     nextStart = Math.max(0, curSel[0] - span);
   }
   if (nextStart >= g.stages.length) {
+    syncGuideActionToTavernInput(g, { removeOnly: true });
     st.deduceGuide = null;
     st.deduceModeGuides[gMode] = null;
     savePhoneState(st);
@@ -3727,6 +3812,7 @@ export function advanceDeduceGuide(delta = 1) {
   st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
+  syncGuideActionToTavernInput(g);
   return { done: false, guide: g };
 }
 
@@ -3741,6 +3827,7 @@ export function toggleDeduceGuidePause() {
   st.deduceModeGuides[gMode] = { ...g };
   savePhoneState(st);
   syncDeduceGuideInjection(g);
+  syncGuideActionToTavernInput(g, { removeOnly: g.paused });
   return g;
 }
 
@@ -3975,6 +4062,7 @@ export async function apiExtendDeduceStageTwoActs(afterIdxInput = null, modeArg 
   savePhoneState(stNow);
   if (activeNow) {
     syncDeduceGuideInjection(activeNow);
+    syncGuideActionToTavernInput(activeNow);
   }
   return { added: normalizedSegs.length, batchId, stages: normalizedSegs, guide: stNow.deduceGuide };
 }
@@ -4044,7 +4132,10 @@ export function deleteDeduceStage(targetIdxInput = null, batchIdToDelete = '', m
 
   if (deletedCount <= 0) throw new Error('未找到对应的续写幕');
   savePhoneState(st);
-  if (gActive) syncDeduceGuideInjection(gActive);
+  if (gActive) {
+    syncDeduceGuideInjection(gActive);
+    syncGuideActionToTavernInput(gActive);
+  }
   return { deletedCount, guide: gActive };
 }
 
@@ -4325,6 +4416,7 @@ export function stopDeduceGuide() {
   const st = loadPhoneState();
   ensureDeduceModeBuckets(st);
   if (st.deduceGuide) {
+    syncGuideActionToTavernInput(st.deduceGuide, { removeOnly: true });
     const gMode = normalizeDeduceMode(st.deduceGuide.mode, st);
     st.deduceModeGuides[gMode] = null;
   }
@@ -4433,9 +4525,9 @@ export function renderGuideHudHtml(guide) {
             </div>
           </div>
         ` : ''}
-        <div class="dp-guide-caption">${esc(intObj.caption)}${guide.paused ? '（当前已暂停注入）' : ' · 已启用实时衣着防冲突同步'}</div>
+        <div class="dp-guide-caption">${esc(intObj.caption)}${guide.paused ? '（当前已暂停注入）' : ' · 已启用实时衣着防冲突同步'} · ${guide.autoFillInput === false ? '手动填指令' : `已同步${selIdxs.length}幕行动指令到输入框`}</div>
 
-        <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(selIdxs.map(i => guide.stages[i]?.anchorPrompt || guide.stages[i]?.actionPrompt || '').filter(Boolean).join('\n\n'))}</textarea>
+        <textarea id="dp-guide-cur-anchor-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(buildGuideActionCommandText(guide))}</textarea>
         <textarea id="dp-guide-cur-mission-copy" style="position:fixed;left:-9999px;top:-9999px;opacity:0">${esc(guide.missionDetailText || '')}</textarea>
 
         <div>
@@ -4444,6 +4536,8 @@ export function renderGuideHudHtml(guide) {
 
         <div class="dp-guide-actions">
           <button type="button" class="dp-guide-mini" data-act="deduce-guide-toggle-preview">${guide.expandedPreview ? `${ico('chevDown')}收起注入内容` : `${ico('chevRight')}查看注入内容`}</button>
+          <button type="button" class="dp-guide-mini ${guide.autoFillInput === false ? '' : 'done'}" data-act="deduce-guide-toggle-autofill" title="开启后每次切幕/改连注幕数时自动把选中几幕的「行动指令版」同步填进酒馆输入框">${guide.autoFillInput === false ? '自动填框:关' : '自动填框:开'}</button>
+          <button type="button" class="dp-guide-mini" data-act="deduce-guide-fill-input" title="立即把当前选中 ${selIdxs.length} 幕的行动指令版填进酒馆输入框">${ico('zap')}填行动指令(${selIdxs.length}幕)</button>
           <button type="button" class="dp-guide-mini extend" data-act="deduce-guide-extend-two" title="保持原时间原场景并读取世界书规则/上下文/任务全部内容，原地加写两幕">${ico('plus')}续两幕</button>
           ${total > 1 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-guide-delete-stage" data-idx="${idx}" title="删除当前这一幕并同步本模式细纲">${ico('trash')}删本幕</button>` : ''}
           ${total > batchCount && batchCount >= 2 ? `<button type="button" class="dp-guide-mini drop" data-act="deduce-guide-delete-batch" data-batch="${esc(batchId)}" title="一键删除本次追加的这 ${batchCount} 幕续写">${ico('trash')}删此${batchCount}幕</button>` : ''}

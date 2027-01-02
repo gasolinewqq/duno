@@ -52,6 +52,7 @@ import {
   syncDeduceGuideInjection, getDeduceGuideFallbackBlock, startDeduceGuideFromExpanded, setGuideBatchSpan, toggleGuideSelectedStage, getNormalizedGuideSelectedIdxs,
   advanceDeduceGuide, toggleDeduceGuidePause, toggleDeduceGuideMin, toggleDeduceGuidePreview,
   stopDeduceGuide, setDeduceGuideIntensity, renderGuideHudHtml,
+  toggleGuideAutoFillInput, syncGuideActionToTavernInput,
   getDeduceConfig, saveDeduceConfig, apiExtendDeduceStageTwoActs, deleteDeduceStage, deleteDeduceRoute,
   clearDeduceExpanded, clearDeduceRoutes,
   deleteIntelOfflineBriefing, deleteIntelSandtable, deleteIntelPhaseSessions, deleteIntelSessionExpansion, deleteIntelSessionItem,
@@ -3658,6 +3659,21 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     renderGuideHud();
     showToast('已切回正文界面并显示导演悬浮引导窗');
+    return;
+  }
+  if (act === 'deduce-guide-toggle-autofill') {
+    const g = toggleGuideAutoFillInput();
+    renderGuideHud();
+    if (g) showToast(g.autoFillInput !== false ? '✅ 已开启自动填入：切幕/连注时自动填充行动指令' : '❌ 已关闭自动填入');
+    return;
+  }
+  if (act === 'deduce-guide-fill-input') {
+    const g = loadPhoneState().deduceGuide;
+    if (g) {
+      const res = syncGuideActionToTavernInput(g, { force: true });
+      if (res.changed) showToast(`已强制填入 ${res.count} 幕行动指令`);
+      else showToast('当前行动指令已在酒馆输入框内');
+    }
     return;
   }
   if (act === 'deduce-guide-complete-act') {
