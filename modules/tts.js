@@ -7,7 +7,7 @@ import { getWorldInfoApi, loadBookData, saveWorldInfoJson, clearWorldbookCaches 
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import {
   extractDarkmsgChipsFromText, applyBuiltinDisplayRegexes,
-  stripTalkEmoTags, installAllBuiltinStRegexes
+  stripTalkEmoTags, installAllBuiltinStRegexes, extractPureAiStoryText
 } from './builtin_regex.js';
 
 export const FISH_ENGINES = ['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3', 'drama-3-preview'];
@@ -348,18 +348,18 @@ export async function installTalkEmoPromptRegex() {
   return installAllBuiltinStRegexes();
 }
 
-export async function aiExtractDialogueFromParagraph(paragraphText, fallbackSpeaker = '') {
-  const clean = stripTalkEmoTags(String(paragraphText || '')).trim();
+export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeaker = '') {
+  const clean = extractPureAiStoryText(String(floorOrText || '')).trim();
   if (!clean) return [];
-  const sys = `你是小说台词配音拆解助手。请从给定剧情段落中提取【真正开口说出的对白】或【明确的第一人称内心独白】，按顺序输出 JSON。
+  const sys = `你是小说台词配音拆解助手。请从给定整楼正文剧情中提取【真正开口说出的对白】或【明确的第一人称内心独白】，按剧情出现顺序输出 JSON。
 规则：
-1. 每条必须给出具体说话人姓名（若上下文未写明，可用 "${fallbackSpeaker || '角色'}"）。
-2. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
-3. 严禁把纯旁白、环境描写、动作描写当成对白。
+1. 输入已经是剥离了思考/计划/状态栏后的纯正文；请严禁编造正文里没有的台词，严禁把旁白、环境描写、动作描写当成对白。
+2. 每条必须给出具体说话人姓名（若上下文未写明，可用 "${fallbackSpeaker || '角色'}"）。
+3. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
 4. 严格返回 JSON：{"lines":[{"speaker":"角色名","text":"[标签]台词"}]}`;
-  const res = await callDarknetLLM(sys, `段落原文：\n${clean.slice(0, 1800)}`, {
+  const res = await callDarknetLLM(sys, `本楼纯正文：\n${clean.slice(0, 4500)}`, {
     jsonMode: true,
-    maxTokens: 900,
+    maxTokens: 1600,
     skipWorldbookContext: true,
     taskKind: 'fast'
   });
@@ -799,42 +799,126 @@ export async function synthesizeFishSpeech(input, fetcher = fetch) {
   }
 }
 
-export async function fetchFishVoiceModels({ baseUrl, apiKey, proxyMode, language = 'zh', tag = '', page = 1, selfOnly = false } = {}, fetcher = fetch) {
+export function detectFishVoiceGender(rawItem) {
+  const tags = Array.isArray(rawItem?.tags) ? rawItem.tags.map(t => String(t || '').trim().toLowerCase()) : [];
+  const hay = `${tags.join(' ')} ${rawItem?.title || ''} ${rawItem?.description || ''}`;
+  const hasFemaleTag = tags.some(t => /^(?:female|woman|girl|lady|女|女声|女性|少女|御姐|萝莉|甜妹|女神|人妻|学姐|学妹)$/.test(t));
+  const hasMaleTag = tags.some(t => /^(?:male|man|boy|gentleman|男|男声|男性|少年|大叔|青年男|正太)$/.test(t));
+  if (hasFemaleTag && !hasMaleTag) return 'female';
+  if (hasMaleTag && !hasFemaleTag) return 'male';
+
+  const femMatch = /\b(?:female|woman|girl|lady|queen|princess|waifu|maid|vtuber|onee-san|she\/her)\b|女声|女性|少女|御姐|萝莉|甜妹|女神|姐姐|妹妹|人妻|熟女|学姐|学妹|萌妹|大小姐|妈妈|女王|娇喘|酥麻|小姐姐|闺蜜/i.test(hay);
+  const maleMatch = /\b(?:male|man|boy|gentleman|king|prince|bro|uncle|father|husband|he\/him)\b|男声|男性|少年|大叔|霸总|男神|正太|哥哥|弟弟|老公|老头|磁性男|小哥|硬汉/i.test(hay);
+  if (femMatch && !maleMatch) return 'female';
+  if (maleMatch && !femMatch) return 'male';
+  if (hasFemaleTag) return 'female';
+  if (hasMaleTag) return 'male';
+  return 'unknown';
+}
+
+export function isNativeLanguageVoice(rawItem, targetLang = 'zh') {
+  if (!targetLang || targetLang === 'all') return true;
+  const langs = Array.isArray(rawItem?.languages) ? rawItem.languages.map(x => String(x || '').toLowerCase()) : [];
+  const text = `${rawItem?.title || ''} ${rawItem?.description || ''} ${(rawItem?.tags || []).join(' ')}`;
+  if (targetLang === 'zh') {
+    const hasHan = /[\u4e00-\u9fff]/.test(text);
+    const hasJpKana = /[\u3040-\u30ff]/.test(text);
+    return hasHan && !hasJpKana;
+  }
+  if (targetLang === 'ja') {
+    return /[\u3040-\u30ff]/.test(text) || langs[0] === 'ja';
+  }
+  if (targetLang === 'en') {
+    return langs[0] === 'en' && !/[\u4e00-\u9fff\u3040-\u30ff]/.test(rawItem?.title || '');
+  }
+  return true;
+}
+
+export async function fetchFishVoiceModels({
+  baseUrl, apiKey, proxyMode, language = 'zh', tag = '', page = 1, pageSize = 100,
+  selfOnly = false, gender = 'all', sortBy = 'task_count', nativeOnly = true
+} = {}, fetcher = fetch) {
   const cfg = loadConfig();
   const f = cfg.fishTts || {};
   const key = String(apiKey ?? f.apiKey ?? '').trim();
   if (!key) throw new Error('请先填写 Fish Audio API Key 再拉取音色列表');
   const base = normalizeFishBaseUrl(baseUrl ?? f.baseUrl);
-  const url = new URL('model', base);
-  url.searchParams.set('page_size', '40');
-  url.searchParams.set('page_number', String(Math.max(1, Number(page) || 1)));
-  if (language && language !== 'all') url.searchParams.set('language', language);
-  if (tag && String(tag).trim()) url.searchParams.set('title', String(tag).trim());
-  if (selfOnly) url.searchParams.set('self', 'true');
+  const proxy = proxyMode || f.proxyMode || 'auto';
 
-  const res = await fetchFishWithProxyMode(url.href, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${key}` }
-  }, proxyMode || f.proxyMode || 'auto', fetcher);
+  const requestOnce = async (useTitleLang) => {
+    const url = new URL('model', base);
+    url.searchParams.set('page_size', String(Math.max(10, Math.min(100, Number(pageSize) || 100))));
+    url.searchParams.set('page_number', String(Math.max(1, Number(page) || 1)));
+    url.searchParams.set('sort_by', ['score', 'task_count', 'created_at'].includes(sortBy) ? sortBy : 'task_count');
+    if (language && language !== 'all') {
+      url.searchParams.set('language', language);
+      if (useTitleLang && !selfOnly && ['zh', 'ja', 'en'].includes(language)) {
+        url.searchParams.set('title_language', language);
+      }
+    }
+    if (tag && String(tag).trim()) url.searchParams.set('title', String(tag).trim());
+    if (gender === 'female') url.searchParams.append('tag', 'female');
+    else if (gender === 'male') url.searchParams.append('tag', 'male');
+    if (selfOnly) url.searchParams.set('self', 'true');
 
-  if (!res.ok) {
-    const errTxt = await res.text().catch(() => '');
-    throw new Error(`拉取 Fish 音色失败 HTTP ${res.status}${errTxt ? `：${errTxt.slice(0, 120)}` : ''}`);
+    const res = await fetchFishWithProxyMode(url.href, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${key}` }
+    }, proxy, fetcher);
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      throw new Error(`拉取 Fish 音色失败 HTTP ${res.status}${errTxt ? `：${errTxt.slice(0, 120)}` : ''}`);
+    }
+    return res.json();
+  };
+
+  let data = await requestOnce(Boolean(nativeOnly));
+  let rawList = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.data) ? data.data : []);
+  // If strict title_language yielded too few results (e.g. searching English character name), retry without title_language
+  if (nativeOnly && rawList.length < 8 && language && language !== 'all') {
+    const fallbackData = await requestOnce(false);
+    const fbList = Array.isArray(fallbackData?.items) ? fallbackData.items : (Array.isArray(fallbackData?.data) ? fallbackData.data : []);
+    if (fbList.length > rawList.length) {
+      data = fallbackData;
+      rawList = fbList;
+    }
   }
-  const data = await res.json();
-  const rawList = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.data) ? data.data : []);
-  return {
-    total: Number(data?.total) || rawList.length,
-    items: rawList.map(it => ({
+
+  let mapped = rawList.map(it => {
+    const g = detectFishVoiceGender(it);
+    const isNative = isNativeLanguageVoice(it, language);
+    const samples = Array.isArray(it?.samples) ? it.samples : [];
+    const sampleAudio = String(samples[0]?.audio || '').trim();
+    return {
       id: String(it?._id ?? it?.id ?? '').trim(),
       title: String(it?.title || it?.name || '未命名音色').trim(),
       description: String(it?.description || '').trim().slice(0, 90),
       languages: Array.isArray(it?.languages) ? it.languages.join('/') : '',
-      tags: Array.isArray(it?.tags) ? it.tags.slice(0, 5) : [],
+      tags: Array.isArray(it?.tags) ? it.tags.slice(0, 6) : [],
       author: String(it?.author?.nickname || it?.author?.name || '').trim(),
-      likeCount: Number(it?.like_count || it?.task_count || 0)
-    })).filter(x => x.id)
-  };
+      taskCount: Number(it?.task_count || 0),
+      likeCount: Number(it?.like_count || 0),
+      gender: g,
+      isNativeLang: isNative,
+      sampleAudio
+    };
+  }).filter(x => x.id);
+
+  if (gender === 'female' || gender === 'male') {
+    const strictlyMatched = mapped.filter(x => x.gender === gender || x.gender === 'unknown');
+    if (strictlyMatched.length) mapped = strictlyMatched;
+  }
+
+  // Sort native language voices ahead of generic multilingual voices while preserving popularity/quality order
+  mapped.sort((a, b) => {
+    if (a.isNativeLang !== b.isNativeLang) return a.isNativeLang ? -1 : 1;
+    return 0;
+  });
+
+  const total = Number(data?.total) || mapped.length;
+  const hasMore = Boolean(data?.has_more) || (rawList.length >= Math.max(10, Math.min(100, Number(pageSize) || 100)));
+  return { total, hasMore, page: Math.max(1, Number(page) || 1), items: mapped };
 }
 
 /* ==================== 5. Single-Line Click-to-Play Audio Controller (No Auto-Chain) ==================== */
@@ -1032,6 +1116,29 @@ export async function previewFishVoice({ voiceId = '', speaker = '', text = '' }
     voiceId: voiceId || resolveVoiceForSpeaker(speaker, f),
     forceReplay: true
   });
+}
+
+export async function playVoiceSampleAudio(sampleUrl, uiKey = '') {
+  const url = String(sampleUrl || '').trim();
+  if (!url) throw new Error('该音色暂无官方原声样本');
+  const audio = ensureAudioElement();
+  if (!audio) throw new Error('当前环境不支持浏览器音频播放');
+  const key = uiKey || `sample:${url}`;
+  if (_playState.uiKey === key && _playState.phase === 'playing') {
+    audio.pause();
+    return { action: 'paused' };
+  }
+  stopTtsPlayback();
+  _playState.uiKey = key;
+  _playState.phase = 'playing';
+  _playState.speaker = '原声样本';
+  _playState.error = '';
+  applyMuffleFilter(false);
+  audio.src = url;
+  audio.currentTime = 0;
+  emitPlayState();
+  await audio.play();
+  return { action: 'playing' };
 }
 
 /* ==================== 6. SillyTavern Chat DOM Click-to-Play Inline Controls ==================== */

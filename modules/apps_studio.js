@@ -678,7 +678,25 @@ export function renderSettingsApp(ui) {
       const fetchedModels = Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : [];
       const searchLang = ui.ttsModelSearchLang ?? 'zh';
       const searchTag = ui.ttsModelSearchTag ?? '';
+      const searchGender = ui.ttsModelSearchGender ?? 'all';
+      const searchSort = ui.ttsModelSearchSort ?? 'task_count';
+      const searchNativeOnly = ui.ttsModelNativeOnly !== false;
       const selfOnly = !!ui.ttsModelSelfOnly;
+
+      const filteredModels = fetchedModels.filter(m => {
+        if (searchGender === 'female' && m.gender !== 'female') return false;
+        if (searchGender === 'male' && m.gender !== 'male') return false;
+        return true;
+      });
+      const perPage = 10;
+      const totalPages = Math.max(1, Math.ceil(filteredModels.length / perPage));
+      const curPage = Math.max(1, Math.min(totalPages, Number(ui.ttsModelPage) || 1));
+      const pageModels = filteredModels.slice((curPage - 1) * perPage, curPage * perPage);
+      const genderBadgeHtml = (g) => g === 'female'
+        ? '<span class="dp-badge" style="background:rgba(244,114,182,.2);color:#fbcfe8;border-color:rgba(244,114,182,.48)">♀ 女性</span>'
+        : (g === 'male'
+          ? '<span class="dp-badge" style="background:rgba(56,189,248,.18);color:#bae6fd;border-color:rgba(56,189,248,.45)">♂ 男性</span>'
+          : '<span class="dp-badge" style="opacity:.7">⚥ 未标性别</span>');
 
       return `
       <div class="dp-card accent">
@@ -762,11 +780,12 @@ export function renderSettingsApp(ui) {
           </label>
           <div class="dp-row" style="gap:8px;align-items:center;margin-bottom:5px">
             <span style="font-size:11.5px">长按触发时长（毫秒）：</span>
-            <input class="dp-input" id="dp-sp-longpress" type="number" min="280" max="1000" step="20" value="${Number(sp.longPressMs) || 430}" style="width:78px;padding:4px 7px;font-size:11.5px">
+            <input class="dp-input" id="dp-sp-longpress" type="number" min="500" max="2000" step="50" value="${Number(sp.longPressMs) || 900}" style="width:78px;padding:4px 7px;font-size:11.5px">
             <label style="display:flex;align-items:center;gap:5px;font-size:11.5px;cursor:pointer">
               <input type="checkbox" id="dp-sp-altclick" ${sp.altClick !== false ? 'checked' : ''}> 桌面 Alt/Ctrl+单击触发
             </label>
           </div>
+          <div class="dp-sub" style="font-size:10.5px;margin-bottom:5px;opacity:.8">已内置「划词/复制粘贴自动避让」：按住期间一旦开始选中文字，会自动取消弹窗，不干扰复制粘贴。</div>
           <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;cursor:pointer">
             <input type="checkbox" id="dp-sp-msgbtn" ${sp.showMsgButton !== false ? 'checked' : ''}> 在每条 AI 回复操作栏显示「📱 暗网」快捷按钮
           </label>
@@ -840,38 +859,81 @@ export function renderSettingsApp(ui) {
         ` : ''}
 
         <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--dp-line)">
-          <div style="font-size:11.5px;font-weight:700;color:#bae6fd;margin-bottom:6px">在线检索 Fish Audio 音色库（填入上方输入框或直接设为默认）</div>
-          <div class="dp-row" style="gap:5px">
-            <select class="dp-select" id="dp-tts-search-lang" style="flex:0 0 88px">
+          <div style="font-size:11.5px;font-weight:700;color:#bae6fd;margin-bottom:6px">在线检索 Fish Audio 音色库（每页 10 条 · 可翻页加载更多）</div>
+          <div class="dp-row" style="gap:5px;margin-bottom:5px">
+            <select class="dp-select" id="dp-tts-search-lang" style="flex:0 0 74px">
               <option value="zh" ${searchLang === 'zh' ? 'selected' : ''}>中文</option>
               <option value="ja" ${searchLang === 'ja' ? 'selected' : ''}>日语</option>
               <option value="en" ${searchLang === 'en' ? 'selected' : ''}>英语</option>
               <option value="all" ${searchLang === 'all' ? 'selected' : ''}>全部</option>
             </select>
-            <input class="dp-input" id="dp-tts-search-tag" value="${esc(searchTag)}" placeholder="关键词（如：御姐 / 少女 / 温柔）" style="flex:1 1 130px">
+            <select class="dp-select" id="dp-tts-search-gender" style="flex:0 0 88px">
+              <option value="all" ${searchGender === 'all' ? 'selected' : ''}>全部性别</option>
+              <option value="female" ${searchGender === 'female' ? 'selected' : ''}>♀ 仅女性</option>
+              <option value="male" ${searchGender === 'male' ? 'selected' : ''}>♂ 仅男性</option>
+            </select>
+            <select class="dp-select" id="dp-tts-search-sort" style="flex:1 1 110px">
+              <option value="task_count" ${searchSort === 'task_count' ? 'selected' : ''}>🔥 热门使用最多</option>
+              <option value="score" ${searchSort === 'score' ? 'selected' : ''}>⭐ 官方综合评分</option>
+              <option value="created_at" ${searchSort === 'created_at' ? 'selected' : ''}>🕒 最新发布</option>
+            </select>
+          </div>
+          <div class="dp-row" style="gap:5px">
+            <input class="dp-input" id="dp-tts-search-tag" value="${esc(searchTag)}" placeholder="关键词（如：御姐 / 少女 / 温柔 / 旁白）" style="flex:1 1 130px">
             <button class="dp-btn primary sm" data-act="tts-fetch-models">${ico('refresh')}拉取音色</button>
           </div>
-          <label style="display:flex;align-items:center;gap:6px;margin-top:5px;font-size:11px;cursor:pointer">
-            <input type="checkbox" id="dp-tts-search-self" ${selfOnly ? 'checked' : ''}> 仅显示我账号下创建的音色
-          </label>
+          <div class="dp-row" style="gap:12px;margin-top:5px;font-size:11px">
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input type="checkbox" id="dp-tts-search-native" ${searchNativeOnly ? 'checked' : ''}> 优先/过滤原生语言标题（防外语多语模型刷屏）
+            </label>
+            <label style="display:flex;align-items:center;gap:5px;cursor:pointer">
+              <input type="checkbox" id="dp-tts-search-self" ${selfOnly ? 'checked' : ''}> 仅显示我创建的音色
+            </label>
+          </div>
           ${fetchedModels.length ? `
-            <div style="margin-top:8px;max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
-              ${fetchedModels.map(m => `
+            <div class="dp-row" style="gap:6px;align-items:center;justify-content:space-between;margin-top:8px;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,0.04)">
+              <span style="font-size:11px;color:#cbd5e1">第 <b>${curPage}/${totalPages}</b> 页 · 筛后 <b>${filteredModels.length}</b> 条（已拉取 ${fetchedModels.length}${ui.ttsFetchedTotal ? ` / 库约 ${ui.ttsFetchedTotal}` : ''}）</span>
+              <div class="dp-row" style="gap:4px">
+                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="tts-models-prev" ${curPage <= 1 ? 'disabled' : ''}>⬅ 上一页</button>
+                <button class="dp-btn sm" style="padding:2px 8px;font-size:10.5px" data-act="tts-models-next" ${curPage >= totalPages ? 'disabled' : ''}>下一页 ➡</button>
+                ${ui.ttsFetchedHasMore ? `<button class="dp-btn gold sm" style="padding:2px 8px;font-size:10.5px" data-act="tts-models-more">➕ 再拉100条</button>` : ''}
+              </div>
+            </div>
+            <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px">
+              ${pageModels.length ? pageModels.map(m => `
                 <div class="dp-kv" style="padding:6px 8px">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
-                    <b style="font-size:11.5px;color:#fce7f3">${esc(m.title)}</b>
-                    <span style="font-size:10px;opacity:.75">${esc(m.languages || '')}${m.author ? ` · ${esc(m.author)}` : ''}</span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                    <div style="display:flex;align-items:center;gap:5px;min-width:0;flex:1">
+                      ${genderBadgeHtml(m.gender)}
+                      <b style="font-size:11.5px;color:#fce7f3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.title)}</b>
+                    </div>
+                    <span class="dp-badge ${m.isNativeLang ? 'emerald' : ''}" style="font-size:9.5px">${m.isNativeLang ? '原生语言' : `多语(${esc(m.languages || '?')})`}</span>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;font-size:10px;opacity:.78;margin-top:3px;flex-wrap:wrap">
+                    <span>🔥 使用 ${(Number(m.taskCount) || 0).toLocaleString()}</span>
+                    <span>❤ ${Number(m.likeCount) || 0}</span>
+                    ${m.author ? `<span>👤 ${esc(m.author)}</span>` : ''}
+                    ${m.tags?.length ? `<span>🏷 ${esc(m.tags.slice(0, 4).join(' / '))}</span>` : ''}
                   </div>
                   ${m.description ? `<div class="dp-sub" style="font-size:10.5px;margin-top:2px">${esc(m.description)}</div>` : ''}
                   <div style="font-size:10px;font-family:monospace;color:#7dd3fc;margin-top:2px">${esc(m.id)}</div>
                   <div class="dp-row" style="gap:4px;margin-top:5px">
-                    <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-model" data-vid="${esc(m.id)}">试听</button>
+                    ${m.sampleAudio ? `<button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-play-sample" data-url="${esc(m.sampleAudio)}" data-vid="${esc(m.id)}">▶ 原声样本</button>` : ''}
+                    <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-model" data-vid="${esc(m.id)}">🎙️ 合成试听</button>
                     <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-default" data-vid="${esc(m.id)}">设为默认</button>
                     <button class="dp-btn emerald sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-char" data-vid="${esc(m.id)}">绑给选中角色</button>
                   </div>
                 </div>
-              `).join('')}
+              `).join('') : `<div class="dp-sub" style="padding:8px 4px">当前性别筛选（${searchGender === 'female' ? '仅女性' : '仅男性'}）在已拉取的 ${fetchedModels.length} 条中暂无结果，可点「➕ 再拉100条」或切换筛选。</div>`}
             </div>
+            ${totalPages > 1 ? `
+              <div class="dp-row" style="gap:6px;align-items:center;justify-content:center;margin-top:7px">
+                <button class="dp-btn sm" style="padding:2px 9px;font-size:10.5px" data-act="tts-models-prev" ${curPage <= 1 ? 'disabled' : ''}>⬅ 上一页</button>
+                <span style="font-size:11px;opacity:.85">第 ${curPage} / ${totalPages} 页</span>
+                <button class="dp-btn sm" style="padding:2px 9px;font-size:10.5px" data-act="tts-models-next" ${curPage >= totalPages ? 'disabled' : ''}>下一页 ➡</button>
+                ${ui.ttsFetchedHasMore ? `<button class="dp-btn gold sm" style="padding:2px 9px;font-size:10.5px" data-act="tts-models-more">➕ 再拉100条</button>` : ''}
+              </div>
+            ` : ''}
           ` : ''}
         </div>
       </div>

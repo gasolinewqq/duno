@@ -1,6 +1,6 @@
 // Conflict-Free Story Paragraph Gesture Action Popup (Sakurain DarkPhone OS)
 // Deliberately avoids dblclick & 3-tap used by st-chatu8:
-// Triggers via stationary Long-Press (>=430ms), Alt/Ctrl+Click (desktop), or dedicated <button> chip.
+// Triggers via stationary Long-Press (>=900ms, cancels on text selection), Alt/Ctrl+Click (desktop), or dedicated <button> chip.
 
 import { esc } from './icons.js';
 import { loadConfig } from './storage.js';
@@ -10,7 +10,7 @@ import {
   playSingleTtsLine, stopTtsPlayback, getTtsPlayState, subscribeTtsPlayState,
   aiExtractDialogueFromParagraph
 } from './tts.js';
-import { stripTalkEmoTags, stripDarkmsgTags, stripInternalSyncTags } from './builtin_regex.js';
+import { extractPureAiStoryText } from './builtin_regex.js';
 
 const EXCLUDED_TRIGGER_TAGS = new Set(['IMG', 'BUTTON', 'SELECT', 'INPUT', 'TEXTAREA', 'A', 'VIDEO', 'AUDIO', 'CANVAS', 'SVG']);
 const EXCLUDED_TRIGGER_SEL = [
@@ -33,7 +33,7 @@ function isExcludedEl(target) {
 }
 
 function cleanStorySnippet(raw) {
-  return stripInternalSyncTags(stripDarkmsgTags(stripTalkEmoTags(String(raw || ''))))
+  return extractPureAiStoryText(String(raw || ''))
     .replace(/⟦DP(?:V|WX)\d+⟧/g, '')
     .replace(/\s+\n/g, '\n')
     .trim();
@@ -67,8 +67,9 @@ function buildPopupContext(mesEl, clickedEl) {
   const msg = Number.isFinite(mesId) ? ctx?.chat?.[mesId] : null;
   const mesTextEl = mesEl?.querySelector?.('.mes_text');
   const fullText = String(msg?.mes || mesTextEl?.textContent || '');
-  const rawParagraph = extractParagraphAtTarget(mesTextEl, clickedEl) || cleanStorySnippet(fullText);
-  const paragraphText = cleanStorySnippet(rawParagraph) || cleanStorySnippet(fullText);
+  const pureFloorText = cleanStorySnippet(fullText);
+  const rawParagraph = extractParagraphAtTarget(mesTextEl, clickedEl) || pureFloorText;
+  const paragraphText = cleanStorySnippet(rawParagraph) || pureFloorText;
 
   const cfg = loadConfig();
   const allTalkEmo = getDialogueRecords(fullText, {
@@ -112,6 +113,7 @@ function buildPopupContext(mesEl, clickedEl) {
     mesId: Number.isFinite(mesId) ? mesId : -1,
     mesEl,
     paragraphText,
+    pureFloorText,
     fullText,
     primarySpeaker,
     speakers,
@@ -221,7 +223,7 @@ function renderPopupContents(bubble) {
         <button type="button" class="dp-sp-btn primary" data-sp-act="read-para">
           ${directActive ? (playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '❚❚ 暂停朗读' : '▶ 继续朗读')) : '🔊 直接朗读这段'}
         </button>
-        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice">🤖 AI拆解台词配音</button>
+        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" title="过滤掉思考/计划/状态栏，按漫画同款纯正文拆解整楼台词">🤖 AI拆解本楼台词</button>
       </div>
     </div>
 
@@ -315,17 +317,18 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
     if (act === 'ai-extract-voice') {
       const origHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '⏳ AI 拆解中…';
+      btn.innerHTML = '⏳ 拆解本楼中…';
       try {
-        const lines = await aiExtractDialogueFromParagraph(_activeCtx.paragraphText, _activeCtx.overrideSpeaker);
+        const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
+        const lines = await aiExtractDialogueFromParagraph(floorSource, _activeCtx.overrideSpeaker);
         if (!lines.length) {
-          _hooks.onToast?.('这段话里未识别出明确对白');
+          _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
         } else {
           _activeCtx.lines = lines;
-          _hooks.onToast?.(`已提取 ${lines.length} 句对白，点击上方任意一句即可单句播放！`);
+          _hooks.onToast?.(`已拆解本楼 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
         }
       } catch (err) {
-        _hooks.onToast?.(`AI 拆解对白失败：${err?.message || err}`, true);
+        _hooks.onToast?.(`AI 拆解本楼对白失败：${err?.message || err}`, true);
       } finally {
         btn.disabled = false;
         btn.innerHTML = origHtml;
@@ -430,15 +433,25 @@ export function installStoryActionPopup(hooks = {}) {
       }
     }, true);
 
-    // 2. Stationary Long-Press on .mes_text (>=430ms) — completely orthogonal to st-chatu8 dblclick & 3-tap!
+    // 2. Stationary Long-Press on .mes_text (>=900ms, auto-cancels if user is selecting text for copy/paste)
     let lpTimer = null;
     let lpStart = null;
     let lpTarget = null;
+    let lpStartSel = '';
     const clearLp = () => {
       if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
       lpStart = null;
       lpTarget = null;
+      lpStartSel = '';
     };
+
+    document.addEventListener('selectionchange', () => {
+      if (!lpTimer) return;
+      try {
+        const curSel = window.getSelection ? window.getSelection().toString() : '';
+        if (curSel && curSel !== lpStartSel) clearLp();
+      } catch {}
+    });
 
     document.addEventListener('pointerdown', (ev) => {
       const spCfg = loadConfig().storyPopup || {};
@@ -447,14 +460,23 @@ export function installStoryActionPopup(hooks = {}) {
       const mesText = ev.target?.closest?.('.mes[mesid] .mes_text');
       if (!mesText || isExcludedEl(ev.target)) return;
       clearLp();
+      try {
+        lpStartSel = window.getSelection ? window.getSelection().toString() : '';
+      } catch { lpStartSel = ''; }
+      // If user already has text highlighted (copy/paste mode), don't hijack long-press
+      if (lpStartSel && lpStartSel.trim().length > 0) return;
       lpStart = { x: ev.clientX, y: ev.clientY };
       lpTarget = { mesEl: mesText.closest('.mes[mesid]'), clickedEl: ev.target };
-      const holdMs = Math.max(280, Math.min(1000, Number(spCfg.longPressMs) || 430));
+      const holdMs = Math.max(500, Math.min(2000, Number(spCfg.longPressMs) || 900));
       lpTimer = setTimeout(() => {
         const snap = lpTarget;
         const pt = lpStart;
         clearLp();
         if (!snap?.mesEl) return;
+        try {
+          const curSel = window.getSelection ? window.getSelection().toString().trim() : '';
+          if (curSel.length > 0) return;
+        } catch {}
         _suppressCtxUntil = Date.now() + 700;
         try { navigator.vibrate?.(16); } catch {}
         showStoryActionPopup(snap.mesEl, snap.clickedEl, pt);

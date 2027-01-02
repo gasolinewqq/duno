@@ -9,6 +9,46 @@ export const DARKMSG_TAG_RE = /<(?:darkmsg|wechat|wx|微信)(?=\s|>)([^>]*)>([\s
 export const TALK_EMO_TAG_RE = /<Talk-Emo\s*>[\s\S]*?(?:<\/Talk-Emo\s*>|$)/gi;
 export const DARKPHONE_INTERNAL_TAG_RE = /<(?:darkphone_sync|deduce_guide|LorebookEdit)\b[^>]*>[\s\S]*?<\/(?:darkphone_sync|deduce_guide|LorebookEdit)\s*>/gi;
 
+const PROSE_UNWRAP_TAGS = new Set([
+  'story', 'content', 'main', 'prose', 'narrative', 'body', 'chapter', 'output', 'response', 'reply', 'text',
+  'p', 'span', 'b', 'i', 'em', 'strong', 'u', 's', 'del', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'ul', 'ol', 'li', 'ruby', 'rt', 'rp', 'font', 'mark', 'small', 'sub', 'sup', 'q'
+]);
+
+/**
+ * Shared pure-prose floor extractor (aligned 1:1 with Comic floor extraction):
+ * Strips <think>/<thinking>/<plan>/<planning>/<konatan_planning~>/<tucao>/<UpdateVariable>/<status>/<details>/<darkmsg>/<Talk-Emo>/<darkphone_sync>
+ * and leaked MVU JSON/YAML blocks while unwrapping harmless prose tags.
+ */
+export function extractPureAiStoryText(raw) {
+  let s = String(raw || '').replace(/\r\n?/g, '\n');
+  s = s
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<div\s+class="(?:custom-)?n5c-page"[\s\S]*?<\/div>/gi, '')
+    .replace(/<StatusPlaceHolder\s*\/?>/gi, '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/\[\[N5C_HISTORY_[^\]]*\]\]/g, '');
+  for (let pass = 0; pass < 8; pass++) {
+    const prev = s;
+    s = s.replace(/<([A-Za-z0-9_\u4e00-\u9fff~.:-]+)(?:\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/g, (_full, tagName, inner) => {
+      const low = String(tagName || '').toLowerCase();
+      if (PROSE_UNWRAP_TAGS.has(low)) return inner;
+      return '';
+    });
+    if (s === prev) break;
+  }
+  const orphanEnd = s.match(/^([\s\S]*?)<\/(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason|meta)[A-Za-z0-9_~.-]*)\s*>/i);
+  if (orphanEnd) s = s.slice(orphanEnd[0].length);
+  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|UpdateVariable|status|details|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason)[A-Za-z0-9_~.-]*)\b[^>]*>[\s\S]*$/i, '');
+  s = s
+    .replace(/```(?:json|json_patch|yaml|yml)?\s*\n[\s\S]*?(?:stat_data|UpdateVariable|"op"\s*:\s*"(?:replace|add|remove)")[\s\S]*?```/gi, '')
+    .replace(/<Talk-Emo\s*>[\s\S]*$/gi, '')
+    .replace(/<(?:darkmsg|wechat|wx|微信)\b[^>]*>[\s\S]*$/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return s;
+}
+
 export const BUILTIN_ST_REGEX_SCRIPTS = Object.freeze([
   {
     id: '94b8c3d1-7e20-4f82-9a14-darkphone-talkemo',

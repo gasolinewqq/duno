@@ -100,7 +100,7 @@ import {
   installChatTtsInline, refreshChatTtsInline, scheduleChatTtsInlineRefresh,
   getVoiceWorldbookStatus, installOrMountVoiceWorldbook, unmountVoiceWorldbook,
   installTalkEmoPromptRegex, fetchFishVoiceModels, playSingleTtsLine, stopTtsPlayback,
-  previewFishVoice, getTtsCacheStats, clearTtsAudioCache, subscribeTtsPlayState,
+  previewFishVoice, playVoiceSampleAudio, getTtsCacheStats, clearTtsAudioCache, subscribeTtsPlayState,
   stripTalkEmoForPrompt, resolveVoiceForSpeaker
 } from './modules/tts.js';
 import { applyBuiltinPromptRegexes, installAllBuiltinStRegexes } from './modules/builtin_regex.js';
@@ -4591,11 +4591,12 @@ async function handleAction(el) {
     const spEnEl = document.getElementById('dp-sp-enabled');
     if (spEnEl) sp.enabled = !!spEnEl.checked;
     const spLpEl = document.getElementById('dp-sp-longpress');
-    if (spLpEl) sp.longPressMs = Math.max(280, Math.min(1000, Number(spLpEl.value) || 430));
+    if (spLpEl) sp.longPressMs = Math.max(500, Math.min(2000, Number(spLpEl.value) || 900));
     const spAltEl = document.getElementById('dp-sp-altclick');
     if (spAltEl) sp.altClick = !!spAltEl.checked;
     const spBtnEl = document.getElementById('dp-sp-msgbtn');
     if (spBtnEl) sp.showMsgButton = !!spBtnEl.checked;
+    sp.ver = 2;
     c.storyPopup = sp;
 
     saveConfig(c);
@@ -4673,15 +4674,82 @@ async function handleAction(el) {
     persistFishTtsFormInputs();
     const lang = document.getElementById('dp-tts-search-lang')?.value || 'zh';
     const tag = document.getElementById('dp-tts-search-tag')?.value || '';
+    const gender = document.getElementById('dp-tts-search-gender')?.value || 'all';
+    const sortBy = document.getElementById('dp-tts-search-sort')?.value || 'task_count';
+    const nativeOnly = document.getElementById('dp-tts-search-native') ? !!document.getElementById('dp-tts-search-native').checked : true;
     const selfOnly = !!document.getElementById('dp-tts-search-self')?.checked;
     ui.ttsModelSearchLang = lang;
     ui.ttsModelSearchTag = tag;
+    ui.ttsModelSearchGender = gender;
+    ui.ttsModelSearchSort = sortBy;
+    ui.ttsModelNativeOnly = nativeOnly;
     ui.ttsModelSelfOnly = selfOnly;
-    await runBusy('正在从 Fish Audio 拉取音色列表...', async () => {
-      const res = await fetchFishVoiceModels({ language: lang, tag, selfOnly });
-      ui.ttsFetchedModels = res.items || [];
-      showToast(`拉取到 ${ui.ttsFetchedModels.length} 个 Fish 音色`);
+    await runBusy('正在从 Fish Audio 检索高质音色库...', async () => {
+      const seen = new Map();
+      let apiPage = 1;
+      let res = await fetchFishVoiceModels({ language: lang, tag, gender, sortBy, nativeOnly, selfOnly, page: apiPage, pageSize: 100 });
+      for (const it of (res.items || [])) seen.set(it.id, it);
+      let hasMore = !!res.hasMore;
+      const total = Number(res.total) || seen.size;
+      if (seen.size < 30 && hasMore) {
+        apiPage = 2;
+        const res2 = await fetchFishVoiceModels({ language: lang, tag, gender, sortBy, nativeOnly, selfOnly, page: apiPage, pageSize: 100 });
+        for (const it of (res2.items || [])) if (!seen.has(it.id)) seen.set(it.id, it);
+        hasMore = !!res2.hasMore;
+      }
+      ui.ttsFetchedModels = [...seen.values()];
+      ui.ttsFetchedTotal = total;
+      ui.ttsFetchedApiPage = apiPage;
+      ui.ttsFetchedHasMore = hasMore;
+      ui.ttsModelPage = 1;
+      showToast(`已拉取 ${ui.ttsFetchedModels.length} 个 Fish 音色（每页显示 10 条，支持翻页）`);
     });
+    return;
+  }
+  if (act === 'tts-models-prev') {
+    ui.ttsModelPage = Math.max(1, (Number(ui.ttsModelPage) || 1) - 1);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'tts-models-next') {
+    ui.ttsModelPage = (Number(ui.ttsModelPage) || 1) + 1;
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'tts-models-more') {
+    persistFishTtsFormInputs();
+    const lang = ui.ttsModelSearchLang ?? 'zh';
+    const tag = ui.ttsModelSearchTag ?? '';
+    const gender = ui.ttsModelSearchGender ?? 'all';
+    const sortBy = ui.ttsModelSearchSort ?? 'task_count';
+    const nativeOnly = ui.ttsModelNativeOnly !== false;
+    const selfOnly = !!ui.ttsModelSelfOnly;
+    const nextApiPage = (Number(ui.ttsFetchedApiPage) || 1) + 1;
+    await runBusy(`正在加载第 ${nextApiPage} 批 Fish 音色...`, async () => {
+      const res = await fetchFishVoiceModels({ language: lang, tag, gender, sortBy, nativeOnly, selfOnly, page: nextApiPage, pageSize: 100 });
+      const existing = Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : [];
+      const seen = new Map(existing.map(x => [x.id, x]));
+      let added = 0;
+      for (const it of (res.items || [])) {
+        if (!seen.has(it.id)) { seen.set(it.id, it); added++; }
+      }
+      ui.ttsFetchedModels = [...seen.values()];
+      ui.ttsFetchedApiPage = nextApiPage;
+      ui.ttsFetchedHasMore = !!res.hasMore && (res.items || []).length > 0;
+      if (res.total) ui.ttsFetchedTotal = res.total;
+      showToast(added > 0 ? `新增 ${added} 个音色（累计 ${ui.ttsFetchedModels.length} 个）` : '已无更多不重复音色');
+    });
+    return;
+  }
+  if (act === 'tts-play-sample') {
+    const sampleUrl = el.dataset.url || '';
+    const vid = el.dataset.vid || '';
+    try {
+      await playVoiceSampleAudio(sampleUrl, `sample:${vid}`);
+    } catch (e) {
+      showToast(e?.message || String(e), true);
+    }
+    await renderScreen({ force: true });
     return;
   }
   if (act === 'tts-preview-model') {
@@ -5766,6 +5834,12 @@ function mountDarkPhone() {
           if (inp) inp.value = (loadConfig().fishTts?.voices || {})[ui.ttsBindCharName] || '';
           return;
         }
+        if (t.id === 'dp-tts-search-gender') {
+          ui.ttsModelSearchGender = t.value || 'all';
+          ui.ttsModelPage = 1;
+          await renderScreen({ force: true });
+          return;
+        }
         if (
           t.id === 'dp-tts-enabled' || t.id === 'dp-tts-builtin-regex' || t.id === 'dp-tts-wx-mode'
           || t.id === 'dp-tts-strip-prompt' || t.id === 'dp-tts-strip-darkmsg' || t.id === 'dp-tts-fallback-quotes'
@@ -5786,7 +5860,8 @@ function mountDarkPhone() {
           else if (t.id === 'dp-sp-enabled') sp.enabled = !!t.checked;
           else if (t.id === 'dp-sp-altclick') sp.altClick = !!t.checked;
           else if (t.id === 'dp-sp-msgbtn') sp.showMsgButton = !!t.checked;
-          else if (t.id === 'dp-sp-longpress') sp.longPressMs = Math.max(280, Math.min(1000, Number(t.value) || 430));
+          else if (t.id === 'dp-sp-longpress') sp.longPressMs = Math.max(500, Math.min(2000, Number(t.value) || 900));
+          sp.ver = 2;
           c.fishTts = f;
           c.storyPopup = sp;
           saveConfig(c);
@@ -6421,7 +6496,8 @@ function mountDarkPhone() {
         },
         onGenerateStoryImage: async (snap) => {
           const allChars = collectUnifiedCharacters();
-          const hits = matchComicCharsInText(allChars, snap.paragraphText || snap.fullText || '').slice(0, 2);
+          const cleanText = snap.paragraphText || snap.pureFloorText || '';
+          const hits = matchComicCharsInText(allChars, cleanText).slice(0, 2);
           const primaryName = snap.overrideSpeaker || hits[0]?.name || snap.primarySpeaker || '正文场景';
           const charLocks = hits.map(ch => {
             const cNai = sanitizeNai45Tags(ch.naiPrompt || '');
@@ -6432,7 +6508,7 @@ function mountDarkPhone() {
             toastMsg: `正文生图【${primaryName}】`,
             run: async () => {
               const sys = `你是 NovelAI v4.5 剧情插画提示词编排器。把给定的小说段落转化为精准、高质量的 NAI v4.5 英文视觉提示词（只输出一行纯英文逗号分隔 tag，不要解释、不要中文、不要 markdown）。若有锁定角色外观词条，必须完整融入并保留发色/瞳色/服装细节。`;
-              const userP = `${charLocks ? `锁定角色外貌词条：\n${charLocks}\n\n` : ''}剧情段落：\n${String(snap.paragraphText || '').slice(0, 900)}`;
+              const userP = `${charLocks ? `锁定角色外貌词条：\n${charLocks}\n\n` : ''}剧情段落：\n${String(cleanText).slice(0, 900)}`;
               let promptEn = '';
               try {
                 promptEn = await callDarknetLLM(sys, userP, { maxTokens: 320, skipWorldbookContext: true, taskKind: 'fast' });
@@ -6452,8 +6528,12 @@ function mountDarkPhone() {
           ui.app = 'comic';
           ui.comicTab = 'studio';
           if (Number.isFinite(mesId) && mesId >= 0) {
-            loadSelectedAiTurnsIntoComicDraft([mesId]);
-            showToast(`已将第 #${mesId} 楼剧情导入暗网漫画制作台！`);
+            try {
+              loadSelectedAiTurnsIntoComicDraft([mesId + 1]);
+              showToast(`已将第 #${mesId + 1} 楼纯正文导入暗网漫画制作台！`);
+            } catch (err) {
+              showToast(err?.message || String(err), true);
+            }
           }
           await renderScreen({ force: true });
         },

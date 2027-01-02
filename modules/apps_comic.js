@@ -11,6 +11,9 @@ import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8Activ
 import { collectUnifiedCharacters } from './apps_archive.js';
 import { getDeduceModeState } from './apps_extra.js';
 import { detectCharGenderMode } from './worldbook.js';
+import { extractPureAiStoryText } from './builtin_regex.js';
+
+export { extractPureAiStoryText };
 
 export const COMIC_STYLES = {
   chatu8_current: {
@@ -118,44 +121,7 @@ export function saveComicDraft(patch = {}, opts = {}) {
   return st.comicDraft;
 }
 
-const PROSE_UNWRAP_TAGS = new Set([
-  'story', 'content', 'main', 'prose', 'narrative', 'body', 'chapter', 'output', 'response', 'reply', 'text',
-  'p', 'span', 'b', 'i', 'em', 'strong', 'u', 's', 'del', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'ul', 'ol', 'li', 'ruby', 'rt', 'rp', 'font', 'mark', 'small', 'sub', 'sup', 'q'
-]);
-
-export function extractPureAiStoryText(raw) {
-  let s = String(raw || '').replace(/\r\n?/g, '\n');
-  // 1. Strip HTML comments, comic-page divs, history markers, self-closing placeholders
-  s = s
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<div\s+class="(?:custom-)?n5c-page"[\s\S]*?<\/div>/gi, '')
-    .replace(/<StatusPlaceHolder\s*\/?>/gi, '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/\[\[N5C_HISTORY_[^\]]*\]\]/g, '');
-  // 2. Iteratively strip ALL paired non-prose XML/pseudo-XML blocks (including <konatan_planning~>, <tucao>, <think>, <UpdateVariable>, <status>, <details>, etc.)
-  //    while unwrapping harmless prose/formatting wrappers like <story>, <content>, <p>, <i>
-  for (let pass = 0; pass < 8; pass++) {
-    const prev = s;
-    s = s.replace(/<([A-Za-z0-9_\u4e00-\u9fff~.:-]+)(?:\s[^<>]*)?>([\s\S]*?)<\/\1\s*>/g, (_full, tagName, inner) => {
-      const low = String(tagName || '').toLowerCase();
-      if (PROSE_UNWRAP_TAGS.has(low)) return inner;
-      return '';
-    });
-    if (s === prev) break;
-  }
-  // 3. Strip orphan leading reasoning/planning block when model omitted opening tag (e.g. ... </think> or ... </konatan_planning~>)
-  const orphanEnd = s.match(/^([\s\S]*?)<\/(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason|meta)[A-Za-z0-9_~.-]*)\s*>/i);
-  if (orphanEnd) s = s.slice(orphanEnd[0].length);
-  // 4. Strip unclosed trailing reasoning/planning/status tags if truncated
-  s = s.replace(/<(?:think|thinking|thought|thoughts|reasoning|cot|plan|planning|analysis|tucao|UpdateVariable|status|details|[A-Za-z0-9_~.-]*(?:think|plan|cot|tucao|reason)[A-Za-z0-9_~.-]*)\b[^>]*>[\s\S]*$/i, '');
-  // 5. Strip fenced MVU JSON-patch / YAML variable update code blocks if leaked outside tags
-  s = s
-    .replace(/```(?:json|json_patch|yaml|yml)?\s*\n[\s\S]*?(?:stat_data|UpdateVariable|\"op\"\s*:\s*\"(?:replace|add|remove)\")[\s\S]*?```/gi, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-  return s;
-}
+const COMIC_TURN_SEP = '───';
 
 export function listAvailableAiStoryTurns() {
   const ctx = getSTContext();

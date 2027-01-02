@@ -31,8 +31,9 @@ export const DEFAULT_FISH_TTS = {
 };
 
 export const DEFAULT_STORY_POPUP = {
+  ver: 2,
   enabled: true,
-  longPressMs: 430,
+  longPressMs: 900,
   altClick: true,
   showMsgButton: true
 };
@@ -517,9 +518,12 @@ function normalizeConfig(raw) {
     })(),
     storyPopup: (() => {
       const sp = (r.storyPopup && typeof r.storyPopup === 'object') ? r.storyPopup : {};
+      const rawLp = Number(sp.longPressMs);
+      const migratedLp = (!sp.ver && rawLp === 430) ? DEFAULT_STORY_POPUP.longPressMs : rawLp;
       return {
+        ver: 2,
         enabled: sp.enabled !== false,
-        longPressMs: Math.max(280, Math.min(1000, Number(sp.longPressMs) || DEFAULT_STORY_POPUP.longPressMs)),
+        longPressMs: Math.max(500, Math.min(2000, Number.isFinite(migratedLp) && migratedLp > 0 ? migratedLp : DEFAULT_STORY_POPUP.longPressMs)),
         altClick: sp.altClick !== false,
         showMsgButton: sp.showMsgButton !== false
       };
