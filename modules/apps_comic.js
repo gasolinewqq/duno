@@ -175,6 +175,17 @@ export function listAvailableAiStoryTurns() {
   return out;
 }
 
+export function matchComicCharsInText(allChars, text) {
+  const hay = String(text || '');
+  if (!hay) return [];
+  const hits = [];
+  for (const c of allChars || []) {
+    if (!c || !c.name) continue;
+    if (hay.includes(c.name)) hits.push(c.name);
+  }
+  return hits;
+}
+
 function applyAiTurnsToComicDraft(pickedTurns, extraPatch = {}) {
   const st = loadPhoneState();
   const draft = getComicDraft(st);
@@ -183,10 +194,7 @@ function applyAiTurnsToComicDraft(pickedTurns, extraPatch = {}) {
     ? ordered[0].text
     : ordered.map((t, idx) => '=== AI 正文第 ' + (idx + 1) + ' 轮（#' + t.floor + '楼）===\n' + t.text).join('\n\n');
   const allChars = collectUnifiedCharacters();
-  const detected = allChars
-    .filter(c => c && c.name && script.includes(c.name))
-    .map(c => c.name)
-    .slice(0, 8);
+  const detected = matchComicCharsInText(allChars, script).slice(0, 16);
   const nextChars = detected.length ? detected : (draft.selectedChars || []);
   const selectedAiFloors = ordered.map(t => t.floor);
   saveComicDraft({ script, selectedChars: nextChars, selectedAiFloors, ...extraPatch });
@@ -233,10 +241,7 @@ export function importDeduceStageToComic(mode, idx) {
   const allChars = collectUnifiedCharacters();
   const route = dState?.routesData?.推演路线?.[dState.activeRouteIdx] || null;
   const routeHit = route ? String(route.目标人物 || '') + ' ' + String(route.相关人物联动戏码 || '') : '';
-  const detected = allChars
-    .filter(c => c && c.name && (script.includes(c.name) || routeHit.includes(c.name)))
-    .map(c => c.name)
-    .slice(0, 6);
+  const detected = matchComicCharsInText(allChars, script + '\n' + routeHit).slice(0, 16);
 
   saveComicDraft({
     script,
@@ -637,17 +642,17 @@ function validField(v) {
 }
 
 const COLOR_PATTERNS = [
-  ['black', /(?:玄墨黛色|玄墨|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|黑白双色|墨发|黑发|乌发|黑亮|纯黑色|黑色|black\s*hair|dark\s*hair)/i],
-  ['silver', /(?:银白|雪白|铂银|纯白|银紫|银发|白发|雪发|银色|白色|silver\s*hair|white\s*hair)/i],
-  ['blonde', /(?:淡金|香槟金|流金|浅金|金黄|蜜金|铂金|金发|金色|blonde\s*hair|golden\s*hair|yellow\s*hair)/i],
-  ['pink', /(?:樱粉|樱吹淡粉|桃粉|浅粉|玫瑰粉|粉发|粉色|pink\s*hair|rose\s*hair)/i],
-  ['red', /(?:朱绯赤色|朱绯|绯赤|琥珀绯色|琥珀绯|酒红|绯红|赤红|暗红|深红|正红|赤色|红发|赤发|红色|red\s*hair|crimson\s*hair|scarlet\s*hair)/i],
-  ['purple', /(?:暮云紫|深紫|浅紫|淡紫|薰衣草紫|紫罗兰|紫发|紫色|purple\s*hair|violet\s*hair|lavender\s*hair)/i],
-  ['blue', /(?:碧落青色|碧落|蓝黑|深海绀蓝|绀蓝|深蓝|冰蓝|蔚蓝|宝蓝|天蓝|浅蓝|群青|青蓝|青色|蓝发|青发|蓝色|blue\s*hair|cyan\s*hair|aqua\s*hair)/i],
-  ['green', /(?:翠绿|墨绿|薄荷绿|祖母绿|浅绿|绿发|绿色|green\s*hair|emerald\s*hair)/i],
-  ['brown', /(?:浅栗色|栗色|栗木|棕黄色|棕黄|栗棕|深棕|浅棕|茶棕|焦糖棕|亚麻|琥珀色|棕发|栗发|茶发|棕色|褐色|brown\s*hair|chestnut\s*hair|brunette)/i],
-  ['orange', /(?:暖橘|橙红|橘红|金橘|橙发|橘发|橙色|橘色|orange\s*hair|ginger\s*hair)/i],
-  ['gray', /(?:烟雨灰|雾灰|银灰|深灰|炭灰|灰发|灰色|grey\s*hair|gray\s*hair)/i]
+  ['black', /(?:玄墨黛色|玄墨黛|玄墨|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|黑白双色|墨发|黑发|乌发|黑亮|纯黑色|黑色|black\s*hair|dark\s*hair)/i],
+  ['silver', /(?:霜月银|月光银|冰魄银|银白|雪白|铂银|纯白|象牙白|白银|月银|冰银|银紫|银发|白发|雪发|银色|白色|silver\s*hair|white\s*hair)/i],
+  ['blonde', /(?:流霞金|香槟金|蜜糖金|鎏金|灿金|淡金|流金|浅金|金黄|蜜金|铂金|白金|缃叶|金发|金色|blonde\s*hair|golden\s*hair|yellow\s*hair)/i],
+  ['pink', /(?:樱吹淡粉|绯樱粉|樱粉|蔷薇粉|玫瑰粉|桃粉|浅粉|淡粉|粉发|粉色|pink\s*hair|rose\s*hair)/i],
+  ['red', /(?:朱绯赤色|朱绯赤|朱绯|绯赤|琥珀绯色|琥珀绯|深酒红|酒红|绯红|猩红|烈焰红|赤红|暗红|深红|正红|赤色|红发|赤发|绯发|红色|red\s*hair|crimson\s*hair|scarlet\s*hair)/i],
+  ['purple', /(?:暮云紫|紫罗兰黑|烟紫灰|丁香紫|堇紫|深紫|浅紫|淡紫|薰衣草紫|紫罗兰|葡萄紫|紫发|紫色|purple\s*hair|violet\s*hair|lavender\s*hair)/i],
+  ['green', /(?:翡翠碧绿|翡翠绿|祖母绿|苍翠绿|翠碧|翡翠|碧绿|翠绿|墨绿|薄荷绿|森林绿|深青绿|浅绿|嫩绿|草绿|松石绿|孔雀绿|湖光绿|青绿|青碧|绿发|绿色|green\s*hair|emerald\s*hair)/i],
+  ['blue', /(?:碧落青色|碧落青|碧落|深海绀蓝|午夜蓝|雾霾蓝|蓝黑|绀蓝|藏蓝|深蓝|冰蓝|蔚蓝|宝蓝|天蓝|浅蓝|群青|苍蓝|青蓝|青色|蓝发|青发|蓝色|blue\s*hair|cyan\s*hair|aqua\s*hair)/i],
+  ['brown', /(?:秋栗暖棕|焦糖栗|冷茶棕|黑茶色|浅栗色|栗色|栗木|棕黄色|棕黄|栗棕|深棕|暖棕|浅棕|茶棕|焦糖棕|奶茶棕|亚麻灰|亚麻|琥珀色|咖啡|棕发|栗发|茶发|深褐|棕色|褐色|brown\s*hair|chestnut\s*hair|brunette)/i],
+  ['orange', /(?:琥珀橙|暖橘|珊瑚橘|橙红|橘红|金橘|蜜橘|橙发|橘发|橙色|橘色|orange\s*hair|ginger\s*hair)/i],
+  ['gray', /(?:烟雨灰|雾灰|银灰|深灰|炭灰|青灰|灰发|灰色|grey\s*hair|gray\s*hair)/i]
 ];
 
 const LIGHT_HAIR_COLORS = new Set(['silver', 'white', 'blonde', 'pink', 'orange']);
@@ -666,43 +671,89 @@ function matchEarliestColor(text) {
   return bestCol;
 }
 
+function stripHairNonHairNoise(text = '') {
+  return String(text || '')
+    .replace(/（[^（）]*）|\([^()]*\)/g, ' ')
+    .replace(/(?:冷银|赤金|素银|紫金|鎏金|纯金|银白|红宝石|祖母绿|翡翠|珍珠|黄玉|琥珀|白金)?[^，,。；;·|]*(?:发夹|发簪|发钗|主簪|步摇|发带|额带|发箍|额饰|耳珰|耳钉|耳环|发饰|发卡|金约|眼镜|镜框|护目镜|墨镜|蝴蝶结|丝带|贝雷帽|礼帽|发冠)/g, ' ')
+    .replace(/[^，,。；;·|]*(?:冷白|雪白|象牙白|冷粉白|瓷白|白皙|小麦|古铜|蜜桃|暖黄|肌肤|肤色|眼眸|美眸|双眸|眼瞳|凤眸|丹凤眼|杏眼|桃花眼|瞳色|眸色|双唇|嘴唇)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function extractHairMainPhrase(faceHair = '') {
-  const raw = validField(faceHair).split(/[；;。]/)[0] || '';
+  const s = validField(faceHair);
+  if (!s) return '';
+  // Structured Archive/MVU summary: isolate `发型:...` and `发:...`
+  const structuredHair = s.match(/(?:^|[·｜|\s])发[:：]\s*([^·｜|\n]+)/);
+  const structuredStyle = s.match(/(?:^|[·｜|\s])发型[:：]\s*([^·｜|\n]+)/);
+  if (structuredHair || structuredStyle) {
+    return [structuredStyle ? structuredStyle[1] : '', structuredHair ? structuredHair[1] : ''].filter(Boolean).join(' ').replace(/（[^（）]*）|\([^()]*\)/g, '').trim();
+  }
+  const raw = s.split(/[；;。]/)[0] || '';
   // Cut parenthetical notes & trailing accessory/wearing clauses so hairpin/ribbon colors never confuse hair color
   const noParens = raw.replace(/（[^（）]*）|\([^()]*\)/g, '');
-  const headCut = noParens.split(/，\s*(?:平日|日常|工作时|通常|头顶|头上|搭配|并用|并插|满插|横插|插一|发侧|两侧|部分发丝)/)[0] || noParens;
+  const headCut = noParens.split(/，\s*(?:平日|日常|工作时|通常|头顶|头上|搭配|并用|并插|满插|横插|插一|发侧|两侧|部分发丝|生着一张|有着一张|标准|五官|眉眼|一双|配一双)/)[0] || noParens;
   return headCut.trim();
 }
 
-export function inferHairColorEn(primaryText = '', fallbackFaceHair = '') {
+export function inferHairColorEn(primaryText = '', fallbackFaceHair = '', fallbackNaiPrompt = '') {
   const p = validField(primaryText);
   if (p) {
     const pNoCraft = p.replace(/(?:带|夹杂|配|伴|缀有?|挑染|内层染?|挂耳染|发尾(?:挑染|渐变|过渡为?|染))[^，,。；;）)]*/g, '');
     const hit = matchEarliestColor(pNoCraft) || matchEarliestColor(p);
     if (hit) return hit;
+    const pRoot = pNoCraft.match(/[\u4e00-\u9fa5]{0,4}(绿|翠|碧|青|蓝|紫|粉|红|绯|赤|金|银|白|黑|棕|褐|栗|灰|橘|橙)/);
+    if (pRoot) {
+      const rootMap = {
+        '绿': 'green', '翠': 'green', '碧': 'green', '青': 'blue',
+        '蓝': 'blue', '紫': 'purple', '粉': 'pink', '红': 'red', '绯': 'red', '赤': 'red',
+        '金': 'blonde', '银': 'silver', '白': 'silver', '黑': 'black',
+        '棕': 'brown', '褐': 'brown', '栗': 'brown', '灰': 'gray', '橘': 'orange', '橙': 'orange'
+      };
+      if (rootMap[pRoot[1]]) return rootMap[pRoot[1]];
+    }
   }
-  const hairClause = extractHairMainPhrase(fallbackFaceHair);
-  if (!hairClause) return '';
-  const stripped = hairClause
-    .replace(/(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,的\s]{1,12})/g, '')
-    .replace(/(?:(?:带|夹杂|配|缀有?)[^，,的]{1,14}(?:挑染|内层染|挂耳染|渐变|双色))/g, '')
-    .replace(/(?:内层|挂耳|耳侧|刘海|局部)(?:挑染|染有?)[^，,的]{1,10}/g, '');
-  // Explicit 'X发' anchor with negative lookahead so '银发夹'/'金发带' NEVER match as '银发'/'金发'!
-  const explicitHairMatch = stripped.match(/(?:玄墨黛|朱绯赤|碧落青|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|墨|银白|雪白|铂银|纯白|银紫|淡金|香槟金|流金|浅金|金黄|蜜金|铂金|樱粉|樱吹淡粉|桃粉|浅粉|酒红|绯红|赤红|暮云紫|深紫|浅紫|淡紫|深海绀蓝|绀蓝|冰蓝|蔚蓝|深蓝|浅蓝|翠绿|薄荷绿|浅栗|栗木|栗棕|深棕|浅棕|茶棕|亚麻|暖橘|烟雨灰|银灰|[黑白金粉红紫蓝绿棕栗茶橙橘灰银])(?:色|色调)?(?:的)?(?:及腰|及臀|及肩|过肩|齐腰|浓密|柔顺|丰盈|华丽|蓬松|超长|长直|长卷|短直|短卷|波浪|微卷|大波浪|双马尾|马尾|长|短)?发(?!夹|簪|钗|带|饰|冠|圈|绳|卡|箍|丝)/i);
-  if (explicitHairMatch) {
-    const hit = matchEarliestColor(explicitHairMatch[0]);
-    if (hit) return hit;
+  const hairClause = stripHairNonHairNoise(extractHairMainPhrase(fallbackFaceHair));
+  if (hairClause) {
+    const stripped = hairClause
+      .replace(/(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,的\s]{1,12})/g, '')
+      .replace(/(?:(?:带|夹杂|配|缀有?)[^，,的]{1,14}(?:挑染|内层染|挂耳染|渐变|双色))/g, '')
+      .replace(/(?:内层|挂耳|耳侧|刘海|局部)(?:挑染|染有?)[^，,的]{1,10}/g, '');
+    // Explicit 'X发' anchor with negative lookahead so '银发夹'/'金发带' NEVER match as '银发'/'金发'!
+    const explicitHairMatch = stripped.match(/(?:翡翠碧绿|翡翠绿|祖母绿|苍翠绿|翠碧|碧绿|翠绿|墨绿|薄荷绿|深青绿|玄墨黛|朱绯赤|碧落青|深海绀蓝|霜月银|月光银|冰魄银|流霞金|香槟金|蜜糖金|绯樱粉|樱吹淡粉|秋栗暖棕|焦糖栗|冷茶棕|暮云紫|烟雨灰|纯黑|乌黑|漆黑|墨黑|浓黑|深黑|墨|银白|雪白|铂银|纯白|银紫|淡金|流金|浅金|金黄|蜜金|铂金|樱粉|桃粉|浅粉|酒红|绯红|赤红|深紫|浅紫|淡紫|绀蓝|冰蓝|蔚蓝|深蓝|浅蓝|浅栗|栗木|栗棕|深棕|浅棕|茶棕|亚麻|暖橘|银灰|[黑白金粉红紫蓝绿翠碧青棕栗茶橙橘灰银])(?:色|色调)?(?:的)?(?:及腰|及臀|及肩|过肩|齐腰|浓密|柔顺|丰盈|华丽|蓬松|超长|长直|长卷|短直|短卷|波浪|微卷|大波浪|双马尾|马尾|长|短)?发(?!夹|簪|钗|带|饰|冠|圈|绳|卡|箍|丝)/i);
+    if (explicitHairMatch) {
+      const hit = matchEarliestColor(explicitHairMatch[0]);
+      if (hit) return hit;
+    }
+    const directHit = matchEarliestColor(stripped) || matchEarliestColor(hairClause);
+    if (directHit) return directHit;
+    const compM = stripped.match(/[\u4e00-\u9fa5]{1,4}(绿|翠|碧|青|蓝|紫|粉|红|绯|赤|金|银|白|黑|棕|褐|栗|灰|橘|橙)(?:色|长发|短发|卷发|直发|秀发|发)/);
+    if (compM) {
+      const rootMap = {
+        '绿': 'green', '翠': 'green', '碧': 'green', '青': 'blue',
+        '蓝': 'blue', '紫': 'purple', '粉': 'pink', '红': 'red', '绯': 'red', '赤': 'red',
+        '金': 'blonde', '银': 'silver', '白': 'silver', '黑': 'black',
+        '棕': 'brown', '褐': 'brown', '栗': 'brown', '灰': 'gray', '橘': 'orange', '橙': 'orange'
+      };
+      if (rootMap[compM[1]]) return rootMap[compM[1]];
+    }
   }
-  return matchEarliestColor(stripped) || matchEarliestColor(hairClause);
+  const nai = String(fallbackNaiPrompt || '');
+  if (nai) {
+    const naiHit = matchEarliestColor(nai);
+    if (naiHit) return naiHit;
+  }
+  return '';
 }
 
-export function extractHairCraftHints(ap = {}, faceHair = '', baseHairCol = '') {
-  const mvCraft = validField(ap.发色工艺);
-  const hairPhrase = extractHairMainPhrase(faceHair);
+export function extractHairCraftHints(ap = {}, faceHair = '', baseHairCol = '', fieldCraft = '') {
+  const mvCraft = validField(ap.发色工艺) || validField(fieldCraft);
+  const structuredHairSeg = (String(faceHair || '').match(/(?:^|[·｜|\s])发[:：]\s*([^·｜|\n]+)/) || [])[1] || '';
+  const hairPhrase = [structuredHairSeg, extractHairMainPhrase(faceHair)].filter(Boolean).join(' ');
   const craftParts = [];
   if (mvCraft && mvCraft !== '纯色') craftParts.push(mvCraft);
   // Extract ONLY the dye/highlight modifier inside the hair description (do NOT capture base color prefix like '乌黑带')
-  const proseCraftRe = /(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,；;。的\s]{1,12}|(?:带|夹杂|配|伴)?[^，,；;。的]{0,10}?(?:内层(?:双色|微卷)?挑染|双色挑染|发尾挑染|挂耳染|内层染|阴阳染|高光挑染|挑染[^，,；;。的]{0,10}|渐变[^，,；;。的]{0,8}|双色[^，,；;。的]{0,8}))/g;
+  const proseCraftRe = /(?:发尾(?:自然)?(?:过渡为|渐变(?:为|成)?|挑染|染成?)[^，,；;。的）)\s]{1,12}|(?:带|夹杂|配|伴)?[^，,；;。的（(]{0,10}?(?:(?:内层(?:双色|微卷)?挑染|双色挑染|发尾挑染|挂耳染|内层染|阴阳染|高光挑染)[^，,；;。的）)\s]{0,8}|挑染[^，,；;。的）)]{0,10}|渐变[^，,；;。的）)]{0,8}|双色[^，,；;。的）)]{0,8}))/g;
   for (const m of hairPhrase.matchAll(proseCraftRe)) {
     let seg = String(m[0] || '').trim();
     seg = seg.replace(/^[^带夹杂配伴]{1,6}(?:带|夹杂|配|伴)\s*/, '').replace(/^(?:带|夹杂|配|伴)\s*/, '').trim();
@@ -716,7 +767,29 @@ export function extractHairCraftHints(ap = {}, faceHair = '', baseHairCol = '') 
   if (/挑染|高光/.test(hay)) { enTags.add('streaked hair'); enTags.add('multicolored hair'); }
   if (/渐变/.test(hay)) { enTags.add('gradient hair'); }
   if (/双色|阴阳|拼色/.test(hay)) { enTags.add('two-tone hair'); }
-  const secColor = craftZh ? matchEarliestColor(craftZh) : '';
+  let secColor = '';
+  if (craftZh) {
+    // Check color inside the craft clause itself
+    for (const [col, re] of COLOR_PATTERNS) {
+      if (col !== baseHairCol && re.test(craftZh)) { secColor = col; break; }
+    }
+    if (!secColor) {
+      const craftColorHint = craftZh.match(/(樱粉|桃粉|粉|紫红|酒红|绯红|暗红|红|绯|赤|浅金|淡金|鎏金|金|银白|银|雪白|白|紫|浅蓝|冰蓝|深蓝|蓝|青|翠绿|碧绿|绿|翠|碧|亚麻|灰|棕|栗|茶|橘|橙)/);
+      if (craftColorHint) {
+        const rootMap = {
+          '樱粉': 'pink', '桃粉': 'pink', '粉': 'pink',
+          '紫红': 'red', '酒红': 'red', '绯红': 'red', '暗红': 'red', '红': 'red', '绯': 'red', '赤': 'red',
+          '浅金': 'blonde', '淡金': 'blonde', '鎏金': 'blonde', '金': 'blonde',
+          '银白': 'silver', '银': 'silver', '雪白': 'white', '白': 'white',
+          '紫': 'purple', '浅蓝': 'blue', '冰蓝': 'blue', '深蓝': 'blue', '蓝': 'blue', '青': 'blue',
+          '翠绿': 'green', '碧绿': 'green', '绿': 'green', '翠': 'green', '碧': 'green',
+          '亚麻': 'brown', '棕': 'brown', '栗': 'brown', '茶': 'brown', '灰': 'gray', '橘': 'orange', '橙': 'orange'
+        };
+        const cand = rootMap[craftColorHint[1]] || '';
+        if (cand && cand !== baseHairCol) secColor = cand;
+      }
+    }
+  }
   if (secColor && secColor !== baseHairCol) {
     if (/发尾|过渡/.test(hay)) enTags.add(secColor + ' tips');
     else enTags.add(secColor + ' streaks');
@@ -750,28 +823,35 @@ export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftAr
   const draft = draftArg || getComicDraft();
   const allChars = collectUnifiedCharacters();
   const picked = new Set(selectedChars || []);
-  for (const c of allChars) if (c && c.name && scriptText && scriptText.includes(c.name)) picked.add(c.name);
+  for (const nm of matchComicCharsInText(allChars, scriptText)) picked.add(nm);
   const locks = [];
-  for (const name of [...picked].slice(0, 6)) {
+  for (const name of [...picked].slice(0, 12)) {
     const ch = allChars.find(x => x && x.name === name);
     const m = sd?.魔导士?.[name] || null;
     const ap = (m && m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
+    const fhFields = (ch?.faceHairFields && typeof ch.faceHairFields === 'object') ? ch.faceHairFields : {};
+    const apObj = (ch?.appearanceObj && typeof ch.appearanceObj === 'object') ? ch.appearanceObj : {};
     const custom = String(draft.charLocks?.[name] || '').trim();
-    // Prefer preserved Worldbook raw Face_Hair (wbFaceHair) so MVU partial appearance never erases hair/accessories
-    const faceHairRaw = validField(ch?.wbFaceHair) || validField(ch?.faceHair);
-    const hairPhraseClean = extractHairMainPhrase(faceHairRaw);
-    const rawFirstClause = (faceHairRaw.split(/[；;。]/)[0] || '').replace(/（[^（）]*）|\([^()]*\)/g, '').trim();
+    // Prefer latest merged Archive/MVU/Override faceHair; fall back to wbFaceHair only when missing
+    const faceHairLatest = validField(ch?.faceHair) || validField(ch?.wbFaceHair);
+    const faceHairAccSource = (ch?.userOverrides?.faceHair)
+      ? faceHairLatest
+      : [validField(ch?.faceHair), validField(ch?.wbFaceHair)].filter(Boolean).join('；');
+    const hairPhraseClean = extractHairMainPhrase(faceHairLatest);
+    const rawFirstClause = (faceHairLatest.split(/[；;。]/)[0] || '').replace(/（[^（）]*）|\([^()]*\)/g, '').trim();
 
-    const hairColorZh = validField(ap.发色);
-    const hairCol = inferHairColorEn(hairColorZh, faceHairRaw);
-    const { craftZh, craftEn } = extractHairCraftHints(ap, faceHairRaw, hairCol);
-    const hairStyle = validField(ap.发型) || rawFirstClause || hairPhraseClean;
-    const eyeDesc = [validField(ap.眼型), validField(ap.瞳色)].filter(Boolean).join('/')
-      || ((faceHairRaw.match(/(?:一双)?[^，,；;。]{0,10}(?:细长凤眸|丹凤眼|杏眼|桃花眼|瑞凤眼|大眼睛|美眸|眼眸|双眸|眸|瞳)/) || [])[0] || '').replace(/^配/, '').trim();
-    const accMatches = [...faceHairRaw.replace(/（[^（）]*）|\([^()]*\)/g, '').matchAll(/(?:(?:戴着|架着|佩戴着?|别着|插着?|系着|点缀着?|生有|固定着?)|(?:并用|满插|横插|正中插着?|两侧(?:用|各)?|发侧(?:点缀)?|头顶(?:永远可爱)?(?:戴着|佩戴)?|鼻梁(?:高挺)?(?:架着|上)?))?(?:一副|一枚|一支|一根|一对|两条|多枚|一顶)?(?:标志性)?([^，,；;。]{1,12}?(?:发夹|发簪|发钗|步摇|发带|发饰|恶魔角|猫耳[^，,；;。]{0,3}|金丝眼镜|半框眼镜|无框[^，,；;。]{0,4}眼镜|黑框眼镜|护目镜|眼镜|耳钉|耳环|耳珰|额饰|泪痣|发冠|发箍|蝴蝶结|贝雷帽|魔女帽|护士帽|运动墨镜))/g)]
+    const hairColorZh = validField(ap.发色) || validField(fhFields.hairColor) || validField(apObj.hairCol);
+    const hairCol = inferHairColorEn(hairColorZh, faceHairLatest, ch?.naiPrompt);
+    const { craftZh, craftEn } = extractHairCraftHints(ap, faceHairLatest, hairCol, validField(fhFields.hairCraft) || validField(apObj.hairCraft));
+    const hairStyle = validField(ap.发型) || validField(fhFields.hairStyle) || validField(apObj.hairStyle) || hairPhraseClean || rawFirstClause;
+    const eyeShape = validField(ap.眼型) || validField(fhFields.eyeShape) || validField(apObj.eyeShape);
+    const eyeColor = validField(ap.瞳色) || validField(fhFields.eyeColor) || validField(apObj.eyeCol);
+    const eyeDesc = [eyeShape, eyeColor].filter(Boolean).join('/')
+      || ((faceHairAccSource.match(/(?:一双)?[^，,；;。]{0,10}(?:细长凤眸|丹凤眼|杏眼|桃花眼|瑞凤眼|大眼睛|美眸|眼眸|双眸|眸|瞳)/) || [])[0] || '').replace(/^配/, '').trim();
+    const accMatches = [...faceHairAccSource.replace(/（[^（）]*）|\([^()]*\)/g, '').matchAll(/(?:(?:戴着|架着|佩戴着?|别着|插着?|系着|点缀着?|生有|固定着?)|(?:并用|满插|横插|正中插着?|两侧(?:用|各)?|发侧(?:点缀)?|头顶(?:永远可爱)?(?:戴着|佩戴)?|鼻梁(?:高挺)?(?:架着|上)?))?(?:一副|一枚|一支|一根|一对|两条|多枚|一顶)?(?:标志性)?([^，,；;。]{1,12}?(?:发夹|发簪|发钗|步摇|发带|发饰|恶魔角|猫耳[^，,；;。]{0,3}|金丝眼镜|半框眼镜|无框[^，,；;。]{0,4}眼镜|黑框眼镜|护目镜|眼镜|耳钉|耳环|耳珰|额饰|泪痣|发冠|发箍|蝴蝶结|贝雷帽|魔女帽|护士帽|运动墨镜))/g)]
       .map(x => String(x[1] || x[0] || '').replace(/^.*?(?:并用|并插|满插|横插|戴着|架着|佩戴着?|别着|插着?|系着|点缀着?|生有|固定|一副|一枚|一支|一根|一对|两条|多枚|一顶|标志性|的)\s*/, '').trim())
       .filter(s => s && !/无特别|无明显|无特定|时无|并无|搭配/.test(s));
-    const signature = [...new Set([validField(ap.记忆点), ...accMatches].filter(Boolean))].slice(0, 3).join(' · ');
+    const signature = [...new Set([validField(ap.记忆点), validField(fhFields.memory), ...accMatches].filter(Boolean))].slice(0, 4).join(' · ');
 
     const isLightHair = LIGHT_HAIR_COLORS.has(hairCol);
     const pubicTag = draft.rating === 'nsfw'
@@ -788,21 +868,23 @@ export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftAr
 function buildComicCharContext(selectedChars, scriptText, sd) {
   const allChars = collectUnifiedCharacters();
   const pickedNames = new Set(selectedChars || []);
-  for (const c of allChars) {
-    if (c && c.name && scriptText.includes(c.name)) pickedNames.add(c.name);
-  }
+  for (const nm of matchComicCharsInText(allChars, scriptText)) pickedNames.add(nm);
   const blocks = [];
-  for (const name of [...pickedNames].slice(0, 8)) {
+  for (const name of [...pickedNames].slice(0, 12)) {
     const ch = allChars.find(x => x && x.name === name);
     const m = sd?.魔导士?.[name] || null;
     const parts = ['### 角色：' + name];
     if (ch) {
       if (ch.raceLabel || ch.origin) parts.push('人种血统：' + (ch.raceLabel || ch.origin));
       if (ch.age || ch.role) parts.push('身份年龄：' + (ch.age || '') + ' ' + (ch.role || ''));
-      const fhOut = validField(ch.wbFaceHair) || validField(ch.faceHair);
-      if (fhOut) parts.push('五官发色发型原文：' + fhOut);
+      const fhOut = validField(ch.faceHair) || validField(ch.wbFaceHair);
+      if (fhOut) parts.push('五官发色发型档案：' + fhOut);
       if (ch.body) parts.push('身材体型：' + ch.body);
+      if (ch.personality) parts.push('性格底色：' + ch.personality);
       if (ch.outfit) parts.push('日常着装：' + ch.outfit);
+      if (ch.meiki5d) parts.push('五维名器：' + ch.meiki5d);
+      if (ch.weakness) parts.push('弱点与近期关系：' + ch.weakness);
+      if (ch.naiPrompt) parts.push('最新生图外貌标签参考(衣服以正文/MVU为准)：' + String(ch.naiPrompt).slice(0, 320));
     }
     if (m && typeof m === 'object') {
       const ap = (m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
@@ -1285,8 +1367,31 @@ export function renderComicApp(ui) {
   const c8List = listChatu8Presets();
   const curPresetMeta = resolveCurrentComicPresetMeta(draft);
   const allChars = collectUnifiedCharacters();
+  const matchedList = matchComicCharsInText(allChars, draft.script);
+  const matchedInScriptSet = new Set(matchedList);
+  const selectedSet = new Set(draft.selectedChars || []);
   const charSearch = String(ui.comicCharSearch || '').trim().toLowerCase();
-  const shownChars = allChars.filter(c => !charSearch || c.name.toLowerCase().includes(charSearch) || String(c.role || '').toLowerCase().includes(charSearch)).slice(0, 36);
+  const tierOf = (c) => {
+    const sel = selectedSet.has(c.name);
+    const mat = matchedInScriptSet.has(c.name);
+    if (sel && mat) return 0;
+    if (mat) return 1;
+    if (sel) return 2;
+    if (c.isMvuLive) return 3;
+    return 4;
+  };
+  const prioritizedChars = [...allChars].sort((a, b) => {
+    const ta = tierOf(a), tb = tierOf(b);
+    if (ta !== tb) return ta - tb;
+    return 0;
+  });
+  const shownChars = charSearch
+    ? prioritizedChars.filter(c => c.name.toLowerCase().includes(charSearch) || String(c.role || '').toLowerCase().includes(charSearch)).slice(0, 80)
+    : (() => {
+      const mustKeep = prioritizedChars.filter(c => tierOf(c) <= 2);
+      const extraPool = prioritizedChars.filter(c => tierOf(c) > 2).slice(0, 36);
+      return [...mustKeep, ...extraPool];
+    })();
   const returnApp = ui.comicReturnApp || '';
 
   const sd = readMvuVars().stat_data;
@@ -1463,25 +1568,31 @@ export function renderComicApp(ui) {
               ` : ''}
 
               <div class="dp-field" style="margin-top:8px">
-                <div class="dp-row" style="justify-content:space-between;margin-bottom:4px;gap:6px">
-                  <span class="dp-label" style="margin:0">角色定妆一致性锁（已选 ${draft.selectedChars.length} 人）</span>
-                  <label class="dp-row" style="gap:4px;font-size:11px;color:#a7f3d0;cursor:pointer"><input type="checkbox" id="dp-comic-charlock-on" ${draft.charLockEnabled ? 'checked' : ''}> 锁发色+挑染工艺+发型+同色阴毛</label>
+                <div class="dp-row" style="justify-content:space-between;margin-bottom:4px;gap:6px;flex-wrap:wrap">
+                  <span class="dp-label" style="margin:0">角色定妆一致性锁（已选 ${draft.selectedChars.length} 人 · 正文命中 ${matchedList.length} 人）</span>
+                  <div class="dp-row" style="gap:5px">
+                    ${matchedList.length ? `<button type="button" class="dp-btn emerald sm" data-act="comic-sync-matched-chars" title="将已选角色同步为当前正文命中的全部角色">${ico('refresh')}同步正文命中(${matchedList.length})</button>` : ''}
+                    ${draft.selectedChars.length ? `<button type="button" class="dp-btn sm" data-act="comic-clear-chars">清空已选</button>` : ''}
+                    <label class="dp-row" style="gap:4px;font-size:11px;color:#a7f3d0;cursor:pointer"><input type="checkbox" id="dp-comic-charlock-on" ${draft.charLockEnabled ? 'checked' : ''}> 锁发色+挑染工艺+发型+同色阴毛</label>
+                  </div>
                 </div>
-                <input class="dp-input" id="dp-comic-char-q" value="${esc(ui.comicCharSearch || '')}" placeholder="搜索档案角色名..." style="margin-bottom:5px;padding:5px 8px;font-size:11.5px">
+                <input class="dp-input" id="dp-comic-char-q" value="${esc(ui.comicCharSearch || '')}" placeholder="搜索档案角色名（已命中的正文角色与已选角色永远置顶显示）..." style="margin-bottom:5px;padding:5px 8px;font-size:11.5px">
                 <div class="dp-comic-char-chips">
                   ${shownChars.map(c => {
-                    const active = draft.selectedChars.includes(c.name);
-                    return '<button type="button" class="dp-chip ' + (active ? 'active' : '') + '" data-act="comic-toggle-char" data-name="' + esc(c.name) + '">' + esc(c.name) + '</button>';
+                    const active = selectedSet.has(c.name);
+                    const matched = matchedInScriptSet.has(c.name);
+                    return '<button type="button" class="dp-chip ' + (active ? 'active ' : '') + (matched ? 'matched' : '') + '" data-act="comic-toggle-char" data-name="' + esc(c.name) + '" title="' + (matched ? '当前台本正文已命中此角色' : '档案候选角色') + '">' + esc(c.name) + (matched ? ' ·命中' : '') + '</button>';
                   }).join('')}
                 </div>
                 ${draft.charLockEnabled && previewLocks.length ? `
                   <div style="margin-top:7px;display:flex;flex-direction:column;gap:5px">
-                    <div class="dp-sub" style="color:#fde68a">定妆锁提取预览（仅取自 MVU 外观与世界书原文，不套现凑词；下方可随时手动补充/覆盖）：</div>
+                    <div class="dp-sub" style="color:#fde68a">定妆锁提取预览（同步最新人物档案 + MVU 外观 + 用户锁定编辑；下方可随时手动补充/覆盖）：</div>
                     ${previewLocks.map(l => `
                       <div class="dp-kv" style="padding:6px 8px;border-color:rgba(192,132,252,0.34)">
-                        <div style="font-weight:700;font-size:11.5px;color:#fbcfe8;margin-bottom:2px">${esc(l.name)}${l.hairCol ? ` <span class="dp-badge violet" style="font-size:9.5px">主发色:${esc(l.hairCol)}</span>` : ''}${l.craftZh ? ` <span class="dp-badge gold" style="font-size:9.5px">工艺:${esc(l.craftZh.slice(0, 18))}</span>` : ''}</div>
+                        <div style="font-weight:700;font-size:11.5px;color:#fbcfe8;margin-bottom:2px">${esc(l.name)}${(l.hairColorZh || l.hairCol) ? ` <span class="dp-badge violet" style="font-size:9.5px">主发色:${esc(l.hairColorZh ? l.hairColorZh + (l.hairCol ? '/' + l.hairCol : '') : l.hairCol)}</span>` : ''}${l.craftZh ? ` <span class="dp-badge gold" style="font-size:9.5px">工艺:${esc(l.craftZh.slice(0, 18))}</span>` : ''}${matchedInScriptSet.has(l.name) ? ' <span class="dp-badge emerald" style="font-size:9.5px">正文命中</span>' : ''}</div>
                         ${l.hairStyle ? `<div class="dp-sub" style="font-size:10.5px;overflow-wrap:anywhere"><b>发型：</b>${esc(l.hairStyle.slice(0, 80))}${l.hairStyle.length > 80 ? '…' : ''}</div>` : ''}
                         ${(l.eyeDesc || l.signature) ? `<div class="dp-sub" style="font-size:10.5px;overflow-wrap:anywhere"><b>眼/特征：</b>${esc([l.eyeDesc, l.signature].filter(Boolean).join(' · '))}</div>` : ''}
+                        ${l.pubicTag ? `<div class="dp-sub" style="font-size:10.5px;overflow-wrap:anywhere;color:#f9a8d4"><b>同色阴毛锁：</b>${esc(l.pubicTag)}</div>` : ''}
                         ${l.liveOutfit ? `<div class="dp-sub" style="font-size:10.5px;overflow-wrap:anywhere;color:#9ee8c7"><b>MVU衣着(正文优先)：</b>${esc(l.liveOutfit.slice(0, 90))}${l.liveOutfit.length > 90 ? '…' : ''}</div>` : ''}
                         <input class="dp-input dp-comic-charlock-inp" data-name="${esc(l.name)}" value="${esc(l.custom)}" placeholder="可选：手动覆盖/补充该角色定妆词（如挑染颜色、发饰、指定发型）" style="margin-top:4px;padding:4px 7px;font-size:11px">
                       </div>

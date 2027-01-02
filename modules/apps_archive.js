@@ -499,6 +499,22 @@ export function collectUnifiedCharacters() {
           mergedChar[ok] = oval;
         }
       }
+      if (ov.faceHair && String(ov.faceHair).trim()) {
+        const ovF = parseFaceHairStructuredFields(ov.faceHair, mergedChar.skin || '');
+        const baseF = mergedChar.faceHairFields || {};
+        mergedChar.faceHairFields = {
+          faceShape: ovF.faceShape || baseF.faceShape || '',
+          temper: ovF.temper || baseF.temper || '',
+          hairStyle: ovF.hairStyle || baseF.hairStyle || '',
+          hairColor: ovF.hairColor || baseF.hairColor || '',
+          hairCraft: ovF.hairCraft || baseF.hairCraft || '',
+          eyeShape: ovF.eyeShape || baseF.eyeShape || '',
+          eyeColor: ovF.eyeColor || baseF.eyeColor || '',
+          skin: ovF.skin || baseF.skin || '',
+          skinQ: ovF.skinQ || baseF.skinQ || '',
+          memory: ovF.memory || baseF.memory || ''
+        };
+      }
       mergedChar.hasUserOverrides = Object.values(ov).some(v => v !== undefined && v !== null && String(v).trim() !== '');
     }
     const baseNai = (ov && ov.naiPrompt) ? ov.naiPrompt : (mergedChar.naiPrompt || buildCharacterNaiFromWorldbook(mergedChar));

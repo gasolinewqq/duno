@@ -92,7 +92,7 @@ import {
   recompileComicEpisode, generateComicPageImage, generateAllComicImages,
   switchEpisodePresetSet, stepPageVariant, resolveCurrentComicPresetMeta,
   normalizeComicPageVariants, deleteComicVariant, deleteComicPage, deleteComicEpisode,
-  exportComicEpisodeZip, exportComicEpisodeLongPng
+  exportComicEpisodeZip, exportComicEpisodeLongPng, matchComicCharsInText
 } from './modules/apps_comic.js';
 
 const APP_META = [
@@ -4614,6 +4614,7 @@ async function handleAction(el) {
   }
   if (act === 'comic-load-chat') {
     try {
+      await preloadWorldbookCharacters();
       const r = loadRecentChatIntoComicDraft();
       ui.comicPickedFloors = [...(r.floors || [])];
       showToast(`已读取最新 ${r.count} 轮完整 AI 正文（共 ${r.totalChars} 字，已过滤用户输入与思维链）${r.detected.length ? ` · 识别角色：${r.detected.join('、')}` : ''}`);
@@ -4645,6 +4646,7 @@ async function handleAction(el) {
   }
   if (act === 'comic-import-selected-turns') {
     try {
+      await preloadWorldbookCharacters();
       const floors = Array.isArray(ui.comicPickedFloors) ? ui.comicPickedFloors : getComicDraft().selectedAiFloors;
       const r = loadSelectedAiTurnsIntoComicDraft(floors);
       ui.comicTurnPickerOpen = false;
@@ -4721,6 +4723,22 @@ async function handleAction(el) {
     const set = new Set(cur);
     if (set.has(nm)) set.delete(nm); else set.add(nm);
     saveComicDraft({ selectedChars: [...set] });
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-sync-matched-chars') {
+    await preloadWorldbookCharacters();
+    const scriptEl = document.getElementById('dp-comic-script');
+    const curScript = scriptEl ? (scriptEl.value || '') : getComicDraft().script;
+    const hits = matchComicCharsInText(collectUnifiedCharacters(), curScript).slice(0, 16);
+    saveComicDraft({ script: curScript, selectedChars: hits });
+    showToast(hits.length ? `已同步正文命中的 ${hits.length} 位角色：${hits.join('、')}` : '当前台本暂未匹配到档案馆角色');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'comic-clear-chars') {
+    saveComicDraft({ selectedChars: [] });
+    showToast('已清空已选定妆锁角色');
     await renderScreen({ force: true });
     return;
   }
