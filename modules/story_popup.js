@@ -209,6 +209,13 @@ function renderPopupContents(bubble) {
   const directKey = `popup-para:${st.mesId}`;
   const directActive = playSt.uiKey === directKey && playSt.phase !== 'idle';
   const isExtracting = _extractingJobs.has(st.mesId);
+  const voiceLang = ['zh', 'ja', 'en'].includes(f.language) ? f.language : 'zh';
+  const readBtnLabel = voiceLang === 'ja'
+    ? '🔊 译成日语朗读这段'
+    : (voiceLang === 'en' ? '🔊 译成英语朗读这段' : '🔊 直接朗读这段');
+  const extractBtnLabel = voiceLang === 'ja'
+    ? '🤖 AI拆解并译为日语语音'
+    : (voiceLang === 'en' ? '🤖 AI拆解并译为英语语音' : '🤖 AI拆解嵌入正文语音');
 
   bubble.innerHTML = `
     <div class="dp-sp-head">
@@ -234,12 +241,20 @@ function renderPopupContents(bubble) {
         </select>
         <span style="font-size:10px;opacity:.65">${activeVoiceId ? 'Fish 就绪' : '未填音色ID'}</span>
       </div>
+      <div class="dp-sp-voice-row" style="margin-top:4px">
+        <label style="font-size:11px;opacity:.8">配音语言：</label>
+        <select class="dp-sp-sel" id="dp-sp-lang-sel">
+          <option value="zh" ${voiceLang === 'zh' ? 'selected' : ''}>🇨🇳 中文原声 (zh)</option>
+          <option value="ja" ${voiceLang === 'ja' ? 'selected' : ''}>🇯🇵 日语配音 · 自动翻译正文对白 (ja)</option>
+          <option value="en" ${voiceLang === 'en' ? 'selected' : ''}>🇺🇸 英语配音 · 自动翻译正文对白 (en)</option>
+        </select>
+      </div>
       <div class="dp-sp-lines">${linesHtml}</div>
       <div class="dp-sp-btn-row">
         <button type="button" class="dp-sp-btn primary" data-sp-act="read-para">
-          ${directActive ? (playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '❚❚ 暂停朗读' : '▶ 继续朗读')) : '🔊 直接朗读这段'}
+          ${directActive ? (playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '❚❚ 暂停朗读' : '▶ 继续朗读')) : readBtnLabel}
         </button>
-        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" ${isExtracting ? 'disabled' : ''} title="单次 API 整楼拆解并写回 <Talk-Emo> 到对应对话段落下方（后台运行，可随时关闭本弹窗）">${isExtracting ? '⏳ 后台拆解中（可关弹窗）…' : '🤖 AI拆解嵌入正文语音'}</button>
+        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" ${isExtracting ? 'disabled' : ''} title="单次 API 整楼拆解并写回 <Talk-Emo> 到对应对话段落下方（后台运行，可随时关闭本弹窗；选日语/英语会自动把中文对话译成对应语言配音）">${isExtracting ? '⏳ 后台拆解中（可关弹窗）…' : extractBtnLabel}</button>
       </div>
     </div>
 
@@ -316,13 +331,15 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
       return;
     }
     if (act === 'read-para') {
-      const textToRead = _activeCtx.paragraphText.slice(0, 1800);
+      const textToRead = _activeCtx.paragraphText;
       if (!textToRead) { _hooks.onToast?.('未检测到可朗读文本'); return; }
+      const voiceLang = loadConfig().fishTts?.language || 'zh';
       try {
         await playSingleTtsLine({
-          uiKey: `popup-para:${_activeCtx.mesId}`,
+          uiKey: `popup-para:${_activeCtx.mesId}:${voiceLang}`,
           text: textToRead,
-          speaker: _activeCtx.overrideSpeaker || ''
+          speaker: _activeCtx.overrideSpeaker || '',
+          lang: voiceLang
         });
       } catch (err) {
         _hooks.onToast?.(`朗读失败：${err?.message || err}`, true);
@@ -335,6 +352,7 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
       const targetMesId = _activeCtx.mesId;
       const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
       const overrideSpeaker = _activeCtx.overrideSpeaker;
+      const voiceLang = loadConfig().fishTts?.language || 'zh';
       if (_extractingJobs.has(targetMesId)) {
         _hooks.onToast?.('本楼层正在后台拆解语音中，可先关闭弹窗，完成后自动插入正文…');
         return;
@@ -342,11 +360,12 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
       _extractingJobs.set(targetMesId, { startedAt: Date.now() });
       syncMesQuickBtnExtractingState(targetMesId);
       renderPopupContents(bubble);
-      _hooks.onToast?.('已启动后台单次 API 整楼拆解语音（现在可以关闭弹窗，完成后按钮自动插到对应对话下方）…');
+      const langLabel = voiceLang === 'ja' ? '日语翻译配音' : (voiceLang === 'en' ? '英语翻译配音' : '中文原声');
+      _hooks.onToast?.(`已启动后台单次 API 整楼拆解语音（${langLabel}，现在可以关闭弹窗，完成后按钮自动插到对应对话下方）…`);
 
       (async () => {
         try {
-          const lines = await aiExtractDialogueFromParagraph(floorSource, overrideSpeaker);
+          const lines = await aiExtractDialogueFromParagraph(floorSource, overrideSpeaker, { language: voiceLang });
           if (!lines.length) {
             _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
           } else {
@@ -414,6 +433,21 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
   bubble.addEventListener('change', (ev) => {
     if (ev.target?.id === 'dp-sp-speaker-sel' && _activeCtx) {
       _activeCtx.overrideSpeaker = ev.target.value || '';
+      renderPopupContents(bubble);
+      return;
+    }
+    if (ev.target?.id === 'dp-sp-lang-sel' && _activeCtx) {
+      const nextLang = ['zh', 'ja', 'en'].includes(ev.target.value) ? ev.target.value : 'zh';
+      const cfg = loadConfig();
+      cfg.fishTts = { ...(cfg.fishTts || {}), language: nextLang };
+      saveConfig(cfg);
+      _hooks.onToast?.(
+        nextLang === 'ja'
+          ? '已切为【日语配音】：点播、朗读或 AI 拆解将自动把中文对白译成日语语音'
+          : (nextLang === 'en'
+            ? '已切为【英语配音】：点播、朗读或 AI 拆解将自动把中文对白译成英语语音'
+            : '已切为【中文原声】')
+      );
       renderPopupContents(bubble);
     }
   });

@@ -114,36 +114,43 @@ Example E (NSFW Stage 4–5 — Peak Climax Cry & Melting Afterglow):
 const FISH_ENTRY_JA = `<talk_emo>
 # Mandatory Narrative + Ultra-Expressive & Sensual Japanese Voice Acting Protocol (Fish Audio S2 / S3)
 
-Write vivid literary narration and direct voice-actor-grade Japanese Fish Audio S2/S3 performances for EVERY spoken line or explicit first-person inner monologue.
+Write vivid literary narration (keep the story narration & visible dialogue in the story's language, e.g. Chinese 中文), AND translate EVERY spoken line or explicit first-person inner monologue into voice-actor-grade **Japanese (日本語)** inside <Talk-Emo> for Fish Audio S2/S3!
 
-## 1. REQUIRED OUTPUT PAIR
+## 1. REQUIRED OUTPUT PAIR & TRANSLATION RULE
 Every dialogue-bearing paragraph MUST be immediately followed by:
 <Talk-Emo>CharacterName|ja|"[vocal cue] [acting cue] 日本語の台詞"</Talk-Emo>
+- CRITICAL: Even when the visible novel paragraph is written in Chinese (中文), NEVER copy Chinese text into <Talk-Emo>! Always translate the character's spoken line into natural, colloquial, anime/audio-drama-grade spoken **Japanese (日本語)** while keeping the story paragraph itself in Chinese.
 
 ## 2. ANTI-MONOTONE & SENSUAL ACTING RULES
 - Pair physical/vocal cues + vivid 2–4 word English acting cues with spaces between brackets (e.g. \`[whispering] [husky, seductive]\`, \`[gasp] [embarrassed, breathless]\`, \`[panting] [moaning]\`, \`[sobbing] [overwhelmed with pleasure]\`, \`[exhale] [weak, melting whisper]\`, \`[low voice] [cold, mocking]\`).
 - ALWAYS follow sound tags (\`[gasp]\`, \`[panting]\`, \`[moaning]\`, \`[sobbing]\`, \`[sigh]\`, \`[giggle]\`) with real Japanese vocalizations (\`んっ……\`, \`はぁっ……\`, \`あっ……\`, \`うぅ……\`, \`ふふ……\`), stutters, \`……\`, \`[short pause]\`, and \`[emphasis]\` on key emotional words.
 
-Example (NSFW):
-<Talk-Emo>愛梨|ja|"[gasp] [embarrassed, trying to hold back] んっ……！ま、待って……[panting, breathless] はぁっ……[moaning] [voice shaking with pleasure] あっ……そこ、[emphasis]深すぎっ……[sobbing] [overwhelmed with pleasure] うぅ……だめ、いっちゃう……[exhale] [weak, melting whisper] はぁ……もう、だめ……"</Talk-Emo>
+Example (Chinese Story → Expressive Japanese NSFW Voice):
+她咬唇想忍，声音却软得不成样子。“唔……慢、慢一点……那里太深了……不要停……”
+<Talk-Emo>织田爱梨|ja|"[gasp] [embarrassed, trying to hold back] んっ……！ま、待って……[panting, breathless] はぁっ……[moaning] [voice shaking with pleasure] あっ……そこ、[emphasis]深すぎっ……[sobbing] [overwhelmed with pleasure] うぅ……だめ、止めないで……[exhale] [weak, melting whisper] はぁ……もう、だめ……"</Talk-Emo>
 
-### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, VOICE-ACTED <Talk-Emo>CharacterName|ja|"[cue] 日本語の台詞"</Talk-Emo> LINE. ###
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, TRANSLATED, VOICE-ACTED <Talk-Emo>CharacterName|ja|"[cue] 日本語の台詞"</Talk-Emo> LINE. ###
 </talk_emo>`;
 
 const FISH_ENTRY_EN = `<talk_emo>
 # Mandatory Narrative + Ultra-Expressive & Sensual English Voice Acting Protocol (Fish Audio S2 / S3)
 
-Write vivid literary narration and direct voice-actor-grade English Fish Audio S2/S3 performances for EVERY spoken line or explicit first-person inner monologue.
+Write vivid literary narration (keep the story narration & visible dialogue in the story's language, e.g. Chinese 中文), AND translate EVERY spoken line or explicit first-person inner monologue into voice-actor-grade **English** inside <Talk-Emo> for Fish Audio S2/S3!
 
-## 1. REQUIRED OUTPUT PAIR
+## 1. REQUIRED OUTPUT PAIR & TRANSLATION RULE
 Every dialogue-bearing paragraph MUST be immediately followed by:
 <Talk-Emo>CharacterName|en|"[vocal cue] [acting cue] English dialogue"</Talk-Emo>
+- CRITICAL: Even when the visible novel paragraph is written in Chinese (中文), NEVER copy Chinese text into <Talk-Emo>! Always translate the character's spoken line into natural, colloquial, expressive spoken **English** while keeping the story paragraph itself in Chinese.
 
 ## 2. ANTI-MONOTONE & SENSUAL ACTING RULES
 - Pair physical/vocal cues + vivid 2–4 word acting cues with spaces between brackets (e.g. \`[whispering] [husky, seductive]\`, \`[gasp] [embarrassed, breathless]\`, \`[panting] [moaning]\`, \`[sobbing] [overwhelmed with pleasure]\`, \`[exhale] [weak, melting whisper]\`, \`[low voice] [cold, mocking]\`).
 - ALWAYS follow sound tags with natural vocal breaths, stutters, pauses (\`[short pause]\`), and \`[emphasis]\` on key emotional words so Fish S2/S3 never sounds flat.
 
-### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, VOICE-ACTED <Talk-Emo>CharacterName|en|"[cue] English dialogue"</Talk-Emo> LINE. ###
+Example (Chinese Story → Expressive English NSFW Voice):
+她咬唇想忍，声音却软得不成样子。“唔……慢、慢一点……那里太深了……不要停……”
+<Talk-Emo>织田爱梨|en|"[gasp] [embarrassed, trying to hold back] Mmm—! W-wait, slow down... [panting, breathless] Hah... [moaning] [voice shaking with pleasure] Ah... it's [emphasis] too deep... [sobbing] [overwhelmed with pleasure] Please, don't stop... [exhale] [weak, melting whisper] I'm... I can't take it..."</Talk-Emo>
+
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, TRANSLATED, VOICE-ACTED <Talk-Emo>CharacterName|en|"[cue] English dialogue"</Talk-Emo> LINE. ###
 </talk_emo>`;
 
 export function buildFishVoiceWorldbookData(language = 'zh') {
@@ -379,14 +386,33 @@ export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeake
   const clean = extractPureAiStoryText(String(floorOrText || '')).trim();
   if (!clean) return [];
   const playerHint = String(opts?.playerName || getSTContext()?.name1 || '').trim();
-  const lang = loadConfig().fishTts?.language || 'zh';
+  const rawLang = opts?.language || loadConfig().fishTts?.language || 'zh';
+  const lang = ['zh', 'ja', 'en'].includes(rawLang) ? rawLang : 'zh';
+
+  const langDirective = lang === 'ja'
+    ? `4. **【日语配音自动翻译（强制！）】**：
+   - \`matchAnchor\` 字段**必须保持从原中文正文一字不差摘取的 8~18 个原文字**（这样语音按钮才能精准锚定在中文段落下方）！
+   - \`text\` 字段**必须将这句台词地道、口语化、声优感十足地翻译成日语（日本語）**！绝不要输出中文台词，必须全句使用自然日式口语、女声/男声语气词与日语气声拟声词（如 \`んっ……\`、\`はぁっ……\`、\`あっ……\`、\`うぅ……\`、\`ふふ……\`、结巴 \`ま、待って……\`）！`
+    : lang === 'en'
+      ? `4. **【英语配音自动翻译（强制！）】**：
+   - \`matchAnchor\` 字段**必须保持从原中文正文一字不差摘取的 8~18 个原文字**（这样语音按钮才能精准锚定在中文段落下方）！
+   - \`text\` 字段**必须将这句台词地道、口语化、极富张力地翻译成自然英语（English）**！绝不要输出中文台词，必须配合英语呼吸喘息与口语结巴（如 \`Mmm...\`、\`Hah...\`、\`W-wait...\`、\`Ah—!\`）！`
+      : `4. **【中文原声演出】**：
+   - \`matchAnchor\` 字段从原正文该段台词中一字不差摘取 8~18 个连续原字（不含任何方括号标签），\`text\` 保留中文台词并用声优口语气声词演绎。`;
+
+  const vocalHint = lang === 'ja'
+    ? `[gasp] んっ——！/あっ——！；[panting] はぁ……はぁっ……；[moaning]/[groan] んっ……/あぁっ……；[sobbing] うぅ……うっ……；[sigh]/[exhale] ふぅ……；[chuckling]/[giggle] ふふ……/くすっ……；配合日语结巴与重音词前的 [emphasis]`
+    : lang === 'en'
+      ? `[gasp] Ah—! / Mmm—!；[panting] Hah... hah...；[moaning]/[groan] Mmm... ah...；[sobbing] Sob... please...；[sigh]/[exhale] Haa...；[chuckling]/[giggle] Heh...；配合英语断句停顿与重音词前的 [emphasis]`
+      : `[gasp] 唔——！/啊——！；[panting] 哈……哈啊……；[moaning]/[groan] 嗯啊……/唔嗯……；[sobbing] 呜……呜嗯……；[sigh]/[exhale] 呼……/唉……；[chuckling]/[giggle] 呵……/嘻……；配合结巴（慢、慢一点……）、气口（…… / [short pause]）与重音词前的 [emphasis]`;
 
   const sys = `你是顶级 ASMR / 广播剧配音导演（专精 Fish Audio S2/S3 极致情感与亲密戏「齁感」声优演绎）。请从给定整楼纯正文中【一次性、逐段无遗漏地】提取【从开头到结尾全部】真正开口说出的对白或明确的第一人称内心独白，严格按出现顺序输出 JSON。
 核心规则：
 1. 必须覆盖整楼从第一段到最后一段的【全部】对白，不管正文多长都必须一次性完整输出，严禁中途偷懒截断！严禁编造正文没说的台词或把纯旁白当对白。
 2. 每条必须给出具体说话人姓名（玩家/主角开口填 "${playerHint || '主角'}"；未写明可填 "${fallbackSpeaker || '角色'}"）。
 3. 必须附带 matchAnchor 字段：从原正文该段台词中一字不差摘取 8~18 个连续原字（不含任何方括号标签），用于将语音按钮精准锚定在该段对话的正下方。
-4. **极致情绪 & NSFW 极品「齁感」声优导演法则（严禁棒读！）**：
+${langDirective}
+5. **极致情绪 & NSFW 极品「齁感」声优导演法则（严禁棒读！）**：
    - 绝不要干巴巴照抄书面台词！必须结合该段动作/呼吸/神态/情欲描写，把 text 演活成**贴着麦克风录出来的真人声优呼吸感台词**：
    - **双轨标签（括号间必须留空格！）**：用「物理声线/人声标签 + 具体英文演技描述」组合（严禁堆两个冲突情绪）：
      * 物理声线词表：[inhale], [exhale], [sigh], [breathing], [panting], [gasp], [groan], [moaning], [sobbing], [crying], [laughing], [chuckling], [giggle], [whispering], [soft voice], [low voice], [loud voice], [shouting], [in a hurry tone], [emphasis], [short pause], [long pause]
@@ -397,10 +423,10 @@ export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeake
        ③ 深入失守：[gasp] [breathless, aroused] / [panting, breathless] / [moaning] [voice shaking with pleasure] / [groan] [pleading, breathless]
        ④ 绝顶高潮：[gasp] [high-pitched, breaking] / [moaning] [sobbing, overwhelmed with pleasure]
        ⑤ 事后余韵：[panting] / [exhale] [weak, melting whisper] / [sigh] [languid, breathless]
-   - **音效标签后必须紧跟真实中文气声/拟声词与呼吸断句**，打破播音腔平滑语流：
-     [gasp] 唔——！/啊——！；[panting] 哈……哈啊……；[moaning]/[groan] 嗯啊……/唔嗯……；[sobbing] 呜……呜嗯……；[sigh]/[exhale] 呼……/唉……；[chuckling]/[giggle] 呵……/嘻……；配合结巴（慢、慢一点……）、气口（…… / [short pause]）与重音词前的 [emphasis] 打造强烈抑扬顿挫与句中情绪递进！
+   - **音效标签后必须紧跟对应语言真实气声/拟声词与呼吸断句**，打破播音腔平滑语流：
+     ${vocalHint}
    - 同一段落里同一角色连续说的多句对白可合并为一条，用 [short pause] 衔接。
-5. 严格只返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[物理标签] [演技标签] 声优演绎台词"}]}`;
+6. 严格只返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[物理标签] [演技标签] ${lang === 'ja' ? '日本語の台詞' : (lang === 'en' ? 'English dialogue' : '声优演绎台词')}"}]}`;
 
   const res = await callDarknetLLM(sys, `本楼完整纯正文（请一次完整提取本楼全部对白，绝不遗漏）：\n${clean}`, {
     jsonMode: true,
@@ -1323,7 +1349,54 @@ export function stopTtsPlayback() {
   emitPlayState();
 }
 
-export async function playSingleTtsLine({ uiKey, text, speaker = '', voiceId = '', muffle = false, forceReplay = false } = {}) {
+const _translatedVoiceCache = new Map();
+
+export function needsVoiceTranslation(text, targetLang) {
+  const lang = String(targetLang || 'zh').toLowerCase();
+  if (lang !== 'ja' && lang !== 'en') return false;
+  const spoken = String(text || '').replace(/\[[^\]]+\]/g, '').trim();
+  if (!spoken) return false;
+  if (lang === 'ja') {
+    // Chinese/non-Japanese dialogue has Han characters without any Japanese Hiragana/Katakana
+    return /[\u4e00-\u9fff]/.test(spoken) && !/[\u3040-\u30ff]/.test(spoken);
+  }
+  // English target: translate if dialogue contains any CJK or Kana characters
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(spoken);
+}
+
+export async function translateLineForVoice(text, targetLang, speaker = '') {
+  const raw = String(text || '').trim();
+  const lang = String(targetLang || 'zh').toLowerCase();
+  if (!raw || !needsVoiceTranslation(raw, lang)) return raw;
+  const cacheKey = `${lang}|${speaker}|${raw}`;
+  if (_translatedVoiceCache.has(cacheKey)) return _translatedVoiceCache.get(cacheKey);
+
+  const targetName = lang === 'ja' ? '日语（日本語）' : '英语（English）';
+  const breathGuide = lang === 'ja'
+    ? '保留或增强 [gasp] [panting] [moaning] [whispering] [sobbing] [emphasis] 等英文方括号标签（括号间留空格），并把中文气声词转为自然日语气声（んっ……/はぁっ……/あっ……/うぅ……/ふふ……）'
+    : '保留或增强 [gasp] [panting] [moaning] [whispering] [sobbing] [emphasis] 等英文方括号标签（括号间留空格），并把中文气声词转为自然英语口语与呼吸声（Mmm.../Hah.../Ah—!/W-wait...）';
+  const sys = `你是顶级声优台词本地化翻译。请将用户给出的对话台词（可能含中文旁白混杂的纯台词或 [Fish标签]）地道、富有感情与喘息感地翻译成口语化${targetName}配音台词。
+要求：
+1. 若包含非对白的纯旁白动作，只保留并翻译角色说出的对话/喘息；若本身就是一句对话，完整翻译整句情感、语气、结巴与色气/张力。
+2. ${breathGuide}。
+3. 只输出翻译后的台词文本本身（不要引号、不要解释、不要角色名前缀）。`;
+
+  const out = await callDarknetLLM(sys, `${speaker ? `说话人：${speaker}\n` : ''}原台词：\n${raw}`, {
+    noTokenLimit: true,
+    skipWorldbookContext: true,
+    isolatedAbort: true,
+    taskKind: 'fast'
+  });
+  const cleaned = String(out || '').trim().replace(/^["“]+|["”]+$/g, '').trim() || raw;
+  if (_translatedVoiceCache.size > 200) {
+    const firstKey = _translatedVoiceCache.keys().next().value;
+    if (firstKey !== undefined) _translatedVoiceCache.delete(firstKey);
+  }
+  _translatedVoiceCache.set(cacheKey, cleaned);
+  return cleaned;
+}
+
+export async function playSingleTtsLine({ uiKey, text, speaker = '', voiceId = '', muffle = false, forceReplay = false, lang = '' } = {}) {
   const key = String(uiKey || `line_${Date.now()}`);
   const audio = ensureAudioElement();
   if (!audio) throw new Error('当前环境不支持浏览器音频播放');
@@ -1358,8 +1431,17 @@ export async function playSingleTtsLine({ uiKey, text, speaker = '', voiceId = '
   emitPlayState();
 
   try {
+    const cfg0 = loadConfig();
+    const targetLang = ['zh', 'ja', 'en'].includes(lang) ? lang : (cfg0.fishTts?.language || 'zh');
+    let spokenText = String(text || '').trim();
+    if (needsVoiceTranslation(spokenText, targetLang)) {
+      spokenText = await translateLineForVoice(spokenText, targetLang, speaker);
+      if (epoch !== _playEpoch || controller.signal.aborted) {
+        return { action: 'aborted' };
+      }
+    }
     const { blob, cached } = await synthesizeFishSpeech({
-      text,
+      text: spokenText,
       speaker,
       voiceId,
       signal: controller.signal

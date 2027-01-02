@@ -759,15 +759,16 @@ export function renderSettingsApp(ui) {
           <span class="dp-badge ${wbSt.mounted ? 'emerald' : (wbSt.exists ? 'gold' : 'danger')}">${wbSt.mounted ? '已挂载' : (wbSt.exists ? '未挂载' : '未创建')}</span>
         </div>
         <div class="dp-row" style="gap:6px;margin-top:8px">
-          <div class="dp-field" style="flex:1 1 160px;margin:0"><span class="dp-label">独立语音世界书名</span><input class="dp-input" id="dp-tts-book-name" value="${esc(f.voiceBookName)}" placeholder="DarkPhone-Fish-Voice"></div>
-          <div class="dp-field" style="flex:0 0 110px;margin:0"><span class="dp-label">配音语言</span>
+          <div class="dp-field" style="flex:1 1 150px;margin:0"><span class="dp-label">独立语音世界书名</span><input class="dp-input" id="dp-tts-book-name" value="${esc(f.voiceBookName)}" placeholder="DarkPhone-Fish-Voice"></div>
+          <div class="dp-field" style="flex:1 1 150px;margin:0"><span class="dp-label">配音语言（支持译成日/英语音）</span>
             <select class="dp-select" id="dp-tts-language">
-              <option value="zh" ${f.language === 'zh' ? 'selected' : ''}>中文 (zh)</option>
-              <option value="ja" ${f.language === 'ja' ? 'selected' : ''}>日语 (ja)</option>
-              <option value="en" ${f.language === 'en' ? 'selected' : ''}>英语 (en)</option>
+              <option value="zh" ${f.language === 'zh' ? 'selected' : ''}>中文原声 (zh)</option>
+              <option value="ja" ${f.language === 'ja' ? 'selected' : ''}>日语配音 · 自动翻译对白 (ja)</option>
+              <option value="en" ${f.language === 'en' ? 'selected' : ''}>英语配音 · 自动翻译对白 (en)</option>
             </select>
           </div>
         </div>
+        <div class="dp-sub" style="margin-top:5px;font-size:10.5px;color:#bae6fd">切换为 <b>日语 (ja)</b> 或 <b>英语 (en)</b> 后：① 更新语音世界书会让主模型写中文正文时自动生成对应日/英语配音；② 正文点播、快捷弹窗朗读与「AI拆解嵌入正文语音」也会自动将中文对白翻译成日语或英语语音！</div>
         <div class="dp-row" style="gap:6px;margin-top:8px">
           <button class="dp-btn emerald sm" data-act="tts-mount-wb">${ico('plus')}安装 / 更新并挂载语音世界书</button>
           <button class="dp-btn sm" data-act="tts-unmount-wb">从全局卸下</button>
@@ -835,9 +836,16 @@ export function renderSettingsApp(ui) {
         <div class="dp-field"><span class="dp-label">Fish Base URL</span><input class="dp-input" id="dp-tts-base-url" value="${esc(f.baseUrl)}" placeholder="https://api.fish.audio"></div>
         <div class="dp-field"><span class="dp-label">Fish API Key</span><input class="dp-input" type="password" id="dp-tts-api-key" value="${esc(f.apiKey)}" placeholder="Fish Audio API Key"></div>
         <div class="dp-row" style="gap:6px">
-          <div class="dp-field" style="flex:1 1 150px"><span class="dp-label">Fish 语音模型</span>
+          <div class="dp-field" style="flex:1 1 130px"><span class="dp-label">Fish 语音模型</span>
             <input class="dp-input" id="dp-tts-model" list="dp-tts-model-list" value="${esc(f.model)}" placeholder="s2.1-pro-free">
             <datalist id="dp-tts-model-list">${FISH_ENGINES.map(m => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+          </div>
+          <div class="dp-field" style="flex:1 1 130px"><span class="dp-label">输出配音语言</span>
+            <select class="dp-select" id="dp-tts-api-language">
+              <option value="zh" ${f.language === 'zh' ? 'selected' : ''}>中文原声 (zh)</option>
+              <option value="ja" ${f.language === 'ja' ? 'selected' : ''}>日语配音 · 自动翻译 (ja)</option>
+              <option value="en" ${f.language === 'en' ? 'selected' : ''}>英语配音 · 自动翻译 (en)</option>
+            </select>
           </div>
           <div class="dp-field" style="flex:1 1 140px"><span class="dp-label">代理通道</span>
             <select class="dp-select" id="dp-tts-proxy-mode">

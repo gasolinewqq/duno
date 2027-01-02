@@ -1,4 +1,4 @@
-// Sakurain DarkPhone OS v3.8.0 — SillyTavern Native Extension Entry Point
+// Sakurain DarkPhone OS v3.9.0 — SillyTavern Native Extension Entry Point
 
 import { ico, appIco, esc } from './modules/icons.js';
 import { ensureDarkPhoneStyles } from './modules/styles.js';
@@ -4580,7 +4580,9 @@ async function handleAction(el) {
     const bnEl = document.getElementById('dp-tts-book-name');
     if (bnEl && bnEl.value.trim()) f.voiceBookName = bnEl.value.trim();
     const langEl = document.getElementById('dp-tts-language');
-    if (langEl && ['zh', 'ja', 'en'].includes(langEl.value)) f.language = langEl.value;
+    const apiLangEl = document.getElementById('dp-tts-api-language');
+    const pickedLang = apiLangEl?.value || langEl?.value;
+    if (pickedLang && ['zh', 'ja', 'en'].includes(pickedLang)) f.language = pickedLang;
     const brEl = document.getElementById('dp-tts-builtin-regex');
     if (brEl) f.builtinRegexEnabled = !!brEl.checked;
     const wxModeEl = document.getElementById('dp-tts-wx-mode');
@@ -5977,6 +5979,7 @@ function mountDarkPhone() {
         }
         if (
           t.id === 'dp-tts-enabled' || t.id === 'dp-tts-builtin-regex' || t.id === 'dp-tts-wx-mode'
+          || t.id === 'dp-tts-language' || t.id === 'dp-tts-api-language'
           || t.id === 'dp-tts-strip-prompt' || t.id === 'dp-tts-strip-darkmsg' || t.id === 'dp-tts-fallback-quotes'
           || t.id === 'dp-tts-block-on' || t.id === 'dp-tts-wechat-muffle'
           || t.id === 'dp-sp-enabled' || t.id === 'dp-sp-altclick' || t.id === 'dp-sp-msgbtn' || t.id === 'dp-sp-longpress'
@@ -5985,6 +5988,11 @@ function mountDarkPhone() {
           const f = { ...DEFAULT_FISH_TTS, ...(c.fishTts || {}) };
           const sp = { ...DEFAULT_STORY_POPUP, ...(c.storyPopup || {}) };
           if (t.id === 'dp-tts-enabled') f.enabled = !!t.checked;
+          else if ((t.id === 'dp-tts-language' || t.id === 'dp-tts-api-language') && ['zh', 'ja', 'en'].includes(t.value)) {
+            f.language = t.value;
+            const other = document.getElementById(t.id === 'dp-tts-language' ? 'dp-tts-api-language' : 'dp-tts-language');
+            if (other && other.value !== t.value) other.value = t.value;
+          }
           else if (t.id === 'dp-tts-builtin-regex') f.builtinRegexEnabled = !!t.checked;
           else if (t.id === 'dp-tts-wx-mode' && ['chip', 'hide', 'raw'].includes(t.value)) f.darkmsgDisplayMode = t.value;
           else if (t.id === 'dp-tts-strip-prompt') f.stripPromptTalkEmo = !!t.checked;
