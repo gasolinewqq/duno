@@ -572,7 +572,7 @@ export function loadPhoneState() {
 }
 
 function persistPhoneStateNow(safe) {
-  if ((safe.comicEpisodes && safe.comicEpisodes.length) || (safe.moments && safe.moments.length)) {
+  if ((safe.comicEpisodes && safe.comicEpisodes.length) || (safe.moments && safe.moments.length) || (safe.characterArchive && Object.keys(safe.characterArchive).length)) {
     mirrorHeavyStateToIdb(safe).catch(() => {});
   }
   try {
@@ -580,17 +580,41 @@ function persistPhoneStateNow(safe) {
   } catch (e) {
     console.warn('[DarkPhone] savePhoneState quota exceeded, offloading heavy archives to IndexedDB...', e);
     mirrorHeavyStateToIdb(safe).catch(() => {});
+    const slimArchive = {};
+    for (const [k, v] of Object.entries(safe.characterArchive || {})) {
+      if (!v || typeof v !== 'object') continue;
+      const copy = { ...v };
+      if (typeof copy.rawYaml === 'string' && copy.rawYaml.length > 400) copy.rawYaml = '';
+      if (copy.userOverrides && typeof copy.userOverrides === 'object' && typeof copy.userOverrides.rawYaml === 'string' && copy.userOverrides.rawYaml.length > 400) {
+        copy.userOverrides = { ...copy.userOverrides, rawYaml: '' };
+      }
+      slimArchive[k] = copy;
+    }
     const slim = {
       ...safe,
       loreUndoStack: [],
-      comicEpisodes: (safe.comicEpisodes || []).slice(0, 3),
-      moments: (safe.moments || []).slice(0, 10)
+      comicEpisodes: (safe.comicEpisodes || []).slice(0, 2),
+      moments: (safe.moments || []).slice(0, 8),
+      characterArchive: slimArchive
     };
     try {
       localStorage.setItem(STATE_KEY, JSON.stringify(slim));
       return;
     } catch (e2) {
-      console.warn('[DarkPhone] savePhoneState slim retry failed', e2);
+      console.warn('[DarkPhone] savePhoneState slim retry failed, trying ultra-slim...', e2);
+      const ultraSlim = {
+        ...slim,
+        comicEpisodes: [],
+        deduceModeStates: null,
+        intelCampaigns: {},
+        loreChatHistory: (safe.loreChatHistory || []).slice(-6)
+      };
+      try {
+        localStorage.setItem(STATE_KEY, JSON.stringify(ultraSlim));
+        return;
+      } catch (e3) {
+        console.warn('[DarkPhone] savePhoneState ultra-slim retry failed', e3);
+      }
     }
     try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-storage-error', { detail: { key: 'state', error: e } })); } catch {}
   }
@@ -639,14 +663,42 @@ export function pushPendingMainEvent(title, summary) {
   try { window.dispatchEvent(new CustomEvent('sakurain-darkphone-events-changed')); } catch {}
 }
 
-/* --- Non-character / Outfit Name Guard (prevents wardrobe outfits from polluting Character Archive) --- */
+/* --- Non-character / Outfit Name Guard (prevents wardrobe outfits & protagonist from polluting Character Archive) --- */
 const OUTFIT_NAME_RE = /(?:魔导装|魔导战衣|套装|套裙|短袴装|短振袖|连衣裙|晚礼服|礼服|制服|水手服|旗袍|和服|振袖|女仆装|兔女郎装|修女服|体操服|比基尼|死库水|泳装|睡衣|情趣装|羽织|战衣|短裙|包臀裙|百褶裙|热裤|内衣|内裤|丝袜|连裤袜|吊带袜|长手套|高跟鞋|私服|道服|仙裙)$/;
-const GENERIC_NON_CHAR_RE = /^(?:暗网影像|暗网藏品|主角|本地导入|私人衣柜|未知|未知目标|高定礼盒|通用|预览)$/;
+const GENERIC_NON_CHAR_RE = /^(?:暗网影像|暗网藏品|主角|用户|玩家|本人|本地导入|私人衣柜|未知|未知目标|高定礼盒|通用|预览|\{\{user\}\})$/i;
+const _runtimePlayerNames = new Set();
+
+export function registerPlayerNames(names = []) {
+  for (const raw of names || []) {
+    const s = String(raw || '').trim();
+    if (s && s.length <= 24) _runtimePlayerNames.add(s.toLowerCase());
+  }
+}
+
+export function isProtagonistName(name) {
+  const n = String(name || '').trim();
+  if (!n) return false;
+  const low = n.toLowerCase();
+  if (low === '主角' || low === '我' || low === '用户' || low === '玩家' || low === '{{user}}' || low === 'user' || low === 'me' || low === 'self' || low === '本人') return true;
+  if (_runtimePlayerNames.has(low)) return true;
+  try {
+    const ctx = (typeof window !== 'undefined' && window.SillyTavern && typeof window.SillyTavern.getContext === 'function')
+      ? window.SillyTavern.getContext()
+      : null;
+    const cands = [ctx?.name1, ctx?.userAlias];
+    for (const c of cands) {
+      const s = String(c || '').trim().toLowerCase();
+      if (s && s !== 'user' && s === low) return true;
+    }
+  } catch {}
+  return false;
+}
 
 export function isNonCharacterName(name, stArg = null) {
   const n = String(name || '').trim();
   if (!n || n.length > 26) return true;
   if (GENERIC_NON_CHAR_RE.test(n)) return true;
+  if (isProtagonistName(n)) return true;
   if (OUTFIT_NAME_RE.test(n)) return true;
   if (/^\[(?:藏品|日常|服装|衣柜|套装)\]/.test(n)) return true;
   try {
@@ -725,7 +777,7 @@ export function upsertCharacterArchive(profile) {
 /* --- Selective WeChat Friend Helper (only adds explicitly chosen contacts) --- */
 export function addWeChatFriend(name, meta = {}) {
   const n = String(name || '').trim();
-  if (!n) return null;
+  if (!n || isProtagonistName(n)) return null;
   const st = loadPhoneState();
   let f = st.friends.find(x => x.name === n);
   if (!f) {
@@ -881,7 +933,8 @@ export async function mirrorHeavyStateToIdb(stArg = null) {
       comicEpisodes: st.comicEpisodes || [],
       deduceModeStates: st.deduceModeStates || {},
       intelCampaigns: st.intelCampaigns || {},
-      moments: st.moments || []
+      moments: st.moments || [],
+      characterArchive: st.characterArchive || {}
     });
   } catch {}
 }
@@ -915,8 +968,84 @@ export async function hydrateHeavyStateFromIdb() {
     st.intelCampaigns = { ...heavy.intelCampaigns, ...(st.intelCampaigns || {}) };
     changed = true;
   }
+  if (heavy.characterArchive && typeof heavy.characterArchive === 'object') {
+    if (!st.characterArchive || typeof st.characterArchive !== 'object') st.characterArchive = {};
+    for (const [nm, hRec] of Object.entries(heavy.characterArchive)) {
+      if (!nm || !hRec || typeof hRec !== 'object' || isNonCharacterName(nm, st)) continue;
+      const cur = st.characterArchive[nm];
+      if (!cur) {
+        st.characterArchive[nm] = hRec;
+        changed = true;
+      } else {
+        const mergedPhotos = [...new Set([...(cur.photoIds || []), ...(hRec.photoIds || [])].filter(Boolean))];
+        if (mergedPhotos.length > (cur.photoIds || []).length) {
+          cur.photoIds = mergedPhotos;
+          changed = true;
+        }
+        if (!cur.avatarId && hRec.avatarId) {
+          cur.avatarId = hRec.avatarId;
+          changed = true;
+        }
+        if (!cur.rawYaml && hRec.rawYaml) {
+          cur.rawYaml = hRec.rawYaml;
+          changed = true;
+        }
+        if (hRec.userOverrides && typeof hRec.userOverrides === 'object') {
+          const curOv = (cur.userOverrides && typeof cur.userOverrides === 'object') ? cur.userOverrides : {};
+          let ovChanged = false;
+          for (const [ok, ovv] of Object.entries(hRec.userOverrides)) {
+            if (ovv && !curOv[ok]) { curOv[ok] = ovv; ovChanged = true; }
+          }
+          if (ovChanged) { cur.userOverrides = curOv; changed = true; }
+        }
+      }
+    }
+  }
   if (changed) { _stateCache = normalizeState(st); _stateRev++; }
   return changed;
+}
+
+let _galleryReconciledAt = 0;
+export async function reconcileCharacterMediaFromGallery(extraNames = [], force = false) {
+  if (!force && (Date.now() - _galleryReconciledAt) < 15000 && (!extraNames || !extraNames.length)) return 0;
+  try {
+    const list = await listGalleryImages(false);
+    if (!Array.isArray(list) || !list.length) return 0;
+    _galleryReconciledAt = Date.now();
+    const st = loadPhoneState();
+    const extraSet = new Set((extraNames || []).map(x => String(x || '').trim()).filter(Boolean));
+    let boundCount = 0;
+    const byTarget = new Map();
+    for (const r of list) {
+      if (!r || !r.id || !r.target) continue;
+      const t = String(r.target).trim();
+      if (!t || isNonCharacterName(t, st)) continue;
+      // Only auto-bind character portraits / multiview / turnaround / wardrobe / chat photos whose target is a known character or requested name
+      if (!st.characterArchive[t] && !extraSet.has(t)) continue;
+      if (!byTarget.has(t)) byTarget.set(t, []);
+      byTarget.get(t).push(r.id);
+    }
+    for (const [nm, ids] of byTarget.entries()) {
+      const prev = st.characterArchive[nm] || { name: nm, photoIds: [] };
+      const prevPhotos = Array.isArray(prev.photoIds) ? prev.photoIds : [];
+      const merged = [...new Set([...prevPhotos, ...ids].filter(Boolean))];
+      const needAvatar = !prev.avatarId && merged.length > 0;
+      if (merged.length > prevPhotos.length || needAvatar) {
+        st.characterArchive[nm] = {
+          ...prev,
+          name: nm,
+          avatarId: prev.avatarId || merged[0] || '',
+          photoIds: merged,
+          updatedAt: Date.now()
+        };
+        boundCount++;
+      }
+    }
+    if (boundCount > 0) savePhoneState(st);
+    return boundCount;
+  } catch {
+    return 0;
+  }
 }
 
 export async function syncChatSlotForCurrentChat(chatKeyRaw = '') {

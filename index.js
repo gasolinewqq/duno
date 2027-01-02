@@ -9,7 +9,8 @@ import {
   addWeChatFriend, removeWeChatFriend, saveGalleryImage, preloadImageUrls, compressImageFile,
   listGalleryImages, getCachedImageUrl, buildFullBackupPayload, restoreFullBackupPayload, pushCueToTavernInput,
   migrateVaultToServer, listExternalChatu8Images, clearExternalChatu8Cache, getLoreUndoCount, flushPhoneState,
-  upsertApiProfile, applyApiProfile, deleteApiProfile, hydrateHeavyStateFromIdb, syncChatSlotForCurrentChat
+  upsertApiProfile, applyApiProfile, deleteApiProfile, hydrateHeavyStateFromIdb, syncChatSlotForCurrentChat,
+  reconcileCharacterMediaFromGallery
 } from './modules/storage.js';
 import { readMvuVars, writeMvuVars, invalidateMvuCache, getRates, getSTContext, buildMainPromptSyncPreview, addBagItem, repairCurrentChatMvuZod } from './modules/mvu.js';
 import { harvestDarkmsgsFromChat, invalidateWeChatHarvestCache } from './modules/lwb.js';
@@ -37,7 +38,7 @@ import {
 } from './modules/apps_archive.js';
 import {
   renderLiveApp, refreshLiveRooms, appendApiLiveRooms, apiLiveAction, apiRegenerateLiveRoomNai5, recalcLiveRoomNaiPrompt, generateLiveRoomImage, bookLiveDate, shuffleRoomDanmaku,
-  renderChatApp, apiSendChatMessage, apiRefreshMoments, toggleMomentLike, addMomentComment, deleteMoment,
+  renderChatApp, apiSendChatMessage, generateWeChatMessageImage, apiRefreshMoments, toggleMomentLike, addMomentComment, deleteMoment,
   renderForumApp, apiRefreshForum, normalizeForumPosts, addForumPost, addForumReply, apiBumpForumPost,
   renderVaultApp, deleteVaultImage
 } from './modules/apps_social.js';
@@ -92,7 +93,7 @@ import {
   recompileComicEpisode, generateComicPageImage, generateAllComicImages,
   switchEpisodePresetSet, stepPageVariant, resolveCurrentComicPresetMeta,
   normalizeComicPageVariants, deleteComicVariant, deleteComicPage, deleteComicEpisode,
-  exportComicEpisodeZip, exportComicEpisodeLongPng, matchComicCharsInText
+  exportComicEpisodeZip, exportComicEpisodeLongPng, matchComicCharsInText, resolveEffectiveComicLockChars
 } from './modules/apps_comic.js';
 
 const APP_META = [
@@ -788,16 +789,48 @@ async function preloadVisibleMedia() {
       }
     }
   }
-  if (ui.app === 'archive' || ui.app === 'chat' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'cad' || ui.app === 'rankings' || ui.app === 'deduce') {
-    const limit = ui.app === 'archive' ? Math.max(60, Number(ui.archiveLimit) || 60) : 60;
+  if (ui.app === 'archive' || ui.app === 'intel' || ui.app === 'bounty' || ui.app === 'chat' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'cad' || ui.app === 'rankings' || ui.app === 'deduce') {
+    const focusNames = [];
+    if (ui.app === 'archive' && ui.archiveChar) focusNames.push(ui.archiveChar);
+    if (ui.app === 'intel' || ui.app === 'bounty') {
+      try {
+        const sd = readMvuVars().stat_data;
+        if (ui.app === 'intel') {
+          for (const [nm, d] of Object.entries(sd?.暗网情报库 || {})) {
+            if (nm) focusNames.push(nm);
+            for (const rp of (Array.isArray(d?.相关人员档案) ? d.相关人员档案 : [])) {
+              if (rp && rp.姓名) focusNames.push(rp.姓名);
+            }
+          }
+        }
+        if (ui.app === 'bounty') {
+          for (const t of Object.values(sd?.暗网委托 || {})) {
+            if (t && t.目标) focusNames.push(t.目标);
+            for (const rp of (Array.isArray(t?.相关人员档案) ? t.相关人员档案 : [])) {
+              if (rp && rp.姓名) focusNames.push(rp.姓名);
+            }
+          }
+        }
+      } catch {}
+    }
+    if (ui.app === 'archive' || ui.app === 'intel' || ui.app === 'bounty') {
+      try { await reconcileCharacterMediaFromGallery(focusNames, false); } catch {}
+    }
+    const stFresh = loadPhoneState();
+    const arcMap = stFresh.characterArchive || {};
+    for (const fnm of focusNames) {
+      const rec = arcMap[fnm];
+      if (!rec) continue;
+      if (rec.avatarId) ids.push(rec.avatarId);
+      if (Array.isArray(rec.photoIds)) ids.push(...rec.photoIds);
+    }
+    const limit = ui.app === 'archive' ? Math.max(80, Number(ui.archiveLimit) || 80) : 80;
     let cnt = 0;
-    for (const rec of Object.values(st.characterArchive || {})) {
+    for (const rec of Object.values(arcMap)) {
+      if (!rec) continue;
       if (rec.avatarId) ids.push(rec.avatarId);
       else if (Array.isArray(rec.photoIds) && rec.photoIds[0]) ids.push(rec.photoIds[0]);
-      if (ui.app === 'archive' && ui.archiveChar === rec.name && Array.isArray(rec.photoIds)) {
-        ids.push(...rec.photoIds);
-      }
-      if (++cnt >= limit && !(ui.app === 'archive' && ui.archiveChar === rec.name)) break;
+      if (++cnt >= limit) break;
     }
   }
   if (ui.app === 'chat' && ui.activeChatTarget) {
@@ -1982,6 +2015,40 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
+  if (act === 'intel-toggle-edit') {
+    const nm = el.dataset.name || '';
+    if (!ui.intelEditMap) ui.intelEditMap = {};
+    ui.intelEditMap[nm] = !ui.intelEditMap[nm];
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'intel-save-profile') {
+    const nm = el.dataset.name || '';
+    const idx = el.dataset.idx;
+    const syncMvu = el.dataset.syncMvu === '1';
+    if (!nm || idx == null) return;
+    const gv = (id) => (document.getElementById(id)?.value || '').trim();
+    await runBusy(`正在保存【${nm}】核心资料并双向同步至机密档案与人物档案馆...`, async () => {
+      await saveCharacterManualEdits(nm, {
+        age: gv(`dp-intel-ed-age-${idx}`),
+        rank: gv(`dp-intel-ed-rank-${idx}`),
+        role: gv(`dp-intel-ed-role-${idx}`),
+        raceLabel: gv(`dp-intel-ed-race-${idx}`),
+        will: gv(`dp-intel-ed-will-${idx}`),
+        body: gv(`dp-intel-ed-body-${idx}`),
+        faceHair: gv(`dp-intel-ed-face-${idx}`),
+        personality: gv(`dp-intel-ed-pers-${idx}`),
+        outfit: gv(`dp-intel-ed-outfit-${idx}`),
+        meiki5d: gv(`dp-intel-ed-meiki-${idx}`),
+        routine: gv(`dp-intel-ed-routine-${idx}`),
+        weakness: gv(`dp-intel-ed-weak-${idx}`)
+      }, { syncToMvu: syncMvu });
+      if (!ui.intelEditMap) ui.intelEditMap = {};
+      ui.intelEditMap[nm] = false;
+      showToast(syncMvu ? `【${nm}】资料已双向同步至机密档案、人物档案馆与 MVU！` : `【${nm}】资料已双向同步至机密档案与人物档案馆！`);
+    });
+    return;
+  }
   if (act === 'intel-expand-all' || act === 'intel-collapse-all') {
     const sd = readMvuVars().stat_data;
     const expand = act === 'intel-expand-all';
@@ -2592,13 +2659,27 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'chat-send-dm') {
+  if (act === 'chat-send-dm' || act === 'chat-send-voice') {
     const target = el.dataset.target;
+    const asVoice = act === 'chat-send-voice';
     const inp = document.getElementById('dp-chat-input');
     const txt = (inp?.value || '').trim();
-    if (!txt) { showToast('请输入聊天内容'); return; }
+    if (!txt) { showToast(asVoice ? '请先在输入框输入语音内容' : '请输入聊天内容'); return; }
     if (inp) inp.value = '';
-    await runBusy(`${target} 正在输入...`, async () => { await apiSendChatMessage(target, txt); });
+    await runBusy(asVoice ? `发送语音给 ${target}，对方正在收听...` : `${target} 正在输入...`, async () => {
+      await apiSendChatMessage(target, txt, { asVoice });
+    });
+    return;
+  }
+  if (act === 'chat-gen-msg-img') {
+    const target = el.dataset.target || '';
+    const mIdx = Number(el.dataset.midx);
+    if (!target || !Number.isInteger(mIdx) || mIdx < 0) return;
+    queueImageTask({
+      label: `微信照片·${target}`,
+      toastMsg: `【${target}】微信照片已生成并绑定档案`,
+      run: () => generateWeChatMessageImage(target, mIdx)
+    });
     return;
   }
   if (act === 'chat-cad') {
@@ -4719,10 +4800,24 @@ async function handleAction(el) {
   if (act === 'comic-toggle-char') {
     const nm = String(el.dataset.name || '').trim();
     if (!nm) return;
-    const cur = getComicDraft().selectedChars || [];
-    const set = new Set(cur);
-    if (set.has(nm)) set.delete(nm); else set.add(nm);
-    saveComicDraft({ selectedChars: [...set] });
+    const draft = getComicDraft();
+    const scriptEl = document.getElementById('dp-comic-script');
+    const curScript = scriptEl ? (scriptEl.value || '') : draft.script;
+    const allChars = collectUnifiedCharacters();
+    const { matchedList, effectiveSet } = resolveEffectiveComicLockChars(draft, allChars, curScript);
+    const matchedSet = new Set(matchedList);
+    const selSet = new Set(draft.selectedChars || []);
+    const exclSet = new Set(draft.excludedChars || []);
+    if (effectiveSet.has(nm)) {
+      // Currently locked -> unlock & exclude (so even script-mentioned chars disappear from previewLocks!)
+      selSet.delete(nm);
+      if (matchedSet.has(nm)) exclSet.add(nm);
+    } else {
+      // Currently unlocked -> lock & un-exclude
+      exclSet.delete(nm);
+      selSet.add(nm);
+    }
+    saveComicDraft({ script: curScript, selectedChars: [...selSet], excludedChars: [...exclSet] });
     await renderScreen({ force: true });
     return;
   }
@@ -4731,14 +4826,17 @@ async function handleAction(el) {
     const scriptEl = document.getElementById('dp-comic-script');
     const curScript = scriptEl ? (scriptEl.value || '') : getComicDraft().script;
     const hits = matchComicCharsInText(collectUnifiedCharacters(), curScript).slice(0, 16);
-    saveComicDraft({ script: curScript, selectedChars: hits });
-    showToast(hits.length ? `已同步正文命中的 ${hits.length} 位角色：${hits.join('、')}` : '当前台本暂未匹配到档案馆角色');
+    saveComicDraft({ script: curScript, selectedChars: hits, excludedChars: [] });
+    showToast(hits.length ? `已锁定台本正文中提及的 ${hits.length} 位角色：${hits.join('、')}` : '当前台本暂未匹配到档案馆角色');
     await renderScreen({ force: true });
     return;
   }
   if (act === 'comic-clear-chars') {
-    saveComicDraft({ selectedChars: [] });
-    showToast('已清空已选定妆锁角色');
+    const scriptEl = document.getElementById('dp-comic-script');
+    const curScript = scriptEl ? (scriptEl.value || '') : getComicDraft().script;
+    const hits = matchComicCharsInText(collectUnifiedCharacters(), curScript);
+    saveComicDraft({ script: curScript, selectedChars: [], excludedChars: hits });
+    showToast('已全部取消定妆锁角色（不会再锁定任何角色）');
     await renderScreen({ force: true });
     return;
   }

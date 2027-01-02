@@ -2,11 +2,11 @@
 
 import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, upsertCharacterArchive, getCachedImageUrl, setCharacterAvatarFromImage } from './storage.js';
-import { avatarHtml } from './apps_archive.js';
+import { avatarHtml, collectUnifiedCharacters } from './apps_archive.js';
 import { readMvuVars, writeMvuVars, getRates, getTierSlots, findMatchingBagItem, findAllMatchingBagItems, parseBagItemEntry, consumeBagItem, addBagItem } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt } from './worldbook.js';
+import { refreshParsedWorldbook, getSelectedContextForAPI, getCachedPoolMeta, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, detectCharGenderMode } from './worldbook.js';
 
 export const MARKET_CATALOG = [
   { id: 'c01', cat: '补给与催化', name: '暗频精力回复针剂', cost: 4, rep: 0, useEffect: { hp: 45 }, desc: '【直接使用：体力 +45】即刻回复 45 点体力，解除高强度实战后的魔导透支疲劳。' },
@@ -982,12 +982,33 @@ export function renderIntelApp(ui) {
         return `<div style="flex:0 0 auto">${avatarHtml(charNm, '', sizeCls)}</div>`;
       };
       const arc = stPhone.characterArchive?.[nm] || null;
-      const intelNai = ensureCrossoverTagInPrompt(arc?.userOverrides?.naiPrompt || d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
+      const unifiedMap = new Map(collectUnifiedCharacters().map(c => [c.name, c]));
+      const uni = unifiedMap.get(nm) || null;
+      const mergedDisp = {
+        rank: uni?.rank || d.魔导阶级 || '一阶魔导士',
+        age: uni?.age || d.年龄 || '',
+        role: uni?.role || d.具体职业 || d.职业类别 || '',
+        raceLabel: uni?.raceLabel || d.血统人种 || '',
+        body: uni?.body || d.身材体型 || '',
+        will: uni?.will || d.意志等级 || '',
+        personality: uni?.personality || d.性格 || '',
+        faceHair: uni?.faceHair || d.五官肌发 || '',
+        outfit: uni?.outfit || d.日常穿搭 || '',
+        meiki5d: uni?.meiki5d || d.五维预备名器 || '',
+        routine: uni?.routine || (d.偶遇地点 ? `${d.偶遇地点}${d.常去原因 ? '｜' + d.常去原因 : ''}` : ''),
+        weakness: uni?.weakness || d.隐秘弱点与背景 || ''
+      };
+      const corePhotos = [...new Set([arc?.avatarId, ...(arc?.photoIds || [])].filter(Boolean))]
+        .map(id => ({ id, url: getCachedImageUrl(id) })).filter(p => p.url);
+      const isEditingCore = !!(ui.intelEditMap && ui.intelEditMap[nm]);
+      const intelNai = ensureCrossoverTagInPrompt(arc?.userOverrides?.naiPrompt || uni?.naiPrompt || d.生图英文提示词 || arc?.naiPrompt || buildCharacterNaiFromWorldbook({
         name: nm,
-        raceLabel: d.血统人种 || '',
-        body: d.身材体型 || '',
-        faceHair: d.五官肌发 || '',
-        outfit: d.日常穿搭 || ''
+        raceLabel: mergedDisp.raceLabel,
+        body: mergedDisp.body,
+        faceHair: mergedDisp.faceHair,
+        outfit: mergedDisp.outfit,
+        personality: mergedDisp.personality,
+        role: mergedDisp.role
       }), nm);
       const relProfiles = getIntelRelatedProfiles(nm, d, stPhone);
       const prog = getIntelThreePersonProgress(nm, d, sd, stPhone);
@@ -999,10 +1020,10 @@ export function renderIntelApp(ui) {
           <div style="flex:1;min-width:0">
             <div class="dp-card-title" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
               <span>${isExpanded ? '▼' : '▶'} ${esc(nm)}</span>
-              <span class="dp-badge rose">${esc(d.魔导阶级 || '一阶魔导士')}</span>
+              <span class="dp-badge rose">${esc(mergedDisp.rank)}</span>
               <span class="dp-badge gold">购价 ${prog.purchaseCost}点 → 10倍奖 ${prog.rewardPts}点</span>
             </div>
-            <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(d.具体职业 || '')} · ${esc(d.身材体型 || '')}</div>
+            <div class="dp-sub" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(d.赛道标签 || d.职业类别 || '')} · ${esc(mergedDisp.role)} · ${esc(mergedDisp.body)}</div>
             <div class="dp-row" style="gap:4px;margin-top:5px">
               ${prog.members.map(m => {
                 const cls = m.reached50 ? 'emerald' : (m.breached25 ? 'gold' : (m.inMvu ? 'cyan' : ''));
@@ -1037,14 +1058,47 @@ export function renderIntelApp(ui) {
           ${prog.claimedInfo ? `<div class="dp-sub" style="color:#a7f3d0;margin-top:4px">已发放：${esc(prog.claimedInfo.loot || '')}</div>` : ''}
         </div>
         <div class="dp-kv">
-          ${d.性格 ? `<div><b>性格：</b>${esc(d.性格)}</div>` : ''}
-          ${d.五官肌发 ? `<div><b>五官肌发：</b>${esc(d.五官肌发)}</div>` : ''}
-          ${d.日常穿搭 ? `<div><b>日常穿搭：</b>${esc(d.日常穿搭)}</div>` : ''}
-          ${d.五维预备名器 ? `<div><b>五维名器：</b>${esc(d.五维预备名器)}</div>` : ''}
-          ${d.配偶与家庭 ? `<div><b>家庭关系：</b>${esc(d.配偶与家庭)}</div>` : ''}
-          ${d.偶遇地点 ? `<div><b>偶遇地点：</b>${esc(d.偶遇地点)}（${esc(d.常去原因 || '')}）</div>` : ''}
-          ${d.隐秘弱点与背景 ? `<div><b>背景与弱点：</b>${esc(d.隐秘弱点与背景)}</div>` : ''}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+            <b style="color:#fbcfe8">人物介绍与核心资料（与「人物档案馆」实时双向同步）</b>
+            <button class="dp-btn ${isEditingCore ? 'gold' : ''} sm" style="padding:2px 8px;font-size:10.5px" data-act="intel-toggle-edit" data-name="${esc(nm)}">${ico('edit')}${isEditingCore ? '收起编辑' : '编辑资料(双向同步)'}</button>
+          </div>
+          ${isEditingCore ? `
+            <div class="dp-grid-2" style="gap:6px">
+              <div class="dp-field" style="margin:0"><span class="dp-label">年龄</span><input class="dp-input" id="dp-intel-ed-age-${iIdx}" value="${esc(mergedDisp.age)}"></div>
+              <div class="dp-field" style="margin:0"><span class="dp-label">魔导境界</span><input class="dp-input" id="dp-intel-ed-rank-${iIdx}" value="${esc(mergedDisp.rank)}"></div>
+              <div class="dp-field" style="margin:0"><span class="dp-label">身份 / 职业</span><input class="dp-input" id="dp-intel-ed-role-${iIdx}" value="${esc(mergedDisp.role)}"></div>
+              <div class="dp-field" style="margin:0"><span class="dp-label">血统人种</span><input class="dp-input" id="dp-intel-ed-race-${iIdx}" value="${esc(mergedDisp.raceLabel)}"></div>
+              <div class="dp-field" style="margin:0"><span class="dp-label">意志等级</span><input class="dp-input" id="dp-intel-ed-will-${iIdx}" value="${esc(mergedDisp.will)}"></div>
+              <div class="dp-field" style="margin:0"><span class="dp-label">身材体型</span><input class="dp-input" id="dp-intel-ed-body-${iIdx}" value="${esc(mergedDisp.body)}"></div>
+            </div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">五官肌发与记忆点</span><textarea class="dp-textarea" id="dp-intel-ed-face-${iIdx}" rows="2" style="min-height:48px">${esc(mergedDisp.faceHair)}</textarea></div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">性格 / 四维设定</span><textarea class="dp-textarea" id="dp-intel-ed-pers-${iIdx}" rows="2" style="min-height:44px">${esc(mergedDisp.personality)}</textarea></div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">日常穿搭</span><textarea class="dp-textarea" id="dp-intel-ed-outfit-${iIdx}" rows="2" style="min-height:44px">${esc(mergedDisp.outfit)}</textarea></div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">五维名器</span><input class="dp-input" id="dp-intel-ed-meiki-${iIdx}" value="${esc(mergedDisp.meiki5d)}"></div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">偶遇地点｜常去原因</span><input class="dp-input" id="dp-intel-ed-routine-${iIdx}" value="${esc(mergedDisp.routine)}"></div>
+            <div class="dp-field" style="margin-top:6px"><span class="dp-label">背景与隐秘弱点</span><textarea class="dp-textarea" id="dp-intel-ed-weak-${iIdx}" rows="2" style="min-height:48px">${esc(mergedDisp.weakness)}</textarea></div>
+            <div class="dp-row" style="margin-top:6px;gap:6px">
+              <button class="dp-btn primary sm" data-act="intel-save-profile" data-idx="${iIdx}" data-name="${esc(nm)}" data-sync-mvu="0">💾 保存（同步机密档案+人物档案馆）</button>
+              <button class="dp-btn emerald sm" data-act="intel-save-profile" data-idx="${iIdx}" data-name="${esc(nm)}" data-sync-mvu="1">💾 保存并同步MVU</button>
+            </div>
+          ` : `
+            ${mergedDisp.body ? `<div><b>身材体型：</b>${esc(mergedDisp.body)}</div>` : ''}
+            ${mergedDisp.personality ? `<div><b>性格：</b>${esc(mergedDisp.personality)}</div>` : ''}
+            ${mergedDisp.faceHair ? `<div><b>五官肌发：</b>${esc(mergedDisp.faceHair)}</div>` : ''}
+            ${mergedDisp.outfit ? `<div><b>日常穿搭：</b>${esc(mergedDisp.outfit)}</div>` : ''}
+            ${mergedDisp.meiki5d ? `<div><b>五维名器：</b>${esc(mergedDisp.meiki5d)}</div>` : ''}
+            ${d.配偶与家庭 ? `<div><b>家庭关系：</b>${esc(d.配偶与家庭)}</div>` : ''}
+            ${mergedDisp.routine ? `<div><b>偶遇作息：</b>${esc(mergedDisp.routine)}</div>` : ''}
+            ${mergedDisp.weakness ? `<div><b>背景与弱点：</b>${esc(mergedDisp.weakness)}</div>` : ''}
+          `}
         </div>
+        ${corePhotos.length ? `
+        <div class="dp-kv" style="margin-top:7px;border-color:rgba(244,114,182,0.3)">
+          <div style="font-size:11px;font-weight:700;color:#fbcfe8;margin-bottom:5px">🖼️ 已绑定角色写真（${corePhotos.length} 张 · 与人物档案馆互通 · 点击全屏查看）</div>
+          <div class="dp-gallery-grid" style="grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px">
+            ${corePhotos.map((p, pi) => `<div class="dp-gallery-card" style="cursor:pointer;aspect-ratio:3/4" data-act="open-lightbox" data-gallery="archive" data-char="${esc(nm)}" data-img-id="${esc(p.id)}" data-idx="${pi}"><img src="${p.url}" alt="${esc(nm)}"></div>`).join('')}
+          </div>
+        </div>` : ''}
         <div class="dp-kv" style="margin-top:7px;border-color:rgba(167,139,250,0.34)">
           <div class="dp-row" style="justify-content:space-between;margin-bottom:5px;gap:5px">
             <b style="color:#ddd6fe">NAI v4.5 生图提示词（可直接微调后生图）</b>
@@ -1073,31 +1127,39 @@ export function renderIntelApp(ui) {
             <div style="color:#ddd6fe;font-weight:700;margin-bottom:4px">相关人员档案（共 ${relProfiles.length} 人）</div>
                 ${relProfiles.map((rp, ri) => {
                   const rName = rp.姓名 || '关联人物';
+                  const rUni = unifiedMap.get(rName) || null;
                   const rArc = (stPhone.characterArchive && stPhone.characterArchive[rName]) || {};
                   const rMvu = (sd.魔导士 && sd.魔导士[rName]) || null;
                   const rInMvu = !!rMvu;
-                  const rNai = ensureCrossoverTagInPrompt(rArc.userOverrides?.naiPrompt || rp.生图提示词 || rArc.naiPrompt || '', rName);
+                  const rNai = ensureCrossoverTagInPrompt(rArc.userOverrides?.naiPrompt || rUni?.naiPrompt || rp.生图提示词 || rArc.naiPrompt || '', rName);
                   const rCombat = rp.战斗职业 || rp.combatClass || rMvu?.战斗职业 || rArc.combatClass || '';
                   const rOrigin = rp.出身 || rp.origin || rMvu?.出身 || rArc.origin || '';
                   const rFamily = rp.家族名 || rp.familyName || rMvu?.家族名 || rArc.familyName || '';
-                  const rBody = rp.身材体型 || rArc.body || (rMvu?.体型 ? `身高${rMvu.体型.身高cm || '?'}cm · ${rMvu.体型.三围 || ''}（${rMvu.体型.臀级 || '?'}级臀·${rMvu.体型.身材模板 || ''}）` : '');
-                  const rFaceHair = rp.五官肌发 || rArc.faceHair || rp.外貌身材 || rMvu?.容貌 || '';
-                  const rOutfit = rp.日常穿搭 || rArc.outfit || rMvu?.衣着 || '';
-                  const rMeiki = rp.五维预备名器 || rArc.meiki5d || '';
-                  const rPers = rp.性格特点 || rArc.personality || '';
+                  const rBody = rUni?.body || rp.身材体型 || rArc.body || (rMvu?.体型 ? `身高${rMvu.体型.身高cm || '?'}cm · ${rMvu.体型.三围 || ''}（${rMvu.体型.臀级 || '?'}级臀·${rMvu.体型.身材模板 || ''}）` : '');
+                  const rFaceHair = rUni?.faceHair || rp.五官肌发 || rArc.faceHair || rp.外貌身材 || rMvu?.容貌 || '';
+                  const rOutfit = rUni?.outfit || rp.日常穿搭 || rArc.outfit || rMvu?.衣着 || '';
+                  const rMeiki = rUni?.meiki5d || rp.五维预备名器 || rArc.meiki5d || '';
+                  const rPers = rUni?.personality || rp.性格特点 || rArc.personality || '';
+                  const rWeak = rUni?.weakness || rp.隐秘弱点 || rArc.weakness || '';
+                  const rPhotos = [...new Set([rArc.avatarId, ...(rArc.photoIds || [])].filter(Boolean))]
+                    .map(id => ({ id, url: getCachedImageUrl(id) })).filter(p => p.url);
                   return `
                   <div style="padding:7px 0;border-top:1px solid rgba(255,255,255,0.06)">
                     <div style="display:flex;align-items:flex-start;gap:9px">
                       ${renderCharAv(rName)}
                       <div style="min-width:0;flex:1">
-                        <div><b>${esc(rName)}</b>${rInMvu ? ` <span class="dp-badge emerald">MVU在线</span>` : ''}${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rp.年龄 || rArc.age || '')} · ${esc(rp.魔导阶级 || rMvu?.境界 || rArc.rank || '')} · 意志:${esc(rp.意志等级 || rMvu?.意志等级 || rArc.will || '普通')}）</div>
-                        ${(rp.身份职业 || rCombat || rOrigin) ? `<div class="dp-sub">身份/战职/出身：${esc(rp.身份职业 || rMvu?.身份 || rArc.role || '')}${rCombat ? ` · 战职:${esc(rCombat)}` : ''}${rOrigin ? ` · 出身:${esc(rOrigin)}${rFamily && rFamily !== '无' ? `(${esc(rFamily)})` : ''}` : ''}</div>` : ''}
+                        <div><b>${esc(rName)}</b>${rInMvu ? ` <span class="dp-badge emerald">MVU在线</span>` : ''}${findCrossoverCharTag(rName) ? ` <span class="dp-badge gold">同人原著</span>` : ''}（${esc(rp.关系 || '关联')} · ${esc(rUni?.age || rp.年龄 || rArc.age || '')} · ${esc(rUni?.rank || rp.魔导阶级 || rMvu?.境界 || rArc.rank || '')} · 意志:${esc(rUni?.will || rp.意志等级 || rMvu?.意志等级 || rArc.will || '普通')}）</div>
+                        ${(rUni?.role || rp.身份职业 || rCombat || rOrigin) ? `<div class="dp-sub">身份/战职/出身：${esc(rUni?.role || rp.身份职业 || rMvu?.身份 || rArc.role || '')}${rCombat ? ` · 战职:${esc(rCombat)}` : ''}${rOrigin ? ` · 出身:${esc(rOrigin)}${rFamily && rFamily !== '无' ? `(${esc(rFamily)})` : ''}` : ''}</div>` : ''}
                         ${rBody ? `<div class="dp-sub">身高三围：${esc(rBody)}</div>` : ''}
                         ${rFaceHair ? `<div class="dp-sub">五官肌发：${esc(rFaceHair)}</div>` : ''}
                         ${rOutfit ? `<div class="dp-sub">穿搭：${esc(rOutfit)}</div>` : ''}
                         ${rMeiki ? `<div class="dp-sub">五维名器：${esc(rMeiki)}</div>` : ''}
                         ${rPers ? `<div class="dp-sub">性格四维：${esc(rPers)}</div>` : ''}
-                        ${(rp.隐秘弱点 || rArc.weakness) ? `<div class="dp-sub">弱点：${esc(rp.隐秘弱点 || rArc.weakness)}</div>` : ''}
+                        ${rWeak ? `<div class="dp-sub">弱点：${esc(rWeak)}</div>` : ''}
+                        ${rPhotos.length ? `
+                          <div class="dp-row" style="gap:5px;margin-top:5px;flex-wrap:wrap">
+                            ${rPhotos.slice(0, 4).map((p, pi) => `<img src="${p.url}" alt="${esc(rName)}" style="width:42px;height:56px;object-fit:cover;border-radius:6px;border:1px solid rgba(244,114,182,0.35);cursor:pointer" data-act="open-lightbox" data-gallery="archive" data-char="${esc(rName)}" data-img-id="${esc(p.id)}" data-idx="${pi}">`).join('')}
+                          </div>` : ''}
                         ${rNai ? `<div class="dp-sub" style="font-family:monospace;font-size:10px;color:#cbd5e1;margin-top:3px">NAI：${esc(rNai.slice(0, 140))}${rNai.length > 140 ? '...' : ''}</div>` : ''}
                         <div class="dp-row" style="margin-top:5px">
                           <button class="dp-btn primary sm" data-act="intel-gen-rel-img" data-owner="${esc(nm)}" data-ridx="${ri}" data-name="${esc(rName)}">${ico('image')}生图</button>
@@ -1824,14 +1886,15 @@ export async function generateIntelPortrait(name, customPrompt = '') {
 
   const overrideNai = arc?.userOverrides?.naiPrompt || '';
   const hasCustom = !!(customPrompt && String(customPrompt).trim());
+  const gMode = detectCharGenderMode({ ...(arc || {}), ...(info || {}), name });
   const rawPrompt = (hasCustom ? String(customPrompt).trim() : '')
     || overrideNai
     || (arc && arc.naiPrompt)
     || (info && info.生图英文提示词)
     || bountyPrompt
-    || buildCharacterNaiFromWorldbook({ name });
+    || buildCharacterNaiFromWorldbook({ ...(arc || {}), name });
   const prompt = ensureCrossoverTagInPrompt(
-    applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || bountyRace || ''}`, name),
+    applyRaceWeightsToPrompt(rawPrompt, `${info?.血统人种 || arc?.raceLabel || bountyRace || ''}`, name, gMode),
     name
   );
   const res = await generateViaChatu8(prompt, { target: name, tag: '人物档案立绘' });

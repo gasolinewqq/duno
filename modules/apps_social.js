@@ -4,14 +4,14 @@ import { ico, esc } from './icons.js';
 import {
   loadConfig, loadPhoneState, savePhoneState, pushPendingMainEvent, DEFAULT_PROMPTS,
   listGalleryImages, deleteGalleryImage, computeGalleryStatsFromList, pruneOrphanGalleryImages, clearAllGalleryImages,
-  getCachedImageUrl, upsertCharacterArchive, addWeChatFriend, listExternalChatu8Images
+  getCachedImageUrl, upsertCharacterArchive, addWeChatFriend, listExternalChatu8Images, isProtagonistName
 } from './storage.js';
 import { readMvuVars, writeMvuVars } from './mvu.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { generateViaChatu8 } from './chatu8.js';
-import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, buildCharacterNaiFromWorldbook } from './worldbook.js';
+import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, buildCharacterNaiFromWorldbook, detectCharGenderMode } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
-import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket, syncCharacterNaiEverywhere } from './apps_archive.js';
+import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket, syncCharacterNaiEverywhere, saveCharacterMedia } from './apps_archive.js';
 
 const LIVE_THEMES = [
   { tag: '丝袜足控专场', scene: 'dim neon pink bedroom, sitting on velvet sofa, close up legs in glossy pantyhose, seductive teasing pose, livestream camera angle', title: '深夜油亮丝袜足尖挑逗私播' },
@@ -686,16 +686,32 @@ export function renderChatApp(ui) {
         </div>
 
         <div class="dp-wc-stream" id="dp-wc-stream">
-          ${msgs.length === 0 ? `<div class="dp-empty">你们已成为加密微信好友<br>可以发消息、发手机本地照片，或直接远程触发她的 CAD 暗频震动</div>` : msgs.map(m => {
+          ${msgs.length === 0 ? `<div class="dp-empty">你们已成为加密微信好友<br>可以发文字/语音、发手机本地照片，或直接远程触发她的 CAD 暗频震动</div>` : msgs.map((m, mIdx) => {
             const isMe = m.from === 'me' || m.role === 'user';
             const imgUrl = m.imgId ? getCachedImageUrl(m.imgId) : '';
+            const isVoice = m.msgType === 'voice';
+            const isImgCard = !imgUrl && (m.msgType === 'image' || !!m.imgPrompt);
+            const dur = Math.max(1, Number(m.voiceDuration) || Math.round(String(m.text || '').length / 3.5) || 6);
+            const barW = Math.min(200, Math.max(88, 72 + dur * 3));
             return `
               <div class="dp-wc-msg ${isMe ? 'me' : ''}">
                 ${avatarHtml(isMe ? '我' : target, isMe ? cfg.userAvatarId : avId, 'sm')}
                 <div class="dp-wc-bubble">
-                  ${m.text ? `<div>${esc(m.text)}</div>` : ''}
+                  ${isVoice ? `
+                    <div class="dp-wc-voice-bar" style="min-width:${barW}px">
+                      <span style="font-size:13px">${isMe ? '🎙️' : '🔊'}</span>
+                      <span class="dp-wc-voice-wave">ılılılı</span>
+                      <span style="font-weight:700;margin-left:auto">${dur}"</span>
+                    </div>
+                    ${m.text ? `<div class="dp-wc-voice-txt"><b>转文字：</b>${esc(m.text)}</div>` : ''}
+                  ` : (m.text ? `<div>${esc(m.text)}</div>` : '')}
                   ${m.action ? `<div style="font-size:11px;color:#f9a8d4;margin-top:3px">（${esc(m.action)}）</div>` : ''}
                   ${imgUrl ? `<img src="${imgUrl}" alt="聊天照片" style="cursor:pointer" data-act="open-lightbox" data-gallery="chat" data-char="${esc(target)}" data-img-id="${esc(m.imgId)}">` : ''}
+                  ${isImgCard ? `
+                    <div class="dp-wc-img-card">
+                      <div style="font-size:11px;font-weight:700;color:#bae6fd">📷 微信图片${m.imgDesc ? ` · ${esc(m.imgDesc.slice(0, 46))}` : ''}</div>
+                      <button class="dp-btn primary sm" style="margin-top:5px;width:100%" data-act="chat-gen-msg-img" data-target="${esc(target)}" data-midx="${mIdx}">${ico('spark')}智绘姬生成并绑定此图</button>
+                    </div>` : ''}
                   <div style="font-size:9.5px;opacity:0.55;margin-top:3px;text-align:${isMe ? 'right' : 'left'}">${esc(m.time || '')}${m.via === 'main-chat' ? ' · 来自正文' : ''}</div>
                 </div>
               </div>`;
@@ -713,7 +729,8 @@ export function renderChatApp(ui) {
           <div class="dp-wc-input-row">
             <label class="dp-icon-btn" title="发送本地照片" style="cursor:pointer">${ico('image')}<input type="file" accept="image/*" style="display:none" data-act="chat-send-photo" data-target="${esc(target)}"></label>
             <button class="dp-icon-btn" data-act="vault-pick" data-pick-mode="chat-photo" data-name="${esc(target)}" title="从私密相册选图发送">${ico('vault')}</button>
-            <input class="dp-input" id="dp-chat-input" placeholder="发微信消息给 ${esc(target)}..." style="flex:1">
+            <input class="dp-input" id="dp-chat-input" placeholder="发微信消息（或输入语音内容点右侧发语音）给 ${esc(target)}..." style="flex:1">
+            <button class="dp-btn sm" data-act="chat-send-voice" data-target="${esc(target)}" title="把输入框文字作为语音消息发给对方">🎙️语音</button>
             <button class="dp-btn emerald sm" data-act="chat-send-dm" data-target="${esc(target)}">${ico('send')}发送</button>
           </div>
         </div>
@@ -766,11 +783,15 @@ export function renderChatApp(ui) {
                   </div>
                 </div>`;
             }).join('')}
-            ${friends.map(f => {
+            ${friends.filter(f => f && f.name && !isProtagonistName(f.name)).map(f => {
               const arc = (st.characterArchive && st.characterArchive[f.name]) || {};
               const hist = st.chats[f.name] || [];
               const last = hist[hist.length - 1];
-              const preview = last ? (last.imgId && !last.text ? '[图片]' : last.text) : '已添加为好友，点击开始密聊';
+              const preview = last
+                ? (last.msgType === 'voice'
+                  ? `[语音 ${last.voiceDuration || 6}"] ${last.text || ''}`
+                  : ((last.imgId || last.msgType === 'image' || last.imgPrompt) && !last.text ? `[图片] ${last.imgDesc || ''}` : last.text))
+                : '已添加为好友，点击开始密聊';
               return `
                 <div class="dp-wc-list-row" data-act="chat-open-dm" data-name="${esc(f.name)}">
                   ${avatarHtml(f.name, f.avatarId || arc.avatarId)}
@@ -925,8 +946,12 @@ export async function apiSendChatMessage(target, text, opts = {}) {
   addWeChatFriend(target);
   const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (!st.chats[target]) st.chats[target] = [];
+  const asVoice = !!opts.asVoice;
+  const vDur = asVoice ? Math.max(2, Math.min(58, Math.round(String(text || '').length / 3.5) || 5)) : 0;
   st.chats[target].push({
     from: 'me',
+    msgType: asVoice ? 'voice' : (opts.imgId ? 'image' : 'text'),
+    voiceDuration: vDur,
     text: text || (opts.imgId ? '[发送了一张照片]' : ''),
     imgId: opts.imgId || '',
     time: nowStr
@@ -937,26 +962,44 @@ export async function apiSendChatMessage(target, text, opts = {}) {
   const arc = (st.characterArchive && st.characterArchive[target]) || {};
   const info = (sd.暗网情报库 && sd.暗网情报库[target]) || (sd.魔导士 && sd.魔导士[target]) || {};
   const lwbCtx = buildCharacterMemoryContext(target);
-  const historyTxt = st.chats[target].slice(-10).map(m => `${m.from === 'me' ? '我' : target}: ${m.text}`).join('\n');
+  const historyTxt = st.chats[target].slice(-10).map(m => `${m.from === 'me' ? '我' : target}: ${m.msgType === 'voice' ? `[语音${m.voiceDuration || 5}"] ` : ''}${m.text}`).join('\n');
   const cfg = loadConfig();
 
-  const userPrompt = `聊天对象：${target}\n角色资料：${JSON.stringify({ ...arc, ...info }).slice(0, 1400)}\n${lwbCtx ? `小白X关联记忆：\n${lwbCtx}\n` : ''}\n最近对话：\n${historyTxt}\n\n玩家最新发送：${text || '发来一张私密照片'}`;
+  const playerLatest = asVoice
+    ? `[玩家发来一段 ${vDur} 秒语音消息] ${text}`
+    : (text || '发来一张私密照片');
+  const userPrompt = `聊天对象：${target}\n角色资料：${JSON.stringify({ ...arc, ...info }).slice(0, 1400)}\n${lwbCtx ? `小白X关联记忆：\n${lwbCtx}\n` : ''}\n最近对话：\n${historyTxt}\n\n玩家最新发送：${playerLatest}`;
   const raw = await callDarknetLLM(cfg.prompts.chat, userPrompt, { jsonMode: true, tier: 'fast' });
   const parsed = extractJsonBlock(raw);
   const replies = Array.isArray(parsed?.回复列表) ? parsed.回复列表 : [{ 发言人: target, 内容: String(raw || '').slice(0, 160) }];
 
   const st2 = loadPhoneState();
+  const genderMode = detectCharGenderMode({ ...arc, ...info });
   for (const r of replies) {
     let imgId = '';
-    if (r.发图英文提示词 && cfg.chatu8Enabled) {
+    const rawImgPrompt = String(r.发图英文提示词 || '').trim();
+    const finalImgPrompt = rawImgPrompt
+      ? applyRaceWeightsToPrompt(sanitizeNai45Tags(rawImgPrompt), `${arc.raceLabel || info.血统人种 || ''} ${arc.skin || ''}`, target, genderMode)
+      : '';
+    if (finalImgPrompt && cfg.chatu8Enabled) {
       try {
-        const gen = await generateViaChatu8(sanitizeNai45Tags(r.发图英文提示词), { target, tag: '微信私聊照片' });
-        if (gen && gen.id) imgId = gen.id;
+        const gen = await generateViaChatu8(finalImgPrompt, { target, tag: '微信私聊照片' });
+        if (gen && gen.id) {
+          imgId = gen.id;
+          saveCharacterMedia(target, gen.id, false);
+        }
       } catch {}
     }
+    const rText = String(r.内容 || '');
+    const isVoiceReply = r.类型 === '语音' || r.msgType === 'voice' || /^[\[【（(]?\s*语音/.test(rText);
+    const voiceDur = isVoiceReply ? (Number(r.语音时长) || Math.max(3, Math.min(58, Math.round(rText.length / 3.5)))) : 0;
     st2.chats[target].push({
       from: target,
-      text: r.内容 || '',
+      msgType: isVoiceReply ? 'voice' : (finalImgPrompt ? 'image' : 'text'),
+      voiceDuration: voiceDur,
+      imgDesc: r.图片说明 || (finalImgPrompt ? '私密自拍/微信照片' : ''),
+      imgPrompt: finalImgPrompt,
+      text: rText.replace(/^[\[【（(]\s*语音(?:消息)?(?:\s*\d+\s*(?:秒|"|s))?\s*[:：]?\s*[\]】）)]?\s*/i, ''),
       action: r.附带动作 || '',
       imgId,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -965,6 +1008,29 @@ export async function apiSendChatMessage(target, text, opts = {}) {
   if (parsed?.正文同步摘要) st2.lastChatSyncNote = `[加密微信·${target}] ${parsed.正文同步摘要}`;
   savePhoneState(st2);
   return replies;
+}
+
+export async function generateWeChatMessageImage(target, msgIdx) {
+  const st = loadPhoneState();
+  const list = st.chats && st.chats[target];
+  const msg = Array.isArray(list) ? list[msgIdx] : null;
+  if (!msg) throw new Error('未找到对应的微信消息');
+  const ch = collectUnifiedCharacters().find(c => c.name === target) || st.characterArchive?.[target] || { name: target };
+  const genderMode = detectCharGenderMode(ch);
+  const basePrompt = msg.imgPrompt
+    || `${ch.naiPrompt || buildCharacterNaiFromWorldbook(ch)}, smartphone selfie, candid photo, ${msg.imgDesc || 'intimate pose'}`;
+  const finalPrompt = applyRaceWeightsToPrompt(sanitizeNai45Tags(basePrompt), `${ch.raceLabel || ''} ${ch.skin || ''}`, target, genderMode);
+  const rec = await generateViaChatu8(finalPrompt, { target, tag: '微信私聊照片' });
+  if (rec && rec.id) {
+    const st2 = loadPhoneState();
+    if (st2.chats?.[target]?.[msgIdx]) {
+      st2.chats[target][msgIdx].imgId = rec.id;
+      st2.chats[target][msgIdx].imgPrompt = finalPrompt;
+      savePhoneState(st2);
+    }
+    saveCharacterMedia(target, rec.id, false);
+  }
+  return rec;
 }
 
 export async function apiRefreshMoments() {

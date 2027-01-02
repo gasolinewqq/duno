@@ -1489,15 +1489,91 @@ export function mergeFaceHairWithPriority(mvuAp = null, wbFaceHair = '', wbSkin 
   };
 }
 
-function extractAgeAndBodyTags(ageStr = '', bodyStr = '') {
+export function detectCharGenderMode(charOrText = null) {
+  if (!charOrText) return 'female';
+  let text = '';
+  if (typeof charOrText === 'string') {
+    text = charOrText;
+  } else if (typeof charOrText === 'object') {
+    text = [
+      charOrText.gender, charOrText.性别, charOrText.role, charOrText.身份, charOrText.身份职业,
+      charOrText.archetype, charOrText.personality, charOrText.body, charOrText.faceHair,
+      charOrText.weakness, charOrText.source, charOrText.raceLabel,
+      charOrText.rawYaml ? String(charOrText.rawYaml).slice(0, 700) : '',
+      charOrText.naiPrompt ? String(charOrText.naiPrompt).slice(0, 260) : ''
+    ].filter(Boolean).join(' ');
+  }
+  if (/男娘|伪娘|女装大佬|女装少年|绝色伪娘|天然伪娘|伪娘新生|娇柔美少年|女装美少年|otokonoko|femboy|crossdressing|\btrap\b|feminine\s+boy/i.test(text)) {
+    return 'femboy';
+  }
+  if (/(?:Gender|性别)\s*[:：]\s*["']?男/i.test(text) || /\b1boy\b/i.test(text)) {
+    if (/女装|伪娘|男娘|长发美少年|娇美|妩媚/.test(text)) return 'femboy';
+    return 'male';
+  }
+  return 'female';
+}
+
+function adaptRaceWeightForGender(tagStr, genderMode = 'female') {
+  const s = String(tagStr || '').trim();
+  if (!s || genderMode === 'female') return s;
+  if (genderMode === 'femboy') {
+    return s
+      .replace(/japanese anime woman/gi, 'japanese anime boy, androgynous feminine face')
+      .replace(/japanese woman/gi, 'japanese anime boy, androgynous feminine face')
+      .replace(/mediterranean woman/gi, 'mediterranean feminine boy')
+      .replace(/slavic beauty/gi, 'slavic feminine boy')
+      .replace(/latina/gi, 'latino feminine boy')
+      .replace(/dark-skinned beauty/gi, 'dark-skinned feminine boy')
+      .replace(/eurasian hafu beauty/gi, 'eurasian hafu feminine boy')
+      .replace(/tall curvy volumetric figure|extreme hourglass curves|voluptuous hourglass body|extreme curvy body|hyper thick thighs,\s*massive round ass/gi, 'slender feminine boy body, narrow waist, smooth thighs')
+      .replace(/\bwoman\b/gi, 'feminine boy')
+      .replace(/\bfemale\b/gi, 'feminine boy');
+  }
+  return s
+    .replace(/japanese anime woman/gi, 'japanese anime man')
+    .replace(/japanese woman/gi, 'japanese man')
+    .replace(/mediterranean woman/gi, 'mediterranean man')
+    .replace(/slavic beauty/gi, 'slavic man')
+    .replace(/latina/gi, 'latino man')
+    .replace(/dark-skinned beauty/gi, 'dark-skinned man')
+    .replace(/eurasian hafu beauty/gi, 'eurasian hafu man')
+    .replace(/tall curvy volumetric figure|extreme hourglass curves|voluptuous hourglass body|extreme curvy body|hyper thick thighs,\s*massive round ass/gi, 'athletic masculine build')
+    .replace(/\bwoman\b/gi, 'man')
+    .replace(/\bfemale\b/gi, 'male');
+}
+
+function extractAgeAndBodyTags(ageStr = '', bodyStr = '', genderMode = 'female') {
   const out = [];
   const ageNum = parseInt(String(ageStr || ''), 10) || 0;
+  const b = String(bodyStr || '');
+  const hM = b.match(/身高\s*(\d{3})/);
+  const hVal = hM ? Number(hM[1]) : 0;
+
+  if (genderMode === 'femboy') {
+    if (ageNum >= 23) out.push('androgynous young man, feminine face');
+    else out.push('youthful feminine boy, delicate face');
+    const explicitBust = /(?:泰坦|巨人|压迫|巨乳|[E-N]\+?罩杯|[E-N]\+?\/|女体化)/.test(b);
+    if (explicitBust) {
+      out.push('slender waist, curvy hips, smooth thighs');
+    } else {
+      out.push('flat chest, slender feminine boy body, narrow waist, soft feminine thighs');
+    }
+    if (hVal >= 175 || /高挑|17[5-9]|18\d|19\d/.test(b)) out.push('tall, long legs');
+    return out;
+  }
+  if (genderMode === 'male') {
+    if (ageNum >= 28) out.push('mature male, handsome');
+    else out.push('young man, handsome');
+    out.push('toned body, flat chest');
+    if (hVal >= 175 || /高挑|17[5-9]|18\d|19\d/.test(b)) out.push('tall male');
+    return out;
+  }
+
   if (ageNum >= 30) out.push('mature female, milf');
   else if (ageNum >= 23) out.push('mature young woman');
   else if (ageNum >= 18) out.push('young woman');
   else if (ageNum >= 15) out.push('youthful, slim waist');
 
-  const b = String(bodyStr || '');
   if (/泰坦|巨人|极臀|L罩杯|K\+罩杯|K罩杯|L\/|K\//.test(b)) {
     out.push('1.25::gigantic breasts, huge ass, wide hips, thick thighs, hourglass figure::');
   } else if (/压迫|巨乳|J罩杯|I罩杯|J\/|I\//.test(b)) {
@@ -1513,8 +1589,6 @@ function extractAgeAndBodyTags(ageStr = '', bodyStr = '') {
   } else {
     out.push('1.15::huge breasts, wide hips, curvy volumetric figure::');
   }
-  const hM = b.match(/身高\s*(\d{3})/);
-  const hVal = hM ? Number(hM[1]) : 0;
   if (hVal >= 175 || /高挑|17[5-9]|18\d|19\d|20\d|21\d/.test(b)) out.push('tall female, long legs');
   if (/丰腴|肉感|蜜臀|肥臀|极臀/.test(b)) out.push('voluptuous, plump thighs');
   return out;
@@ -1522,6 +1596,7 @@ function extractAgeAndBodyTags(ageStr = '', bodyStr = '') {
 
 export function buildCharacterNaiFromWorldbook(ch) {
   const crossoverTag = findCrossoverCharTag(ch.name);
+  const genderMode = detectCharGenderMode(ch);
   // STRICTLY isolate Face_Hair & Skin from personality / race / outfit so NO cross-field color pollution occurs!
   const faceOnly = `${ch.faceHair || ''}`;
   const skinOnly = `${ch.skin || ''}`;
@@ -1529,7 +1604,7 @@ export function buildCharacterNaiFromWorldbook(ch) {
   const hairTags = extractHairDetailsFromText(faceOnly);
   const eyeTags = extractEyeDetailsFromText(faceOnly);
   const memSkinTags = extractMemoryAndSkinTags(faceOnly, skinOnly);
-  const ageBodyTags = extractAgeAndBodyTags(ch.age || '', ch.body || '');
+  const ageBodyTags = extractAgeAndBodyTags(ch.age || '', ch.body || '', genderMode);
 
   const outfitHints = [];
   if (/黑丝|纯黑.*丝袜|黑色.*丝袜/.test(outText)) outfitHints.push('sheer black pantyhose');
@@ -1543,13 +1618,18 @@ export function buildCharacterNaiFromWorldbook(ch) {
   else if (/和服|振袖|巫女/.test(outText)) outfitHints.push('japanese clothes');
   else if (/礼服|主母|晚礼/.test(outText)) outfitHints.push('evening dress, high slit');
   else if (/水手服|制服|百褶裙/.test(outText)) outfitHints.push('school uniform, pleated miniskirt');
-  else if (/西装|衬衫|包臀|OL|讲师/.test(outText)) outfitHints.push('office lady, tight pencil skirt, blouse');
+  else if (/西装|衬衫|包臀|OL|讲师/.test(outText)) outfitHints.push(genderMode === 'female' ? 'office lady, tight pencil skirt, blouse' : 'blouse, fitted skirt');
   else if (/女仆/.test(outText)) outfitHints.push('maid outfit');
   else if (/夹克|战术/.test(outText)) outfitHints.push('cropped jacket, uniform');
 
-  const raceWeight = resolveRaceWeightTag(`${ch.raceLabel || ''} ${skinOnly}`);
+  const raceWeight = resolveRaceWeightTag(`${ch.raceLabel || ''} ${skinOnly}`, genderMode);
+  const subjectHead = genderMode === 'femboy'
+    ? ['1boy', 'solo', 'otokonoko', 'femboy', 'crossdressing', 'feminine boy', 'very aesthetic', 'masterpiece', 'no text']
+    : (genderMode === 'male'
+      ? ['1boy', 'solo', 'very aesthetic', 'masterpiece', 'no text']
+      : ['1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text']);
   const parts = [
-    '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
+    ...subjectHead,
     crossoverTag,
     raceWeight,
     ...hairTags,
@@ -1557,7 +1637,8 @@ export function buildCharacterNaiFromWorldbook(ch) {
     ...memSkinTags,
     ...ageBodyTags,
     ...outfitHints,
-    'no bra', 'detailed face, indoor lighting'
+    genderMode === 'female' ? 'no bra' : '',
+    'detailed face, indoor lighting'
   ].filter(Boolean);
   return sanitizeNai45Tags(parts.join(', '));
 }
@@ -1676,33 +1757,50 @@ export function sanitizeNai45Tags(raw) {
     .replace(/^,\s*|,\s*$/g, '');
 }
 
-export function resolveRaceWeightTag(raceOrText = '') {
+export function resolveRaceWeightTag(raceOrText = '', genderMode = 'female') {
   const raw = String(raceOrText || '')
     .replace(/(?:发型|发|眸|眼)[:：][^·｜|\n]+/g, ' ')
     .replace(/记忆点\[[^\]]*\]/g, ' ');
+  const gMode = genderMode === 'femboy' || genderMode === 'male'
+    ? genderMode
+    : detectCharGenderMode(raceOrText);
   const rw = (loadConfig().raceWeights) || DEFAULT_RACE_NAI_WEIGHTS;
-  if (/黑皮|棕皮|黑曜丝绒|深巧克力|暖可可|琥珀蜜棕|ebony|dark-skinned/i.test(raw)) return rw.ebony || DEFAULT_RACE_NAI_WEIGHTS.ebony;
-  if (/拉美|巴西|健康古铜|焦糖蜜色|蜂蜜小麦|latina/i.test(raw)) return rw.latina || DEFAULT_RACE_NAI_WEIGHTS.latina;
-  if (/斯拉夫|东欧|俄罗斯|俄裔|slavic/i.test(raw)) return rw.slavic || DEFAULT_RACE_NAI_WEIGHTS.slavic;
-  if (/地中海|南欧|法语|意语|西语|mediterranean/i.test(raw)) return rw.med || DEFAULT_RACE_NAI_WEIGHTS.med;
-  if (/北欧|日耳曼|英美|欧陆|白人|caucasian|nordic/i.test(raw)) return rw.nordic || DEFAULT_RACE_NAI_WEIGHTS.nordic;
-  if (/混血|日欧|跨国|hafu|eurasian/i.test(raw)) return rw.hafu || DEFAULT_RACE_NAI_WEIGHTS.hafu;
-  return rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
+  let picked = rw.local || DEFAULT_RACE_NAI_WEIGHTS.local;
+  if (/黑皮|棕皮|黑曜丝绒|深巧克力|暖可可|琥珀蜜棕|ebony|dark-skinned/i.test(raw)) picked = rw.ebony || DEFAULT_RACE_NAI_WEIGHTS.ebony;
+  else if (/拉美|巴西|健康古铜|焦糖蜜色|蜂蜜小麦|latina|latino/i.test(raw)) picked = rw.latina || DEFAULT_RACE_NAI_WEIGHTS.latina;
+  else if (/斯拉夫|东欧|俄罗斯|俄裔|slavic/i.test(raw)) picked = rw.slavic || DEFAULT_RACE_NAI_WEIGHTS.slavic;
+  else if (/地中海|南欧|法语|意语|西语|mediterranean/i.test(raw)) picked = rw.med || DEFAULT_RACE_NAI_WEIGHTS.med;
+  else if (/北欧|日耳曼|英美|欧陆|白人|caucasian|nordic/i.test(raw)) picked = rw.nordic || DEFAULT_RACE_NAI_WEIGHTS.nordic;
+  else if (/混血|日欧|跨国|hafu|eurasian/i.test(raw)) picked = rw.hafu || DEFAULT_RACE_NAI_WEIGHTS.hafu;
+  return adaptRaceWeightForGender(picked, gMode);
 }
 
-export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '', charName = '') {
-  const base = sanitizeNai45Tags(rawPrompt || '1girl, solo, very aesthetic, masterpiece, no text');
-  const raceWeight = sanitizeNai45Tags(resolveRaceWeightTag(raceOrText + ' ' + base));
+export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '', charName = '', genderHint = '') {
+  const gMode = (genderHint === 'femboy' || genderHint === 'male' || genderHint === 'female')
+    ? genderHint
+    : detectCharGenderMode(`${genderHint || ''} ${raceOrText || ''} ${rawPrompt || ''}`);
+  let base = sanitizeNai45Tags(rawPrompt || (gMode === 'femboy'
+    ? '1boy, solo, otokonoko, femboy, crossdressing, feminine boy, very aesthetic, masterpiece, no text'
+    : (gMode === 'male' ? '1boy, solo, very aesthetic, masterpiece, no text' : '1girl, solo, very aesthetic, masterpiece, no text')));
+  if (gMode === 'femboy') {
+    base = base
+      .replace(/\b1girl\b/gi, '1boy, otokonoko, femboy, crossdressing, feminine boy')
+      .replace(/\b(?:japanese anime woman|japanese woman|mature female|mature young woman|young woman|tall female|milf|no bra|office lady)\b\s*,?\s*/gi, '')
+      .replace(/(\d\.\d+::[^:]*)\bwoman\b([^:]*::)/gi, '$1feminine boy$2');
+    base = sanitizeNai45Tags(base);
+  }
+  const raceWeight = sanitizeNai45Tags(resolveRaceWeightTag(raceOrText + ' ' + base, gMode));
   let res = base;
   // If user already has ::weight:: around race keywords, preserve/upgrade; otherwise insert weighted race block right after no text/solo
-  if (!/\d\.\d+::[^:]*(japanese|caucasian|slavic|mediterranean|latina|dark-skinned|ebony|hafu|eurasian)/.test(base)) {
+  if (!/\d\.\d+::[^:]*(japanese|caucasian|slavic|mediterranean|latina|latino|dark-skinned|ebony|hafu|eurasian)/.test(base)) {
     const cleaned = base
-      .replace(/\b(japanese anime woman|japanese woman|caucasian|slavic beauty|mediterranean woman|latina|dark-skinned beauty|eurasian hafu beauty)\b\s*,?\s*/gi, '')
+      .replace(/\b(japanese anime woman|japanese woman|japanese anime boy|caucasian|slavic beauty|slavic feminine boy|mediterranean woman|mediterranean feminine boy|latina|latino feminine boy|dark-skinned beauty|dark-skinned feminine boy|eurasian hafu beauty|eurasian hafu feminine boy)\b\s*,?\s*/gi, '')
       .replace(/,\s*,+/g, ', ')
       .replace(/^,\s*|,\s*$/g, '');
-    if (!cleaned) res = sanitizeNai45Tags(`1girl, solo, very aesthetic, masterpiece, no text, ${raceWeight}`);
-    else {
-      const anchor = cleaned.match(/(1girl,\s*solo(?:,\s*very aesthetic)?(?:,\s*masterpiece)?(?:,\s*no text)?)/i);
+    if (!cleaned) {
+      res = sanitizeNai45Tags(`${gMode === 'femboy' ? '1boy, solo, otokonoko, femboy, crossdressing, feminine boy' : (gMode === 'male' ? '1boy, solo' : '1girl, solo')}, very aesthetic, masterpiece, no text, ${raceWeight}`);
+    } else {
+      const anchor = cleaned.match(/((?:1girl|1boy),\s*solo(?:,\s*(?:otokonoko|femboy|crossdressing|feminine boy|very aesthetic|masterpiece|no text))*)/i);
       res = anchor
         ? sanitizeNai45Tags(cleaned.replace(anchor[1], `${anchor[1]}, ${raceWeight}`))
         : sanitizeNai45Tags(`${raceWeight}, ${cleaned}`);
@@ -1712,15 +1810,21 @@ export function applyRaceWeightsToPrompt(rawPrompt, raceOrText = '', charName = 
 }
 
 export function buildNai45Prompt(sk, extraScene = '') {
+  const genderMode = detectCharGenderMode(sk);
   const phys = `${sk.hairColor || ''} ${sk.eyeColor || ''} ${sk.skin || ''} ${sk.faceHair || ''}`;
   const hairTags = extractHairDetailsFromText(phys);
   const eyeTags = extractEyeDetailsFromText(phys);
   const memSkinTags = extractMemoryAndSkinTags(phys);
-  const ageBodyTags = extractAgeAndBodyTags(sk.age || '', sk.body || '');
+  const ageBodyTags = extractAgeAndBodyTags(sk.age || '', sk.body || '', genderMode);
   const stc = Object.entries(STOCKING_COL_EN).find(([k]) => (sk.stockingColor || sk.outfit || '').includes(k))?.[1] || 'black';
-  const raceWeight = resolveRaceWeightTag(`${sk.raceLabel || ''} ${sk.skin || ''} ${sk.raceImg || ''}`);
+  const raceWeight = resolveRaceWeightTag(`${sk.raceLabel || ''} ${sk.skin || ''} ${sk.raceImg || ''}`, genderMode);
+  const subjectHead = genderMode === 'femboy'
+    ? ['1boy', 'solo', 'otokonoko', 'femboy', 'crossdressing', 'feminine boy', 'very aesthetic', 'masterpiece', 'no text']
+    : (genderMode === 'male'
+      ? ['1boy', 'solo', 'very aesthetic', 'masterpiece', 'no text']
+      : ['1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text']);
   const parts = [
-    '1girl', 'solo', 'very aesthetic', 'masterpiece', 'no text',
+    ...subjectHead,
     raceWeight,
     ...memSkinTags,
     ...(hairTags.length ? hairTags : ['long glossy hair']),

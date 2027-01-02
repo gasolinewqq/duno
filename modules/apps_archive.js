@@ -4,7 +4,7 @@ import { ico, esc } from './icons.js';
 import { loadConfig, loadPhoneState, savePhoneState, getPhoneStateRev, getCachedImageUrl, upsertCharacterArchive, isNonCharacterName } from './storage.js';
 import { readMvuVars, writeMvuVars, removeMvuCharacter, getMvuRev } from './mvu.js';
 import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
-import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, sanitizeNai45Tags, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton, mergeFaceHairWithPriority, parseFaceHairStructuredFields } from './worldbook.js';
+import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, sanitizeNai45Tags, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton, mergeFaceHairWithPriority, parseFaceHairStructuredFields, detectCharGenderMode } from './worldbook.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
 
@@ -148,9 +148,12 @@ export function batchRefreshCharacterNaiPrompts(targetChars = []) {
   let updated = 0;
   for (const ch of list) {
     if (!ch || !ch.name) continue;
-    const base = ch.naiPrompt || buildCharacterNaiFromWorldbook(ch);
+    const gMode = detectCharGenderMode(ch);
+    const base = (gMode === 'femboy' && ch.naiPrompt && /\b1girl\b|japanese anime woman/i.test(ch.naiPrompt))
+      ? buildCharacterNaiFromWorldbook(ch)
+      : (ch.naiPrompt || buildCharacterNaiFromWorldbook(ch));
     const fixed = ensureCrossoverTagInPrompt(
-      applyRaceWeightsToPrompt(base, `${ch.raceLabel || ''} ${ch.faceHair || ''}`, ch.name),
+      applyRaceWeightsToPrompt(base, `${ch.raceLabel || ''} ${ch.faceHair || ''}`, ch.name, gMode),
       ch.name
     );
     const prev = st.characterArchive[ch.name] || { name: ch.name, photoIds: [] };
@@ -517,7 +520,12 @@ export function collectUnifiedCharacters() {
       }
       mergedChar.hasUserOverrides = Object.values(ov).some(v => v !== undefined && v !== null && String(v).trim() !== '');
     }
-    const baseNai = (ov && ov.naiPrompt) ? ov.naiPrompt : (mergedChar.naiPrompt || buildCharacterNaiFromWorldbook(mergedChar));
+    const gMode = detectCharGenderMode(mergedChar);
+    mergedChar.genderMode = gMode;
+    let baseNai = (ov && ov.naiPrompt) ? ov.naiPrompt : (mergedChar.naiPrompt || buildCharacterNaiFromWorldbook(mergedChar));
+    if (gMode === 'femboy' && !(ov && ov.naiPrompt) && /\b1girl\b|japanese anime woman/i.test(baseNai)) {
+      baseNai = buildCharacterNaiFromWorldbook(mergedChar);
+    }
     mergedChar.naiPrompt = ensureCrossoverTagInPrompt(baseNai, mergedChar.name);
     return mergedChar;
   }).sort((a, b) => {
@@ -692,7 +700,7 @@ export function renderArchiveApp(ui) {
             </div>
           </div>
           <input class="dp-input" id="dp-char-nai-note" value="${esc(ui.charNaiNote || '')}" placeholder="可选：给API的重写要求（如：图书馆逆光全身、冷傲俯视、私密卧室坐姿...）" style="margin-bottom:6px;font-family:sans-serif;font-size:11px">
-          <textarea class="dp-textarea" id="dp-char-nai-prompt" style="min-height:84px;font-family:monospace;font-size:11px;color:#bae6fd" placeholder="可自由编辑 NovelAI V4.5 英文标签；点「API按设定重写N5词」可彻底丢弃旧模板重新生成">${esc(ch.naiPrompt || applyRaceWeightsToPrompt('1girl, solo, very aesthetic, masterpiece, no text, anime style, voluptuous body, stockings, elbow gloves', `${ch.raceLabel || ''} ${ch.skin || ''}`))}</textarea>
+          <textarea class="dp-textarea" id="dp-char-nai-prompt" style="min-height:84px;font-family:monospace;font-size:11px;color:#bae6fd" placeholder="可自由编辑 NovelAI V4.5 英文标签；点「API按设定重写N5词」可彻底丢弃旧模板重新生成">${esc(ch.naiPrompt || buildCharacterNaiFromWorldbook(ch))}</textarea>
           ${renderPromptLabHtml({ targetId: 'dp-char-nai-prompt', charName: ch.name, raceText: `${ch.raceLabel || ''} ${ch.faceHair || ''}`, poseSys: ui.labPoseSys, outfitCat: ui.labOutfitCat })}
         </div>
 
@@ -912,6 +920,77 @@ export async function saveCharacterManualEdits(name, patch = {}, syncToMvu = fal
     userOverrides: nextOverrides,
     _preOverrideBackup: backup
   });
+
+  // Two-way sync: automatically mirror manual edits back into 机密档案 (暗网情报库) & 暗网委托 so Archive and Intel stay 100% unified!
+  try {
+    const sdNow = readMvuVars().stat_data;
+    const hasCoreIntel = !!(sdNow?.暗网情报库 && sdNow.暗网情报库[nm]);
+    const hasRelIntel = Object.values(sdNow?.暗网情报库 || {}).some(e => Array.isArray(e?.相关人员档案) && e.相关人员档案.some(rp => rp && rp.姓名 === nm));
+    const hasBounty = Object.values(sdNow?.暗网委托 || {}).some(t => t && (t.目标 === nm || (Array.isArray(t.相关人员档案) && t.相关人员档案.some(rp => rp && rp.姓名 === nm))));
+    if (hasCoreIntel || hasRelIntel || hasBounty) {
+      await writeMvuVars((d) => {
+        if (d.暗网情报库 && d.暗网情报库[nm]) {
+          const e = d.暗网情报库[nm];
+          if (cleanPatch.age !== undefined) e.年龄 = cleanPatch.age;
+          if (cleanPatch.rank !== undefined) e.魔导阶级 = cleanPatch.rank;
+          if (cleanPatch.role !== undefined) e.具体职业 = cleanPatch.role;
+          if (cleanPatch.raceLabel !== undefined) e.血统人种 = cleanPatch.raceLabel;
+          if (cleanPatch.body !== undefined) e.身材体型 = cleanPatch.body;
+          if (cleanPatch.will !== undefined) e.意志等级 = cleanPatch.will;
+          if (cleanPatch.personality !== undefined) e.性格 = cleanPatch.personality;
+          if (cleanPatch.faceHair !== undefined) e.五官肌发 = cleanPatch.faceHair;
+          if (cleanPatch.outfit !== undefined) e.日常穿搭 = cleanPatch.outfit;
+          if (cleanPatch.meiki5d !== undefined) e.五维预备名器 = cleanPatch.meiki5d;
+          if (cleanPatch.routine !== undefined) {
+            const parts = cleanPatch.routine.split(/[｜|]/);
+            e.偶遇地点 = (parts[0] || '').trim();
+            if (parts.length > 1) e.常去原因 = parts.slice(1).join('｜').trim();
+          }
+          if (cleanPatch.weakness !== undefined) e.隐秘弱点与背景 = cleanPatch.weakness;
+          if (cleanPatch.naiPrompt !== undefined) e.生图英文提示词 = cleanPatch.naiPrompt;
+          if (cleanPatch.rawYaml !== undefined) e.YAML设定 = cleanPatch.rawYaml;
+        }
+        const syncRelArr = (arr) => {
+          if (!Array.isArray(arr)) return;
+          for (const rp of arr) {
+            if (!rp || rp.姓名 !== nm) continue;
+            if (cleanPatch.age !== undefined) rp.年龄 = cleanPatch.age;
+            if (cleanPatch.rank !== undefined) rp.魔导阶级 = cleanPatch.rank;
+            if (cleanPatch.role !== undefined) rp.身份职业 = cleanPatch.role;
+            if (cleanPatch.raceLabel !== undefined) rp.血统人种 = cleanPatch.raceLabel;
+            if (cleanPatch.body !== undefined) rp.身材体型 = cleanPatch.body;
+            if (cleanPatch.will !== undefined) rp.意志等级 = cleanPatch.will;
+            if (cleanPatch.personality !== undefined) rp.性格特点 = cleanPatch.personality;
+            if (cleanPatch.faceHair !== undefined) rp.五官肌发 = cleanPatch.faceHair;
+            if (cleanPatch.outfit !== undefined) rp.日常穿搭 = cleanPatch.outfit;
+            if (cleanPatch.meiki5d !== undefined) rp.五维预备名器 = cleanPatch.meiki5d;
+            if (cleanPatch.weakness !== undefined) rp.隐秘弱点 = cleanPatch.weakness;
+            if (cleanPatch.naiPrompt !== undefined) rp.生图提示词 = cleanPatch.naiPrompt;
+          }
+        };
+        for (const e of Object.values(d.暗网情报库 || {})) syncRelArr(e?.相关人员档案);
+        for (const t of Object.values(d.暗网委托 || {})) {
+          if (!t) continue;
+          if (t.目标 === nm && t.目标档案) {
+            const p = t.目标档案;
+            if (cleanPatch.rank !== undefined) { t.魔导阶级 = cleanPatch.rank; p.魔导阶级 = cleanPatch.rank; }
+            if (cleanPatch.role !== undefined) p.身份职业 = cleanPatch.role;
+            if (cleanPatch.raceLabel !== undefined) p.血统人种 = cleanPatch.raceLabel;
+            if (cleanPatch.body !== undefined) p.身材体型 = cleanPatch.body;
+            if (cleanPatch.will !== undefined) p.意志等级 = cleanPatch.will;
+            if (cleanPatch.personality !== undefined) p.性格 = cleanPatch.personality;
+            if (cleanPatch.faceHair !== undefined) p.五官肌发 = cleanPatch.faceHair;
+            if (cleanPatch.outfit !== undefined) p.日常穿搭 = cleanPatch.outfit;
+            if (cleanPatch.meiki5d !== undefined) p.五维预备名器 = cleanPatch.meiki5d;
+            if (cleanPatch.weakness !== undefined) p.隐秘弱点与背景 = cleanPatch.weakness;
+            if (cleanPatch.naiPrompt !== undefined) p.生图英文提示词 = cleanPatch.naiPrompt;
+          }
+          syncRelArr(t.相关人员档案);
+        }
+      });
+    }
+  } catch {}
+
   _unifiedCharCache = { key: '', list: [] };
   let syncedMvu = false;
   if (syncToMvu) {
@@ -1272,37 +1351,42 @@ export async function apiBatchGenerateNai5Tags(candidates = [], opts = 10) {
   const updatedNames = [];
   for (let start = 0; start < targets.length; start += 10) {
     const batch = targets.slice(start, start + 10);
-    const payload = batch.map((ch, idx) => ({
-      序号: idx + 1,
-      姓名: ch.name,
-      同人原著词: findCrossoverCharTag(ch.name) || '',
-      年龄: ch.age || '',
-      魔导阶级: ch.rank || '',
-      血统人种: ch.raceLabel || '本土和风系',
-      肤色: ch.skin || '',
-      身份与职务: [ch.role, ch.combatClass, ch.socialJob, ch.origin, ch.familyName].filter(Boolean).join(' ｜ '),
-      身材体型: ch.body || [ch.heightCm ? `${ch.heightCm}cm` : '', ch.bwh || '', ch.cup ? `${ch.cup}杯` : ''].filter(Boolean).join(' '),
-      五官肌发: ch.faceHair || '',
-      日常穿搭: ch.outfit || '',
-      性格气质: ch.personality || '',
-      日常作息与场景: ch.routine || '',
-      隐秘弱点与背景: [ch.weakness, ch.mvuExtra, ch.rawYaml ? ch.rawYaml.slice(0, 320) : ''].filter(Boolean).join(' ｜ ')
-    }));
+    const payload = batch.map((ch, idx) => {
+      const gMode = detectCharGenderMode(ch);
+      return {
+        序号: idx + 1,
+        姓名: ch.name,
+        性别类型: gMode === 'femboy' ? '男娘/伪娘(1boy, otokonoko, femboy, crossdressing, feminine boy — 严禁1girl/woman)' : (gMode === 'male' ? '男性(1boy)' : '女性(1girl)'),
+        同人原著词: findCrossoverCharTag(ch.name) || '',
+        年龄: ch.age || '',
+        魔导阶级: ch.rank || '',
+        血统人种: ch.raceLabel || '本土和风系',
+        肤色: ch.skin || '',
+        身份与职务: [ch.role, ch.combatClass, ch.socialJob, ch.origin, ch.familyName].filter(Boolean).join(' ｜ '),
+        身材体型: ch.body || [ch.heightCm ? `${ch.heightCm}cm` : '', ch.bwh || '', ch.cup ? `${ch.cup}杯` : ''].filter(Boolean).join(' '),
+        五官肌发: ch.faceHair || '',
+        日常穿搭: ch.outfit || '',
+        性格气质: ch.personality || '',
+        日常作息与场景: ch.routine || '',
+        隐秘弱点与背景: [ch.weakness, ch.mvuExtra, ch.rawYaml ? ch.rawYaml.slice(0, 320) : ''].filter(Boolean).join(' ｜ ')
+      };
+    });
 
     const sys = `你是 NovelAI Diffusion V4.5 / V5 (N5) 顶级视觉总监与角色提示词大师！
-请彻底阅读下面【${batch.length} 位女性角色完整人设档案】，针对每一位角色的独立资料，从零构思、编写截然不同、极具个人魅力与专属画面感的 N5 提示词！
+请彻底阅读下面【${batch.length} 位角色完整人设档案】，针对每一位角色的独立资料，从零构思、编写截然不同、极具个人魅力与专属画面感的 N5 提示词！
 
 【核心要求——严禁套用模板】
-1. 彻底看资料重新创作：绝对禁止对不同角色复用相同句式、相同光影或相同站姿，更禁止只替换衣服词！必须根据每位角色各自的年龄、职业/学段身份、性格四维（冷傲/病娇/元气/慵懒/魅惑等）、发色发型瞳色记忆点、身材比例、服装质感、常去场所与隐秘反差，量身定制：
+1. 彻底看资料重新创作：绝对禁止对不同角色复用相同句式、相同光影或相同站姿，更禁止只替换衣服词！必须根据每位角色各自的性别类型、年龄、职业/学段身份、性格四维（冷傲/病娇/元气/慵懒/魅惑等）、发色发型瞳色记忆点、身材比例、服装质感、常去场所与隐秘反差，量身定制：
    - 专属构图与机位（如 cowboy shot, full body, low angle, dynamic angle, over-the-shoulder 等，因人而异，不要千篇一律）；
-   - 专属肢体动作与神态（按性格驱动：例如学生会风纪委员冷眼扶眼镜单手按剑/教官靠在实战场栏杆/大小姐优雅提裙坐沙发/体育生训练后微汗叉腰/腹黑千金慵懒回眸轻笑等）；
-   - 专属场景背景与光影气氛（学院长廊、夕阳天台、奢华真丝闺房、战术练武场、暗调吧台、图书馆窗边等，严格契合她的身份与作息）；
-   - 精准外貌特征（忠实把她的发色、发型、瞳色、泪痣/虎牙/耳饰等细节、正确肤色与体型曲线、真实衣着袜履手套写成准确 Danbooru 标签，不遗漏也不乱串色）。
-2. N5 规范：
-   - 必须以 1girl, solo, very aesthetic, masterpiece, no text, 开头；
+   - 专属肢体动作与神态（按性格驱动）；
+   - 专属场景背景与光影气氛（严格契合角色身份与作息）；
+   - 精准外貌特征（忠实把发色、发型、瞳色、泪痣/虎牙/耳饰等细节、正确肤色与体型曲线、真实衣着袜履手套写成准确 Danbooru 标签，不遗漏也不乱串色）。
+2. N5 规范（严格区分女性与男娘/伪娘）：
+   - 女性角色：以 1girl, solo, very aesthetic, masterpiece, no text, 开头；
+   - **男娘/伪娘角色**：必须以 1boy, solo, otokonoko, femboy, crossdressing, feminine boy, very aesthetic, masterpiece, no text, 开头，**严禁出现 1girl / woman / female / japanese anime woman / milf / no bra**，人种请写 japanese anime boy / androgynous feminine features！
    - 若输入给了非空的 同人原著词，紧接其后放在前排；
    - 仅当角色血统/肤色为欧美/北欧/斯拉夫/拉美/黑皮/混血时使用对应 1.35::...:: 人种权重，本土东亚角色按真实肤色描写即可，勿硬塞欧美标签；
-   - 全英文小写为主，词间一律用空格（严禁下划线 _），逗号分隔；后半段用生动自然的英文短句刻画她的神情、姿态、织物光泽与空气感（每位角色的自然语言描述必须完全原创且互相区分！）。${customNote ? `\n【用户本次指定方向/额外要求（务必融入画面构思）】\n${customNote}` : ''}
+   - 全英文小写为主，词间一律用空格（严禁下划线 _），逗号分隔；后半段用生动自然的英文短句刻画神情、姿态、织物光泽与空气感（每位角色的自然语言描述必须完全原创且互相区分！）。${customNote ? `\n【用户本次指定方向/额外要求（务必融入画面构思）】\n${customNote}` : ''}
 3. 严禁输出多余解释，严格返回单个合法 JSON 对象：
 {"结果":[{"姓名":"与输入完全一致","prompt":"完整英文N5提示词"}]}`;
 
@@ -1319,7 +1403,8 @@ export async function apiBatchGenerateNai5Tags(candidates = [], opts = 10) {
       if (!matched) continue;
       const rawPrompt = String(row.prompt || row.提示词 || row.naiPrompt || '').trim();
       if (!rawPrompt) continue;
-      const weighted = applyRaceWeightsToPrompt(rawPrompt, `${matched.raceLabel || ''} ${matched.skin || ''}`, matched.name);
+      const gMode = detectCharGenderMode(matched);
+      const weighted = applyRaceWeightsToPrompt(rawPrompt, `${matched.raceLabel || ''} ${matched.skin || ''}`, matched.name, gMode);
       const finalPrompt = ensureCrossoverTagInPrompt(weighted, matched.name);
       await syncCharacterNaiEverywhere(matched.name, finalPrompt, {
         asOverride: true,

@@ -10,6 +10,7 @@ import { callDarknetLLM, streamDarknetLLM } from './llm.js';
 import { enqueueChatu8Job, generateViaChatu8, detectChatu8Status, getChatu8ActivePresetInfo, listChatu8Presets, switchChatu8ActivePreset } from './chatu8.js';
 import { collectUnifiedCharacters } from './apps_archive.js';
 import { getDeduceModeState } from './apps_extra.js';
+import { detectCharGenderMode } from './worldbook.js';
 
 export const COMIC_STYLES = {
   chatu8_current: {
@@ -99,6 +100,7 @@ export function getComicDraft(stArg = null) {
     formatMode: fmt,
     ctxCount: safeCtx,
     selectedChars: Array.isArray(d.selectedChars) ? d.selectedChars.filter(Boolean) : [],
+    excludedChars: Array.isArray(d.excludedChars) ? d.excludedChars.filter(Boolean) : [],
     selectedAiFloors: Array.isArray(d.selectedAiFloors) ? d.selectedAiFloors.map(Number).filter(n => Number.isInteger(n) && n >= 1) : [],
     activeEpisodeId: String(d.activeEpisodeId || ''),
     customPos: String(d.customPos || ''),
@@ -197,7 +199,7 @@ function applyAiTurnsToComicDraft(pickedTurns, extraPatch = {}) {
   const detected = matchComicCharsInText(allChars, script).slice(0, 16);
   const nextChars = detected.length ? detected : (draft.selectedChars || []);
   const selectedAiFloors = ordered.map(t => t.floor);
-  saveComicDraft({ script, selectedChars: nextChars, selectedAiFloors, ...extraPatch });
+  saveComicDraft({ script, selectedChars: nextChars, excludedChars: [], selectedAiFloors, ...extraPatch });
   return { count: ordered.length, totalChars: script.length, detected, floors: selectedAiFloors };
 }
 
@@ -245,7 +247,8 @@ export function importDeduceStageToComic(mode, idx) {
 
   saveComicDraft({
     script,
-    selectedChars: detected.length ? detected : getComicDraft(st).selectedChars
+    selectedChars: detected.length ? detected : getComicDraft(st).selectedChars,
+    excludedChars: []
   });
   return { stageName: seg.阶段名 || ('第' + (Number(idx) + 1) + '幕'), detected };
 }
@@ -819,16 +822,34 @@ export function formatMvuLiveOutfit(ap = {}, m = null, fallbackOutfit = '') {
   return mvuJoined || validField(fallbackOutfit);
 }
 
+export function resolveEffectiveComicLockChars(draft, allChars, scriptText) {
+  const matchedList = matchComicCharsInText(allChars, scriptText);
+  const excludedSet = new Set(Array.isArray(draft?.excludedChars) ? draft.excludedChars : []);
+  const out = [];
+  const seen = new Set();
+  for (const nm of (Array.isArray(draft?.selectedChars) ? draft.selectedChars : [])) {
+    if (nm && !excludedSet.has(nm) && !seen.has(nm)) { seen.add(nm); out.push(nm); }
+  }
+  for (const nm of matchedList) {
+    if (nm && !excludedSet.has(nm) && !seen.has(nm)) { seen.add(nm); out.push(nm); }
+  }
+  return { matchedList, excludedSet, effectiveList: out, effectiveSet: seen };
+}
+
 export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftArg = null) {
   const draft = draftArg || getComicDraft();
   const allChars = collectUnifiedCharacters();
-  const picked = new Set(selectedChars || []);
-  for (const nm of matchComicCharsInText(allChars, scriptText)) picked.add(nm);
+  const { effectiveList } = resolveEffectiveComicLockChars(
+    { ...draft, selectedChars: Array.isArray(selectedChars) ? selectedChars : draft.selectedChars },
+    allChars,
+    scriptText
+  );
   const locks = [];
-  for (const name of [...picked].slice(0, 12)) {
+  for (const name of effectiveList.slice(0, 12)) {
     const ch = allChars.find(x => x && x.name === name);
     const m = sd?.魔导士?.[name] || null;
     const ap = (m && m.外观 && typeof m.外观 === 'object') ? m.外观 : {};
+    const genderMode = detectCharGenderMode(ch || m || name);
     const fhFields = (ch?.faceHairFields && typeof ch.faceHairFields === 'object') ? ch.faceHairFields : {};
     const apObj = (ch?.appearanceObj && typeof ch.appearanceObj === 'object') ? ch.appearanceObj : {};
     const custom = String(draft.charLocks?.[name] || '').trim();
@@ -854,26 +875,31 @@ export function buildCharConsistencyLocks(selectedChars, scriptText, sd, draftAr
     const signature = [...new Set([validField(ap.记忆点), validField(fhFields.memory), ...accMatches].filter(Boolean))].slice(0, 4).join(' · ');
 
     const isLightHair = LIGHT_HAIR_COLORS.has(hairCol);
-    const pubicTag = draft.rating === 'nsfw'
+    const pubicTag = (draft.rating === 'nsfw' && genderMode === 'female')
       ? (draft.color === 'mono'
         ? (isLightHair ? 'excessive light pubic hair, thick light pubic hair' : 'excessive dark pubic hair, thick dark pubic hair')
         : (hairCol ? `excessive ${hairCol} pubic hair, thick ${hairCol} pubic hair, ${hairCol} pubic hair peeking out from panties` : 'excessive pubic hair matching her base hair color, thick pubic hair, pubic hair peeking out from panties'))
       : '';
     const liveOutfit = formatMvuLiveOutfit(ap, m, ch?.outfit);
-    locks.push({ name, hairColorZh, hairCol, craftZh, craftEn, hairStyle, eyeDesc, signature, pubicTag, liveOutfit, custom });
+    locks.push({ name, genderMode, hairColorZh, hairCol, craftZh, craftEn, hairStyle, eyeDesc, signature, pubicTag, liveOutfit, custom });
   }
   return locks;
 }
 
-function buildComicCharContext(selectedChars, scriptText, sd) {
+function buildComicCharContext(selectedChars, scriptText, sd, draftArg = null) {
   const allChars = collectUnifiedCharacters();
-  const pickedNames = new Set(selectedChars || []);
-  for (const nm of matchComicCharsInText(allChars, scriptText)) pickedNames.add(nm);
+  const draft = draftArg || getComicDraft();
+  const { effectiveList } = resolveEffectiveComicLockChars(
+    { ...draft, selectedChars: Array.isArray(selectedChars) ? selectedChars : draft.selectedChars },
+    allChars,
+    scriptText
+  );
   const blocks = [];
-  for (const name of [...pickedNames].slice(0, 12)) {
+  for (const name of effectiveList.slice(0, 12)) {
     const ch = allChars.find(x => x && x.name === name);
     const m = sd?.魔导士?.[name] || null;
-    const parts = ['### 角色：' + name];
+    const gMode = detectCharGenderMode(ch || m || name);
+    const parts = ['### 角色：' + name + (gMode === 'femboy' ? '【男娘/伪娘：必须用 1boy, otokonoko, femboy, crossdressing, feminine boy，严禁用 1girl/woman】' : (gMode === 'male' ? '【男性：1boy】' : ''))];
     if (ch) {
       if (ch.raceLabel || ch.origin) parts.push('人种血统：' + (ch.raceLabel || ch.origin));
       if (ch.age || ch.role) parts.push('身份年龄：' + (ch.age || '') + ' ' + (ch.role || ''));
@@ -929,10 +955,12 @@ export async function apiGenerateComicPlan({ autoImage = false, onProgress = nul
     ? '【对白语言：日文】所有 Text: 原文翻译或写成自然日文漫画台词与拟音，使用 縦書き。严禁把任何英文画格说明写入 Text:。'
     : '【对白语言：简体中文】所有 Text: 必须且只能是精炼纯简体中文（每个气泡/旁白框≤18字，长句拆成多句），使用 縦書き（旁白/屏幕字可用 横書き）。严禁在 Text: 内夹杂任何英文词、layout说明或 speech bubble 字样！';
 
-  const charCtx = buildComicCharContext(draft.selectedChars, script, sd);
+  const charCtx = buildComicCharContext(draft.selectedChars, script, sd, draft);
   const charLocks = draft.charLockEnabled ? buildCharConsistencyLocks(draft.selectedChars, script, sd, draft) : [];
   const lockBlock = charLocks.length ? ('\n【角色定妆一致性锁（发色/挑染渐变工艺/发型/发饰眼镜/瞳色/同色阴毛全话跨页严禁飘移；衣着优先以本轮正文描写为准，正文未提时沿用MVU衣着）】\n' + charLocks.map(l => {
     const parts = [`- ${l.name}`];
+    if (l.genderMode === 'femboy') parts.push('性别锁定:男娘/伪娘(1boy, otokonoko, femboy, crossdressing, feminine boy，严禁1girl/woman)');
+    else if (l.genderMode === 'male') parts.push('性别锁定:男性(1boy)');
     if (l.hairCol || l.hairColorZh) parts.push(`锁定主发色:${l.hairColorZh ? l.hairColorZh + '/' : ''}${l.hairCol ? l.hairCol + ' hair' : ''}`);
     if (l.craftZh) parts.push(`锁定发色工艺(必画):${l.craftZh}${l.craftEn ? ' (' + l.craftEn + ')' : ''}`);
     if (l.hairStyle) parts.push(`锁定发型(全话一致):${l.hairStyle}`);
@@ -1367,16 +1395,15 @@ export function renderComicApp(ui) {
   const c8List = listChatu8Presets();
   const curPresetMeta = resolveCurrentComicPresetMeta(draft);
   const allChars = collectUnifiedCharacters();
-  const matchedList = matchComicCharsInText(allChars, draft.script);
+  const { matchedList, effectiveList, effectiveSet } = resolveEffectiveComicLockChars(draft, allChars, draft.script);
   const matchedInScriptSet = new Set(matchedList);
-  const selectedSet = new Set(draft.selectedChars || []);
   const charSearch = String(ui.comicCharSearch || '').trim().toLowerCase();
   const tierOf = (c) => {
-    const sel = selectedSet.has(c.name);
+    const locked = effectiveSet.has(c.name);
     const mat = matchedInScriptSet.has(c.name);
-    if (sel && mat) return 0;
-    if (mat) return 1;
-    if (sel) return 2;
+    if (locked && mat) return 0;
+    if (locked) return 1;
+    if (mat) return 2;
     if (c.isMvuLive) return 3;
     return 4;
   };
@@ -1569,19 +1596,19 @@ export function renderComicApp(ui) {
 
               <div class="dp-field" style="margin-top:8px">
                 <div class="dp-row" style="justify-content:space-between;margin-bottom:4px;gap:6px;flex-wrap:wrap">
-                  <span class="dp-label" style="margin:0">角色定妆一致性锁（已选 ${draft.selectedChars.length} 人 · 正文命中 ${matchedList.length} 人）</span>
+                  <span class="dp-label" style="margin:0">角色定妆锁（当前生效 ${effectiveList.length} 人 · 正文提及 ${matchedList.length} 人；红=已锁定，灰/绿框=未锁）</span>
                   <div class="dp-row" style="gap:5px">
-                    ${matchedList.length ? `<button type="button" class="dp-btn emerald sm" data-act="comic-sync-matched-chars" title="将已选角色同步为当前正文命中的全部角色">${ico('refresh')}同步正文命中(${matchedList.length})</button>` : ''}
-                    ${draft.selectedChars.length ? `<button type="button" class="dp-btn sm" data-act="comic-clear-chars">清空已选</button>` : ''}
+                    ${matchedList.length ? `<button type="button" class="dp-btn emerald sm" data-act="comic-sync-matched-chars" title="一键锁定当前台本正文中提及的全部角色">${ico('refresh')}锁定全部正文角色(${matchedList.length})</button>` : ''}
+                    ${effectiveList.length ? `<button type="button" class="dp-btn sm" data-act="comic-clear-chars">全部取消锁定</button>` : ''}
                     <label class="dp-row" style="gap:4px;font-size:11px;color:#a7f3d0;cursor:pointer"><input type="checkbox" id="dp-comic-charlock-on" ${draft.charLockEnabled ? 'checked' : ''}> 锁发色+挑染工艺+发型+同色阴毛</label>
                   </div>
                 </div>
-                <input class="dp-input" id="dp-comic-char-q" value="${esc(ui.comicCharSearch || '')}" placeholder="搜索档案角色名（已命中的正文角色与已选角色永远置顶显示）..." style="margin-bottom:5px;padding:5px 8px;font-size:11.5px">
+                <input class="dp-input" id="dp-comic-char-q" value="${esc(ui.comicCharSearch || '')}" placeholder="搜索档案角色名（点击角色名可锁定 / 取消锁定；正文提及角色会标「正文提及」）..." style="margin-bottom:5px;padding:5px 8px;font-size:11.5px">
                 <div class="dp-comic-char-chips">
                   ${shownChars.map(c => {
-                    const active = selectedSet.has(c.name);
+                    const active = effectiveSet.has(c.name);
                     const matched = matchedInScriptSet.has(c.name);
-                    return '<button type="button" class="dp-chip ' + (active ? 'active ' : '') + (matched ? 'matched' : '') + '" data-act="comic-toggle-char" data-name="' + esc(c.name) + '" title="' + (matched ? '当前台本正文已命中此角色' : '档案候选角色') + '">' + esc(c.name) + (matched ? ' ·命中' : '') + '</button>';
+                    return '<button type="button" class="dp-chip ' + (active ? 'active ' : '') + (matched ? 'matched' : '') + '" data-act="comic-toggle-char" data-name="' + esc(c.name) + '" title="' + (active ? '已加入本次定妆锁（点击取消锁定）' : (matched ? '台本正文提到了该角色，当前已被你排除（点击重新锁定）' : '点击加入本次定妆锁')) + '">' + esc(c.name) + (matched ? ' ·正文' : '') + '</button>';
                   }).join('')}
                 </div>
                 ${draft.charLockEnabled && previewLocks.length ? `
