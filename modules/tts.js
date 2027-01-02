@@ -669,30 +669,35 @@ function getStCsrfHeaders() {
   return {};
 }
 
-async function fetchFishWithProxyMode(targetUrl, init, proxyMode, fetcher = fetch) {
-  const u = new URL(targetUrl);
-  const mode = proxyMode || 'auto';
-  const proxyUrl = '/proxy/' + targetUrl;
+async function fetchViaStProxy(targetUrl, init, fetcher) {
   const makeProxyInit = () => ({
     ...init,
     headers: { ...getStCsrfHeaders(), ...(init.headers || {}) }
   });
+  const encodedUrl = '/proxy/' + encodeURIComponent(targetUrl);
+  const res = await fetcher(encodedUrl, makeProxyInit());
+  if (res.status === 404 && targetUrl.includes('?')) {
+    // Some reverse proxies reject %2F in paths; preserve '/' while encoding query delimiters so Express :url(*) keeps full query
+    const querySafeUrl = '/proxy/' + targetUrl.replace(/\?/g, '%3F').replace(/&/g, '%26').replace(/#/g, '%23');
+    return fetcher(querySafeUrl, makeProxyInit());
+  }
+  return res;
+}
 
+async function fetchFishWithProxyMode(targetUrl, init, proxyMode, fetcher = fetch) {
+  const mode = proxyMode || 'auto';
   if (mode === 'proxy') {
-    return fetcher(proxyUrl, makeProxyInit());
+    return fetchViaStProxy(targetUrl, init, fetcher);
   }
   if (mode === 'direct') {
     return fetcher(targetUrl, init);
   }
-  // auto: official api.fish.audio has no browser CORS headers, so use /proxy/ first; custom relays try direct first then /proxy/
-  if (u.hostname === 'api.fish.audio') {
-    return fetcher(proxyUrl, makeProxyInit());
-  }
+  // auto: try direct CORS first (api.fish.audio supports CORS and preserves all query params), fallback to ST /proxy/
   try {
     return await fetcher(targetUrl, init);
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
-    return fetcher(proxyUrl, makeProxyInit());
+    return fetchViaStProxy(targetUrl, init, fetcher);
   }
 }
 
@@ -841,12 +846,12 @@ export async function fetchFishVoiceModels({
   const cfg = loadConfig();
   const f = cfg.fishTts || {};
   const key = String(apiKey ?? f.apiKey ?? '').trim();
-  if (!key) throw new Error('请先填写 Fish Audio API Key 再拉取音色列表');
   const base = normalizeFishBaseUrl(baseUrl ?? f.baseUrl);
+  if (selfOnly && !key) throw new Error('勾选「仅显示我创建的音色」时请先填写 Fish Audio API Key');
   const proxy = proxyMode || f.proxyMode || 'auto';
 
-  const requestOnce = async (useTitleLang) => {
-    const url = new URL('model', base);
+  const buildModelUrl = (targetBase, useTitleLang) => {
+    const url = new URL('model', targetBase);
     url.searchParams.set('page_size', String(Math.max(10, Math.min(100, Number(pageSize) || 100))));
     url.searchParams.set('page_number', String(Math.max(1, Number(page) || 1)));
     url.searchParams.set('sort_by', ['score', 'task_count', 'created_at'].includes(sortBy) ? sortBy : 'task_count');
@@ -860,11 +865,23 @@ export async function fetchFishVoiceModels({
     if (gender === 'female') url.searchParams.append('tag', 'female');
     else if (gender === 'male') url.searchParams.append('tag', 'male');
     if (selfOnly) url.searchParams.set('self', 'true');
+    return url.href;
+  };
 
-    const res = await fetchFishWithProxyMode(url.href, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${key}` }
-    }, proxy, fetcher);
+  const requestOnce = async (useTitleLang) => {
+    const reqUrl = buildModelUrl(base, useTitleLang);
+    const headers = key ? { Authorization: `Bearer ${key}` } : {};
+    let res = await fetchFishWithProxyMode(reqUrl, { method: 'GET', headers }, proxy, fetcher);
+
+    // If a relay key triggers 401 on public api.fish.audio/model, retry public query without Authorization
+    if (res.status === 401 && !selfOnly && base.hostname === 'api.fish.audio' && key) {
+      res = await fetchFishWithProxyMode(reqUrl, { method: 'GET', headers: {} }, proxy, fetcher);
+    }
+    // If a third-party TTS relay doesn't implement /model (404/405/501), fallback to official public model directory
+    if ((res.status === 404 || res.status === 405 || res.status === 501) && !selfOnly && base.hostname !== 'api.fish.audio') {
+      const pubUrl = buildModelUrl(new URL('https://api.fish.audio/'), useTitleLang);
+      res = await fetchFishWithProxyMode(pubUrl, { method: 'GET', headers: {} }, proxy, fetcher);
+    }
 
     if (!res.ok) {
       const errTxt = await res.text().catch(() => '');
@@ -910,11 +927,15 @@ export async function fetchFishVoiceModels({
     if (strictlyMatched.length) mapped = strictlyMatched;
   }
 
-  // Sort native language voices ahead of generic multilingual voices while preserving popularity/quality order
+  // Sort native language voices ahead of generic multilingual voices; when nativeOnly is enabled without a custom tag, filter out foreign-titled voices if enough native ones exist
   mapped.sort((a, b) => {
     if (a.isNativeLang !== b.isNativeLang) return a.isNativeLang ? -1 : 1;
     return 0;
   });
+  if (nativeOnly && !selfOnly && language && language !== 'all' && !String(tag || '').trim()) {
+    const nativeHits = mapped.filter(x => x.isNativeLang);
+    if (nativeHits.length >= 10) mapped = nativeHits;
+  }
 
   const total = Number(data?.total) || mapped.length;
   const hasMore = Boolean(data?.has_more) || (rawList.length >= Math.max(10, Math.min(100, Number(pageSize) || 100)));

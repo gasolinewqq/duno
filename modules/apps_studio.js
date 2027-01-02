@@ -807,7 +807,7 @@ export function renderSettingsApp(ui) {
           </div>
           <div class="dp-field" style="flex:1 1 140px"><span class="dp-label">代理通道</span>
             <select class="dp-select" id="dp-tts-proxy-mode">
-              <option value="auto" ${f.proxyMode === 'auto' ? 'selected' : ''}>智能（官方走/proxy/，中转直连）</option>
+              <option value="auto" ${f.proxyMode === 'auto' ? 'selected' : ''}>智能（直连CORS优先，失败自动走/proxy/）</option>
               <option value="proxy" ${f.proxyMode === 'proxy' ? 'selected' : ''}>强制酒馆 /proxy/</option>
               <option value="direct" ${f.proxyMode === 'direct' ? 'selected' : ''}>强制浏览器直连</option>
             </select>

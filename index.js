@@ -4670,14 +4670,16 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'tts-fetch-models') {
+  async function runFetchFishVoiceModels() {
     persistFishTtsFormInputs();
-    const lang = document.getElementById('dp-tts-search-lang')?.value || 'zh';
-    const tag = document.getElementById('dp-tts-search-tag')?.value || '';
-    const gender = document.getElementById('dp-tts-search-gender')?.value || 'all';
-    const sortBy = document.getElementById('dp-tts-search-sort')?.value || 'task_count';
-    const nativeOnly = document.getElementById('dp-tts-search-native') ? !!document.getElementById('dp-tts-search-native').checked : true;
-    const selfOnly = !!document.getElementById('dp-tts-search-self')?.checked;
+    const lang = document.getElementById('dp-tts-search-lang')?.value || ui.ttsModelSearchLang || 'zh';
+    const tag = document.getElementById('dp-tts-search-tag')?.value ?? ui.ttsModelSearchTag ?? '';
+    const gender = document.getElementById('dp-tts-search-gender')?.value || ui.ttsModelSearchGender || 'all';
+    const sortBy = document.getElementById('dp-tts-search-sort')?.value || ui.ttsModelSearchSort || 'task_count';
+    const nativeEl = document.getElementById('dp-tts-search-native');
+    const nativeOnly = nativeEl ? !!nativeEl.checked : (ui.ttsModelNativeOnly !== false);
+    const selfEl = document.getElementById('dp-tts-search-self');
+    const selfOnly = selfEl ? !!selfEl.checked : !!ui.ttsModelSelfOnly;
     ui.ttsModelSearchLang = lang;
     ui.ttsModelSearchTag = tag;
     ui.ttsModelSearchGender = gender;
@@ -4687,7 +4689,7 @@ async function handleAction(el) {
     await runBusy('正在从 Fish Audio 检索高质音色库...', async () => {
       const seen = new Map();
       let apiPage = 1;
-      let res = await fetchFishVoiceModels({ language: lang, tag, gender, sortBy, nativeOnly, selfOnly, page: apiPage, pageSize: 100 });
+      const res = await fetchFishVoiceModels({ language: lang, tag, gender, sortBy, nativeOnly, selfOnly, page: apiPage, pageSize: 100 });
       for (const it of (res.items || [])) seen.set(it.id, it);
       let hasMore = !!res.hasMore;
       const total = Number(res.total) || seen.size;
@@ -4704,6 +4706,10 @@ async function handleAction(el) {
       ui.ttsModelPage = 1;
       showToast(`已拉取 ${ui.ttsFetchedModels.length} 个 Fish 音色（每页显示 10 条，支持翻页）`);
     });
+  }
+
+  if (act === 'tts-fetch-models') {
+    await runFetchFishVoiceModels();
     return;
   }
   if (act === 'tts-models-prev') {
@@ -5834,10 +5840,22 @@ function mountDarkPhone() {
           if (inp) inp.value = (loadConfig().fishTts?.voices || {})[ui.ttsBindCharName] || '';
           return;
         }
-        if (t.id === 'dp-tts-search-gender') {
-          ui.ttsModelSearchGender = t.value || 'all';
-          ui.ttsModelPage = 1;
-          await renderScreen({ force: true });
+        if (
+          t.id === 'dp-tts-search-gender' || t.id === 'dp-tts-search-lang'
+          || t.id === 'dp-tts-search-sort' || t.id === 'dp-tts-search-native' || t.id === 'dp-tts-search-self'
+        ) {
+          if (t.id === 'dp-tts-search-gender') ui.ttsModelSearchGender = t.value || 'all';
+          else if (t.id === 'dp-tts-search-lang') ui.ttsModelSearchLang = t.value || 'zh';
+          else if (t.id === 'dp-tts-search-sort') ui.ttsModelSearchSort = t.value || 'task_count';
+          else if (t.id === 'dp-tts-search-native') ui.ttsModelNativeOnly = !!t.checked;
+          else if (t.id === 'dp-tts-search-self') ui.ttsModelSelfOnly = !!t.checked;
+          const tagEl = document.getElementById('dp-tts-search-tag');
+          if (tagEl) ui.ttsModelSearchTag = tagEl.value || '';
+          if (Array.isArray(ui.ttsFetchedModels) && ui.ttsFetchedModels.length > 0) {
+            await handleAction({ dataset: { act: 'tts-fetch-models' } });
+          } else {
+            ui.ttsModelPage = 1;
+          }
           return;
         }
         if (
