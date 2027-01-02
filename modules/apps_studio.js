@@ -848,10 +848,20 @@ export function renderSettingsApp(ui) {
           </div>
         </div>
         <div class="dp-row" style="gap:6px;align-items:flex-end">
-          <div class="dp-field" style="flex:1 1 180px;margin:0"><span class="dp-label">默认音色 ID（未单独绑定角色时兜底）</span><input class="dp-input" id="dp-tts-default-voice" value="${esc(f.defaultVoice)}" placeholder="从 fish.audio 复制或下方拉取音色 ID"></div>
-          <div class="dp-field" style="flex:0 0 90px;margin:0"><span class="dp-label">语速</span>
+          <div class="dp-field" style="flex:1 1 150px;margin:0"><span class="dp-label">默认音色 ID（未单独绑定角色时兜底）</span><input class="dp-input" id="dp-tts-default-voice" value="${esc(f.defaultVoice)}" placeholder="从 fish.audio 复制或下方拉取音色 ID"></div>
+          <div class="dp-field" style="flex:0 0 78px;margin:0"><span class="dp-label">语速</span>
             <select class="dp-select" id="dp-tts-speed">
               ${[0.75, 0.85, 0.95, 1.0, 1.05, 1.15, 1.25, 1.4].map(sp => `<option value="${sp}" ${Math.abs((Number(f.speed) || 1) - sp) < 0.02 ? 'selected' : ''}>${sp}×</option>`).join('')}
+            </select>
+          </div>
+          <div class="dp-field" style="flex:0 0 112px;margin:0"><span class="dp-label">情感张力/齁感</span>
+            <select class="dp-select" id="dp-tts-temp">
+              ${[
+                [0.70, '0.70 稳重自然'],
+                [0.80, '0.80 细腻动情'],
+                [0.88, '0.88 饱满浓烈★'],
+                [0.95, '0.95 极致张力']
+              ].map(([val, lbl]) => `<option value="${val}" ${Math.abs((Number(f.temperature) || 0.88) - val) < 0.03 ? 'selected' : ''}>${lbl}</option>`).join('')}
             </select>
           </div>
         </div>

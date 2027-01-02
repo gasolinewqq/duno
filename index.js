@@ -4603,6 +4603,8 @@ async function handleAction(el) {
     if (dvEl) f.defaultVoice = dvEl.value.trim();
     const spEl = document.getElementById('dp-tts-speed');
     if (spEl) f.speed = Math.max(0.5, Math.min(2.0, Number(spEl.value) || 1.0));
+    const tmpEl = document.getElementById('dp-tts-temp');
+    if (tmpEl) f.temperature = Math.max(0.5, Math.min(1.0, Number(tmpEl.value) || 0.88));
     const blkOnEl = document.getElementById('dp-tts-block-on');
     if (blkOnEl) f.blockEnabled = !!blkOnEl.checked;
     const blkTxtEl = document.getElementById('dp-tts-blocked-names');
