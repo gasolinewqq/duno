@@ -284,9 +284,12 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
     throw new Error('尚未配置浏览器直连 API 地址或模型名称！请打开【终端设置 → API & 破限】填写后保存。');
   }
 
-  abortActiveRequest();
+  const isolated = !!opts.isolatedAbort;
   const controller = new AbortController();
-  _activeAbort = controller;
+  if (!isolated) {
+    abortActiveRequest();
+    _activeAbort = controller;
+  }
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
@@ -322,7 +325,7 @@ export async function callDarknetLLM(systemOrMessages, userOrOpts = {}, maybeOpt
     if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
     throw new Error(explainApiError(err?.message || String(err), errMeta));
   } finally {
-    if (_activeAbort === controller) _activeAbort = null;
+    if (!isolated && _activeAbort === controller) _activeAbort = null;
   }
 }
 
@@ -341,9 +344,12 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
     throw new Error('尚未配置浏览器直连 API 地址或模型名称！请打开【终端设置 → API & 破限】填写后保存。');
   }
 
-  abortActiveRequest();
+  const isolated = !!opts.isolatedAbort;
   const controller = new AbortController();
-  _activeAbort = controller;
+  if (!isolated) {
+    abortActiveRequest();
+    _activeAbort = controller;
+  }
 
   const base = normalizeBaseUrl(cfg.apiUrl, !!cfg.rawUrlMode);
   const endpoint = base + '/chat/completions';
@@ -433,7 +439,7 @@ export async function streamDarknetLLM(systemOrMessages, userOrOpts = {}, onDelt
     if (err && err.name === 'AbortError') throw new Error('请求已由用户手动停止');
     throw new Error(explainApiError(err?.message || String(err), errMeta));
   } finally {
-    if (_activeAbort === controller) _activeAbort = null;
+    if (!isolated && _activeAbort === controller) _activeAbort = null;
   }
 }
 

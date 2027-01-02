@@ -1099,7 +1099,7 @@ export function renderWardrobeApp(ui) {
           <span class="dp-sub">当前显示 ${filteredItems.length}/${items.length} 套</span>
         </div>
         <div class="dp-tabs" style="margin-bottom:8px">
-          <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">${ico('wardrobe')} 仅看【${esc(targetName ? targetName.slice(-3) : '她')}】专属衣柜 (${charClosetCount})</button>
+          <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">${ico('wardrobe')} 仅看【${esc(targetName || '她')}】专属衣柜 (${charClosetCount})</button>
           <button class="dp-tab ${closetScope === 'all' ? 'active' : ''}" data-act="wd-closet-scope" data-val="all">${ico('bag')} 全部服装款式库 (${items.length})</button>
         </div>
         <div class="dp-sub" style="margin-bottom:7px;font-size:10.5px;color:#a7f3d0">✓ 独立隔离模式：每套服装的生图与绑定图均按<b>当前选中角色</b>单独保存，切到别的女孩时只看她自己的试穿图，绝不串图！</div>
@@ -1131,7 +1131,7 @@ export function renderWardrobeApp(ui) {
             <span class="dp-badge rose">${esc(it.style || '都会系')}</span>
             <span class="dp-badge gold">${esc(it.zone || '日常')}</span>
             ${it.category ? `<span class="dp-badge cyan">${esc(it.category)}</span>` : ''}
-            ${inCharCloset ? `<span class="dp-badge emerald">✓ ${esc(targetName.slice(-2))}衣柜</span>` : ''}
+            ${inCharCloset ? `<span class="dp-badge emerald">✓ ${esc(targetName)}衣柜</span>` : ''}
             ${inferItemSlot(it) !== 'outfit' ? `<span class="dp-badge emerald">${esc(WARDROBE_SLOTS.find(s => s.key === inferItemSlot(it))?.label || '单品')}</span>` : ''}
           </div>
           <div class="dp-card-title">${esc(it.title)}</div>
@@ -1139,7 +1139,7 @@ export function renderWardrobeApp(ui) {
           ${renderOutfitImageBox(it, targetName)}
           <div class="dp-body-txt" style="margin:6px 0 8px;font-size:12px">${esc(it.desc || '')}</div>
           <div class="dp-row" style="gap:5px">
-            <button class="dp-btn emerald sm" data-act="wd-equip" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('wardrobe')}给${esc(targetName ? targetName.slice(-2) : '她')}穿上</button>
+            <button class="dp-btn emerald sm" data-act="wd-equip" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('wardrobe')}给${esc(targetName || '她')}穿上</button>
             ${targetName ? `<button class="dp-btn sm" data-act="${inCharCloset ? 'wd-closet-remove' : 'wd-closet-add'}" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${inCharCloset ? '移出她衣柜' : '+收入她衣柜'}</button>` : ''}
             <button class="dp-btn primary sm" data-act="wd-preview-nai" data-id="${esc(it.id)}" data-name="${esc(targetName)}">${ico('image')}生图预览</button>
             <button class="dp-btn gold sm" data-act="wd-multiview-item" data-id="${esc(it.id)}" data-name="${esc(targetName)}">多视角3图</button>
@@ -1218,7 +1218,7 @@ export function renderWardrobeApp(ui) {
         </div>
 
         <div class="dp-row" style="margin-top:8px;gap:6px">
-          <button class="dp-btn emerald sm" data-act="wd-mix-equip" data-name="${esc(targetName)}">${ico('wardrobe')}混搭穿到${esc(targetName ? targetName.slice(-2) : '她')}身上</button>
+          <button class="dp-btn emerald sm" data-act="wd-mix-equip" data-name="${esc(targetName)}">${ico('wardrobe')}混搭穿到${esc(targetName || '她')}身上</button>
           <button class="dp-btn gold sm" data-act="wd-recalc-mix-nai" data-name="${esc(targetName)}">${ico('refresh')}本地重算</button>
           <button class="dp-btn primary sm" data-act="wd-mix-preview" data-name="${esc(targetName)}">${ico('image')}混搭生图</button>
           <button class="dp-btn gold sm" data-act="wd-mix-save">保存为新套装</button>
@@ -1258,7 +1258,7 @@ export function renderWardrobeApp(ui) {
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn emerald sm" data-act="wd-batch-nai">批量补全缺词 (${items.filter(x => !x.naiTags).length})</button>
           <button class="dp-btn gold sm" data-act="wd-retranslate-all">${ico('refresh')}重译全部服装词 (${items.length})</button>
-          <button class="dp-btn primary sm" data-act="wd-batch-img" data-name="${esc(targetName)}">为【${esc(targetName ? targetName.slice(-2) : '她')}】批量补全缺图 (最多8套 · 缺${items.filter(x => !getItemImages(x, targetName).length).length})</button>
+          <button class="dp-btn primary sm" data-act="wd-batch-img" data-name="${esc(targetName)}">为【${esc(targetName || '她')}】批量补全缺图 (最多8套 · 缺${items.filter(x => !getItemImages(x, targetName).length).length})</button>
         </div>
       </div>
 

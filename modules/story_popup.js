@@ -24,6 +24,21 @@ let _hooks = {};
 let _installed = false;
 let _suppressCtxUntil = 0;
 let _activeCtx = null; // { mesId, mesEl, paragraphText, fullText, primarySpeaker, speakers, lines, overrideSpeaker }
+const _extractingJobs = new Map(); // mesId -> { startedAt }
+
+function syncMesQuickBtnExtractingState(mesId) {
+  if (typeof document === 'undefined' || !Number.isFinite(mesId) || mesId < 0) return;
+  const mesEl = document.querySelector(`.mes[mesid="${mesId}"]`);
+  const btn = mesEl?.querySelector?.('.dp-mes-quick-btn');
+  if (!btn) return;
+  if (_extractingJobs.has(mesId)) {
+    btn.textContent = '⏳ 语音拆解中…';
+    btn.title = '正在后台拆解本楼正文台词并写入段落语音按钮（可正常浏览正文，完成后自动插入）';
+  } else {
+    btn.textContent = '📱 暗网';
+    btn.title = '打开 DarkPhone 正文快捷窗（正文生语音 / 正文生图 / 微信 / 档案，与三击完全不冲突）';
+  }
+}
 
 function isExcludedEl(target) {
   if (!target || target.nodeType !== 1) return false;
@@ -193,6 +208,7 @@ function renderPopupContents(bubble) {
 
   const directKey = `popup-para:${st.mesId}`;
   const directActive = playSt.uiKey === directKey && playSt.phase !== 'idle';
+  const isExtracting = _extractingJobs.has(st.mesId);
 
   bubble.innerHTML = `
     <div class="dp-sp-head">
@@ -223,7 +239,7 @@ function renderPopupContents(bubble) {
         <button type="button" class="dp-sp-btn primary" data-sp-act="read-para">
           ${directActive ? (playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '❚❚ 暂停朗读' : '▶ 继续朗读')) : '🔊 直接朗读这段'}
         </button>
-        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" title="过滤思考/计划后整楼拆解台词并写回 <Talk-Emo> 到对应正文段落下方">🤖 AI拆解嵌入正文语音</button>
+        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" ${isExtracting ? 'disabled' : ''} title="单次 API 整楼拆解并写回 <Talk-Emo> 到对应对话段落下方（后台运行，可随时关闭本弹窗）">${isExtracting ? '⏳ 后台拆解中（可关弹窗）…' : '🤖 AI拆解嵌入正文语音'}</button>
       </div>
     </div>
 
@@ -315,48 +331,58 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
       return;
     }
     if (act === 'ai-extract-voice') {
-      const origHtml = btn.innerHTML;
-      btn.disabled = true;
-      btn.innerHTML = '⏳ 整楼拆解中…';
-      try {
-        const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
-        const lines = await aiExtractDialogueFromParagraph(floorSource, _activeCtx.overrideSpeaker, {
-          onProgress: (cur, tot) => {
-            btn.innerHTML = tot > 1 ? `⏳ 拆解第 ${cur}/${tot} 段…` : '⏳ 整楼拆解中…';
-          }
-        });
-        if (!lines.length) {
-          _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
-        } else {
-          _activeCtx.lines = lines;
-          // Auto-enable Fish inline voice pills if user explicitly triggers embedding voices into story
-          const cfgNow = loadConfig();
-          if (cfgNow.fishTts && !cfgNow.fishTts.enabled) {
-            cfgNow.fishTts.enabled = true;
-            saveConfig(cfgNow);
-          }
-          let writeRes = null;
-          if (_activeCtx.mesId >= 0) {
-            try {
-              btn.innerHTML = '⏳ 写入对应段落…';
-              writeRes = await writeExtractedTalkEmoToMessage(_activeCtx.mesId, lines);
-            } catch (we) {
-              console.warn('[DarkPhone] writeExtractedTalkEmoToMessage error:', we);
+      // Snapshot context into local variables so closing the floating popup NEVER interrupts or crashes the background API job!
+      const targetMesId = _activeCtx.mesId;
+      const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
+      const overrideSpeaker = _activeCtx.overrideSpeaker;
+      if (_extractingJobs.has(targetMesId)) {
+        _hooks.onToast?.('本楼层正在后台拆解语音中，可先关闭弹窗，完成后自动插入正文…');
+        return;
+      }
+      _extractingJobs.set(targetMesId, { startedAt: Date.now() });
+      syncMesQuickBtnExtractingState(targetMesId);
+      renderPopupContents(bubble);
+      _hooks.onToast?.('已启动后台单次 API 整楼拆解语音（现在可以关闭弹窗，完成后按钮自动插到对应对话下方）…');
+
+      (async () => {
+        try {
+          const lines = await aiExtractDialogueFromParagraph(floorSource, overrideSpeaker);
+          if (!lines.length) {
+            _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
+          } else {
+            if (_activeCtx && _activeCtx.mesId === targetMesId) {
+              _activeCtx.lines = lines;
+            }
+            const cfgNow = loadConfig();
+            if (cfgNow.fishTts && !cfgNow.fishTts.enabled) {
+              cfgNow.fishTts.enabled = true;
+              saveConfig(cfgNow);
+            }
+            let writeRes = null;
+            if (targetMesId >= 0) {
+              try {
+                writeRes = await writeExtractedTalkEmoToMessage(targetMesId, lines);
+              } catch (we) {
+                console.warn('[DarkPhone] writeExtractedTalkEmoToMessage error:', we);
+              }
+            }
+            if (writeRes && writeRes.inserted > 0) {
+              _hooks.onToast?.(`✅ 本楼语音拆解完成！已将 ${lines.length} 句对白按钮插到对应对话段落下方（定位 ${writeRes.matchedCount}/${writeRes.inserted} 处）`);
+            } else {
+              _hooks.onToast?.(`✅ 本楼语音拆解完成，共 ${lines.length} 句纯正文对白！`);
             }
           }
-          if (writeRes && writeRes.inserted > 0) {
-            _hooks.onToast?.(`已整楼拆解 ${lines.length} 句对白并把语音按钮插到对应对话段落下方（精准定位 ${writeRes.matchedCount}/${writeRes.inserted} 处）！`);
-          } else {
-            _hooks.onToast?.(`已整楼拆解 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
+        } catch (err) {
+          _hooks.onToast?.(`AI 拆解本楼对白失败：${err?.message || err}`, true);
+        } finally {
+          _extractingJobs.delete(targetMesId);
+          syncMesQuickBtnExtractingState(targetMesId);
+          const liveBubble = document.getElementById('dp-story-popup');
+          if (liveBubble && _activeCtx && _activeCtx.mesId === targetMesId) {
+            renderPopupContents(liveBubble);
           }
         }
-      } catch (err) {
-        _hooks.onToast?.(`AI 拆解本楼对白失败：${err?.message || err}`, true);
-      } finally {
-        btn.disabled = false;
-        btn.innerHTML = origHtml;
-        if (_activeCtx) renderPopupContents(bubble);
-      }
+      })();
       return;
     }
     if (act === 'gen-image') {
@@ -408,12 +434,18 @@ export function refreshMessageQuickButtons() {
     if (mesEl.getAttribute('is_user') === 'true') continue;
     const targetHost = mesEl.querySelector('.mes_buttons') || mesEl.querySelector('.name_text')?.parentElement;
     if (!targetHost || targetHost.querySelector('.dp-mes-quick-btn')) continue;
+    const mesIdNum = Number(mesEl.getAttribute('mesid'));
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dp-mes-quick-btn';
     btn.dataset.dpNoTrigger = '1';
-    btn.title = '打开 DarkPhone 正文快捷窗（正文生语音 / 正文生图 / 微信 / 档案，与三击完全不冲突）';
-    btn.textContent = '📱 暗网';
+    if (_extractingJobs.has(mesIdNum)) {
+      btn.title = '正在后台拆解本楼正文台词并写入段落语音按钮（可正常浏览正文，完成后自动插入）';
+      btn.textContent = '⏳ 语音拆解中…';
+    } else {
+      btn.title = '打开 DarkPhone 正文快捷窗（正文生语音 / 正文生图 / 微信 / 档案，与三击完全不冲突）';
+      btn.textContent = '📱 暗网';
+    }
     targetHost.appendChild(btn);
   }
 }
