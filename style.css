@@ -2403,3 +2403,67 @@
   background: rgba(15, 23, 42, 0.56);
   border: 1px dashed rgba(125, 211, 252, 0.45);
 }
+.dp-wc-voice-bar.clickable {
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s, background 0.15s;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.dp-wc-voice-bar.clickable:hover {
+  border-color: rgba(244, 114, 182, 0.45);
+}
+.dp-wc-voice-bar.playing {
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(52, 211, 153, 0.16);
+}
+
+/* Fish Audio Story Dialogue Inline Click-to-Play Pills */
+.dp-tts-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 3px;
+  vertical-align: middle;
+  border-radius: 999px;
+  background: rgba(24, 18, 34, 0.88);
+  border: 1px solid rgba(244, 114, 182, 0.42);
+  padding: 1px 4px 1px 6px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+.dp-tts-inline.active {
+  border-color: rgba(52, 211, 153, 0.78);
+  background: rgba(16, 36, 32, 0.92);
+}
+.dp-tts-play,
+.dp-tts-replay {
+  border: 0;
+  background: transparent;
+  color: #fce7f3;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 1px 4px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dp-tts-play:hover:not(:disabled),
+.dp-tts-replay:hover:not(:disabled) {
+  background: rgba(244, 114, 182, 0.22);
+}
+.dp-tts-inline.active .dp-tts-play {
+  color: #6ee7b7;
+}
+.dp-tts-play:disabled,
+.dp-tts-replay:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.dp-tts-dock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(244, 114, 182, 0.28);
+}

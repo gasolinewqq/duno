@@ -1,0 +1,1295 @@
+// Independent Fish Audio TTS Engine + Standalone Voice Worldbook + Click-to-Play Chat Inline Controls
+// Strictly single-line click-to-play (no auto-chaining) so dialogue never outpaces narrative reading.
+
+import { loadConfig, saveConfig } from './storage.js';
+import { getSTContext } from './mvu.js';
+import { getWorldInfoApi, loadBookData, saveWorldInfoJson, clearWorldbookCaches } from './worldbook.js';
+
+export const FISH_ENGINES = ['s2.1-pro-free', 's2.1-pro', 's2-pro', 's1', 'drama-3', 'drama-3-preview'];
+export const FISH_VOICE_LANGUAGES = Object.freeze({
+  zh: 'FA_FORMAT · 中文',
+  ja: 'FA_FORMAT · 日语',
+  en: 'FA_FORMAT · 英语'
+});
+
+const TALK_EMO_PROMPT_REGEX = Object.freeze({
+  id: '94b8c3d1-7e20-4f82-9a14-darkphone-talkemo',
+  scriptName: 'DarkPhone Fish 语音：Talk-Emo 不发送给 LLM',
+  findRegex: '/<Talk-Emo\\s*>[\\s\\S]*?(?:<\\/Talk-Emo\\s*>|$)/gi',
+  replaceString: '',
+  trimStrings: [],
+  placement: [2],
+  disabled: false,
+  markdownOnly: false,
+  promptOnly: true,
+  runOnEdit: false,
+  substituteRegex: 0,
+  minDepth: null,
+  maxDepth: null
+});
+
+/* ==================== 1. Standalone Voice Worldbook Templates ==================== */
+
+const FISH_ENTRY_ZH = `<talk_emo>
+# Mandatory Narrative + Chinese Voice Protocol
+
+Write natural literary narration and provide Mandarin Chinese voice metadata for every spoken line or explicit first-person inner monologue.
+
+## 1. REQUIRED OUTPUT PAIR
+
+Every narrative paragraph containing eligible dialogue MUST be immediately followed by its complete voice line:
+
+Narrative paragraph containing the character's dialogue.
+<Talk-Emo>CharacterName|zh|"[English FAS2 tags]中文台词"</Talk-Emo>
+
+BOTH parts are mandatory:
+- Never output dialogue-bearing narration without its voice line.
+- Never output a voice line without its corresponding narrative paragraph.
+- Never replace literary narration with voice lines.
+- Pure narration without dialogue requires no voice line.
+
+Finish each paragraph-and-voice pair before continuing to another paragraph or ending the response. Do not collect voice lines at the end.
+
+## 2. EXACT VOICE FORMAT
+
+Use this exact structure for EVERY voice line:
+
+<Talk-Emo>CharacterName|zh|"Chinese dialogue with FAS2 tags"</Talk-Emo>
+
+Mandatory syntax:
+- Begin with the literal tag <Talk-Emo>.
+- Keep the character name consistent with the narrative.
+- Use exactly two | field separators.
+- Always set the language field to zh.
+- Enclose the voice text in straight double quotes.
+- End with the literal tag </Talk-Emo>.
+- Keep the entire voice entry on its own line.
+- Do not use code fences, bullets, or explanatory prefixes.
+
+Never output a bare CharacterName|zh|"..." entry.
+Never omit, rename, lowercase, or escape the voice container tags.
+
+The outer <talk_emo> tags delimit these instructions only. Do not reproduce them in story output or use </talk_emo> to close a voice line.
+
+## 3. CONTENT AND LANGUAGE
+
+Eligible content:
+- Dialogue explicitly spoken by a character.
+- Explicit first-person inner monologue clearly attributed to a character.
+
+Not eligible:
+- Environmental descriptions, actions, third-person psychological narration.
+- Indirect speech, quoted terms, titles, or text quoted only for emphasis.
+
+Inside every voice line:
+- Translate or preserve the dialogue in natural spoken Mandarin Chinese.
+- Include only the character's dialogue and sound-control tags.
+- Exclude narration, action descriptions, parenthetical acting notes, and explanations.
+- Keep all FAS2 tags in English and standard square brackets.
+
+## 4. LOCAL MERGING AND SPEAKER CHANGES
+
+One voice line belongs to ONE character only.
+
+When the same character speaks several separate quotations within one narrative paragraph:
+- Merge them into one voice line in their original order.
+- Insert [long pause] between separate quotations.
+- Exclude intervening narrative descriptions.
+
+Before another character speaks:
+- Finish the current narrative paragraph.
+- Immediately output the current character's complete voice line.
+- Start the next character's paragraph afterward.
+
+## 5. FAS2 SOUND CONTROL
+
+Place each tag immediately BEFORE the words or phrase it affects.
+
+Available tags:
+- Breath: [breathing], [panting], [sigh], [sniffing], [clears throat]
+- Vocal reactions: [laughter], [chuckling], [cough], [crying]
+- Timing: [slight pause], [long pause], [speaking fast], [speaking slowly]
+- Delivery: [whispering], [shouting], [mumbling], [monotone]
+- Pitch: [pitch up], [pitch down], [singing]
+- Emotion: [happy], [sad], [angry], [scared], [excited]
+- Brief acting directives: [Force a smile], [Cold and mocking tone], [Trembling voice], [Slurred speech]
+
+Maximum: 10 bracketed tags per voice line.
+
+## 6. COMPLETE EXAMPLES
+
+Example A:
+“把门打开。”陈锋站在台阶下，声音压得很低。
+<Talk-Emo>陈锋|zh|"[pitch down]把门打开。"</Talk-Emo>
+林遥的手仍抵着门闩，指节泛白。“你先告诉我，他在哪里？”
+<Talk-Emo>林遥|zh|"[Trembling voice]你先告诉我，[slight pause]他在哪里？"</Talk-Emo>
+
+Example B (NSFW):
+“呜……坏掉……骚、骚穴要坏掉了啊啊……主人的东西……在里面震……”
+<Talk-Emo>嘉欣|zh|"[panting]呜……坏掉……骚、骚穴要坏掉了[scared]啊啊……主人的东西……[crying]在里面震……"</Talk-Emo>
+
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, COMPLETE <Talk-Emo>CharacterName|zh|"中文台词"</Talk-Emo> LINE. ###
+</talk_emo>`;
+
+const FISH_ENTRY_JA = `<talk_emo>
+# Mandatory Narrative + Japanese Voice Protocol
+
+Write natural literary narration and provide Japanese voice metadata for every spoken line or explicit first-person inner monologue.
+
+## 1. REQUIRED OUTPUT PAIR
+
+Every narrative paragraph containing eligible dialogue MUST be immediately followed by its complete voice line:
+
+Narrative paragraph containing the character's dialogue.
+<Talk-Emo>CharacterName|ja|"[English FAS2 tags]日本語の台詞"</Talk-Emo>
+
+Mandatory syntax:
+- Begin with <Talk-Emo> and end with </Talk-Emo> on its own line.
+- Keep the character name consistent with the narrative.
+- Use exactly two | separators with language set to ja.
+- Enclose the voice text in straight double quotes.
+- Translate or preserve spoken dialogue in natural spoken Japanese with English FAS2 tags in square brackets (max 10 tags per line).
+- Pure narration without dialogue requires no voice line.
+
+Available FAS2 tags: [breathing], [panting], [sigh], [laughter], [chuckling], [crying], [slight pause], [long pause], [whispering], [shouting], [pitch up], [pitch down], [happy], [sad], [angry], [scared], [excited], [Trembling voice], [Cold and mocking tone].
+
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, COMPLETE <Talk-Emo>CharacterName|ja|"日本語の台詞"</Talk-Emo> LINE. ###
+</talk_emo>`;
+
+const FISH_ENTRY_EN = `<talk_emo>
+# Mandatory Narrative + English Voice Protocol
+
+Write natural literary narration and provide English voice metadata for every spoken line or explicit first-person inner monologue.
+
+## 1. REQUIRED OUTPUT PAIR
+
+Every narrative paragraph containing eligible dialogue MUST be immediately followed by its complete voice line:
+
+Narrative paragraph containing the character's dialogue.
+<Talk-Emo>CharacterName|en|"[English FAS2 tags]English dialogue"</Talk-Emo>
+
+Mandatory syntax:
+- Begin with <Talk-Emo> and end with </Talk-Emo> on its own line.
+- Keep the character name consistent with the narrative.
+- Use exactly two | separators with language set to en.
+- Enclose the voice text in straight double quotes.
+- Translate or preserve spoken dialogue in natural spoken English with English FAS2 tags in square brackets (max 10 tags per line).
+- Pure narration without dialogue requires no voice line.
+
+Available FAS2 tags: [breathing], [panting], [sigh], [laughter], [chuckling], [crying], [slight pause], [long pause], [whispering], [shouting], [pitch up], [pitch down], [happy], [sad], [angry], [scared], [excited], [Trembling voice], [Cold and mocking tone].
+
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, COMPLETE <Talk-Emo>CharacterName|en|"English dialogue"</Talk-Emo> LINE. ###
+</talk_emo>`;
+
+export function buildFishVoiceWorldbookData(language = 'zh') {
+  const lang = ['zh', 'ja', 'en'].includes(language) ? language : 'zh';
+  const makeEntry = (uid, comment, content, enabled) => ({
+    uid,
+    key: [],
+    keysecondary: [],
+    comment,
+    content,
+    constant: true,
+    vectorized: false,
+    selective: false,
+    selectiveLogic: 0,
+    addMemo: true,
+    order: 100,
+    position: 4,
+    disable: !enabled,
+    excludeRecursion: true,
+    preventRecursion: true,
+    delayUntilRecursion: false,
+    probability: 100,
+    useProbability: true,
+    depth: 1,
+    group: '',
+    groupOverride: false,
+    groupWeight: 100,
+    scanDepth: null,
+    caseSensitive: null,
+    matchWholeWords: null,
+    useGroupScoring: null,
+    automationId: '',
+    role: null,
+    sticky: 0,
+    cooldown: 0,
+    delay: 0
+  });
+  return {
+    entries: {
+      '0': makeEntry(0, FISH_VOICE_LANGUAGES.zh, FISH_ENTRY_ZH, lang === 'zh'),
+      '1': makeEntry(1, FISH_VOICE_LANGUAGES.ja, FISH_ENTRY_JA, lang === 'ja'),
+      '2': makeEntry(2, FISH_VOICE_LANGUAGES.en, FISH_ENTRY_EN, lang === 'en')
+    }
+  };
+}
+
+function setGlobalWorldbookMount(bookName, mount) {
+  const clean = String(bookName || '').trim();
+  if (!clean) return false;
+  let changed = false;
+  try {
+    if (typeof document !== 'undefined') {
+      const sel = document.getElementById('world_info');
+      if (sel) {
+        const opts = [...sel.querySelectorAll('option')];
+        const opt = opts.find(o => o.textContent === clean || o.value === clean);
+        if (opt) {
+          opt.selected = !!mount;
+          changed = true;
+          if (typeof window !== 'undefined' && window.jQuery) {
+            window.jQuery(sel).trigger('change');
+          } else {
+            sel.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+      }
+    }
+  } catch {}
+  return changed;
+}
+
+export async function getVoiceWorldbookStatus(bookNameInput = '') {
+  const cfg = loadConfig();
+  const bookName = String(bookNameInput || cfg.fishTts?.voiceBookName || 'DarkPhone-Fish-Voice').trim();
+  const mod = await getWorldInfoApi().catch(() => false);
+  const exists = Boolean(
+    (mod && Array.isArray(mod.world_names) && mod.world_names.includes(bookName))
+    || (typeof document !== 'undefined' && [...document.querySelectorAll('#world_info option')].some(o => o.textContent === bookName))
+  );
+  let mounted = false;
+  try {
+    if (mod && Array.isArray(mod.selected_world_info) && mod.selected_world_info.includes(bookName)) mounted = true;
+    if (!mounted && typeof document !== 'undefined') {
+      mounted = [...document.querySelectorAll('#world_info option:checked')].some(o => o.textContent === bookName || o.value === bookName);
+    }
+  } catch {}
+  let language = cfg.fishTts?.language || 'zh';
+  if (exists) {
+    try {
+      const data = await loadBookData(bookName);
+      const entries = Object.values(data?.entries || {});
+      for (const [k, label] of Object.entries(FISH_VOICE_LANGUAGES)) {
+        const found = entries.find(e => e && e.comment === label);
+        if (found && !found.disable) { language = k; break; }
+      }
+    } catch {}
+  }
+  return { bookName, exists, mounted, language };
+}
+
+export async function installOrMountVoiceWorldbook(bookNameInput = '', languageInput = 'zh') {
+  const cfg = loadConfig();
+  const bookName = String(bookNameInput || cfg.fishTts?.voiceBookName || 'DarkPhone-Fish-Voice').trim();
+  if (!bookName || /[\\/:*?"<>|]/.test(bookName)) {
+    throw new Error('请填写合法的独立语音世界书名称');
+  }
+  const language = ['zh', 'ja', 'en'].includes(languageInput) ? languageInput : 'zh';
+  const existing = await loadBookData(bookName).catch(() => null);
+  let nextData;
+  if (existing && existing.entries && typeof existing.entries === 'object') {
+    const entries = { ...existing.entries };
+    const template = buildFishVoiceWorldbookData(language);
+    for (const [k, e] of Object.entries(entries)) {
+      if (e && Object.values(FISH_VOICE_LANGUAGES).includes(e.comment)) {
+        delete entries[k];
+      }
+    }
+    for (const tmplEntry of Object.values(template.entries)) {
+      let uid = 0;
+      while (Object.hasOwn(entries, String(uid)) || Object.values(entries).some(x => x && Number(x.uid) === uid)) uid++;
+      entries[String(uid)] = { ...tmplEntry, uid };
+    }
+    nextData = { ...existing, entries };
+  } else {
+    nextData = buildFishVoiceWorldbookData(language);
+  }
+  await saveWorldInfoJson(bookName, nextData);
+  const mod = await getWorldInfoApi().catch(() => false);
+  try {
+    if (mod) {
+      if (Array.isArray(mod.world_names) && !mod.world_names.includes(bookName)) mod.world_names.push(bookName);
+      if (typeof mod.updateWorldInfoList === 'function') await mod.updateWorldInfoList();
+    }
+  } catch {}
+  clearWorldbookCaches();
+  const mountedViaDom = setGlobalWorldbookMount(bookName, true);
+  if (!mountedViaDom && mod && Array.isArray(mod.selected_world_info) && !mod.selected_world_info.includes(bookName)) {
+    mod.selected_world_info.push(bookName);
+    try { getSTContext()?.saveSettingsDebounced?.(); } catch {}
+  }
+  cfg.fishTts = { ...(cfg.fishTts || {}), voiceBookName: bookName, language };
+  saveConfig(cfg);
+  return { bookName, language, mounted: true };
+}
+
+export async function unmountVoiceWorldbook(bookNameInput = '') {
+  const cfg = loadConfig();
+  const bookName = String(bookNameInput || cfg.fishTts?.voiceBookName || 'DarkPhone-Fish-Voice').trim();
+  const mod = await getWorldInfoApi().catch(() => false);
+  const unmountedViaDom = setGlobalWorldbookMount(bookName, false);
+  if (!unmountedViaDom && mod && Array.isArray(mod.selected_world_info)) {
+    const idx = mod.selected_world_info.indexOf(bookName);
+    if (idx >= 0) {
+      mod.selected_world_info.splice(idx, 1);
+      try { getSTContext()?.saveSettingsDebounced?.(); } catch {}
+    }
+  }
+  return { bookName, mounted: false };
+}
+
+export async function installTalkEmoPromptRegex() {
+  const ctx = getSTContext();
+  if (!ctx) throw new Error('未检测到 SillyTavern 上下文');
+  if (ctx.extensionSettings?.disabledExtensions?.includes('regex')) {
+    throw new Error('酒馆的正则扩展已禁用（但不影响本插件内建发送前自动剥离）');
+  }
+  let engine = null;
+  for (const path of ['/scripts/extensions/regex/engine.js', '../../../extensions/regex/engine.js']) {
+    try {
+      engine = await import(path);
+      if (engine) break;
+    } catch {}
+  }
+  if (!engine || !engine.getScriptsByType || !engine.saveScriptsByType || engine.SCRIPT_TYPES?.GLOBAL === undefined) {
+    throw new Error('无法加载酒馆正则接口；可直接使用本插件自带「发送前自动剥离」保护');
+  }
+  const type = engine.SCRIPT_TYPES.GLOBAL;
+  const scripts = engine.getScriptsByType(type);
+  if (!Array.isArray(scripts)) throw new Error('酒馆正则列表格式异常');
+  const next = scripts.filter(s => s && s.id !== TALK_EMO_PROMPT_REGEX.id);
+  next.push(JSON.parse(JSON.stringify(TALK_EMO_PROMPT_REGEX)));
+  await engine.saveScriptsByType(next, type);
+  return true;
+}
+
+/* ==================== 2. Talk-Emo Protocol Parser ==================== */
+
+export function stripExcludedForTts(text) {
+  const mask = value => value.replace(/[^\r\n]/g, ' ');
+  return String(text ?? '')
+    .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, mask)
+    .replace(/<(think|thinking|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, mask)
+    .replace(/<(script|style|pre|code|iframe|html)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, mask);
+}
+
+export function stripTalkEmoForPrompt(text) {
+  return String(text ?? '')
+    .replace(/<Talk-Emo\s*>[\s\S]*?(?:<\/Talk-Emo\s*>|$)/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trimEnd();
+}
+
+export function extractQuotes(text) {
+  const out = [];
+  const pattern = /"((?:\\.|[^"\\])*)"|“([^”]*)”/g;
+  for (const m of String(text || '').matchAll(pattern)) {
+    const val = (m[1] ?? m[2]).replace(/\\(["\\])/g, '$1').trim();
+    if (val) out.push(val);
+  }
+  return out;
+}
+
+export function parseTalkEmoBlocks(text) {
+  const source = stripExcludedForTts(text);
+  const result = [];
+  for (const m of source.matchAll(/<talk-emo\s*>([\s\S]*?)<\/talk-emo\s*>/gi)) {
+    const parts = /^\s*([^|<>\r\n]+)\|(orig|zh|en|ja)\|([\s\S]*)$/i.exec(m[1]);
+    const body = parts?.[3]?.trim() || '';
+    const values = extractQuotes(body);
+    const valid = Boolean(
+      parts &&
+      /^(?:"(?:\\.|[^"\\])*"|“[^”]*”)$/.test(body) &&
+      values.length === 1 &&
+      !/<\/?talk-emo\b/i.test(body)
+    );
+    result.push({
+      start: m.index,
+      end: m.index + m[0].length,
+      raw: m[0],
+      speaker: parts?.[1]?.trim() || '',
+      lang: (parts?.[2] || 'zh').toLowerCase(),
+      text: valid ? values[0] : '',
+      valid,
+      protocol: 'talk-emo'
+    });
+  }
+  result.sort((a, b) => a.start - b.start);
+  result.forEach((b, i) => { b.block = i; });
+  return result;
+}
+
+export function getDialogueRecords(text, { fallbackQuotes = false, speaker = '' } = {}) {
+  const records = parseTalkEmoBlocks(text);
+  if (records.length) return records;
+  if (!fallbackQuotes) return [];
+  const source = stripExcludedForTts(text);
+  if (/<\/?talk-emo\b/i.test(source)) return [];
+  return extractQuotes(source).map((val, i) => ({
+    start: 0,
+    end: 0,
+    raw: val,
+    speaker: String(speaker || '').trim() || '角色',
+    lang: 'zh',
+    text: val,
+    valid: true,
+    block: i,
+    protocol: 'plain'
+  }));
+}
+
+export function stripTalkEmoWithPlaceholders(text) {
+  const source = String(text ?? '');
+  const records = parseTalkEmoBlocks(source);
+  if (!records.length) return source;
+  let out = '';
+  let cursor = 0;
+  for (const b of records) {
+    out += source.slice(cursor, b.start);
+    out += b.valid ? ` ⟦DPV${b.block}⟧` : '';
+    cursor = b.end;
+  }
+  out += source.slice(cursor);
+  return out;
+}
+
+export function resolveVoiceForSpeaker(speaker, fishCfg = null) {
+  const f = fishCfg || loadConfig().fishTts || {};
+  const voices = f.voices || {};
+  const name = String(speaker || '').trim();
+  if (name && Object.hasOwn(voices, name) && String(voices[name]).trim()) {
+    return String(voices[name]).trim();
+  }
+  if (name) {
+    const lower = name.toLowerCase();
+    for (const [k, v] of Object.entries(voices)) {
+      if (k.trim().toLowerCase() === lower && String(v).trim()) return String(v).trim();
+    }
+  }
+  return String(f.defaultVoice || '').trim();
+}
+
+export function isTtsSpeakerBlocked(speaker, fishCfg = null) {
+  const f = fishCfg || loadConfig().fishTts || {};
+  if (!f.blockEnabled) return false;
+  const target = String(speaker || '').trim();
+  if (!target) return false;
+  const names = String(f.blockedNames || '').split(/[\n,，]/).map(x => x.trim()).filter(Boolean);
+  return names.includes(target);
+}
+
+/* ==================== 3. IndexedDB Audio Cache ==================== */
+
+const TTS_DB_NAME = 'sakurain_darkphone_tts_v1';
+const TTS_STORE_NAME = 'audio';
+let _ttsDbPromise = null;
+
+function openTtsDb() {
+  if (_ttsDbPromise) return _ttsDbPromise;
+  _ttsDbPromise = new Promise((resolve, reject) => {
+    try {
+      if (typeof indexedDB === 'undefined' || typeof indexedDB.open !== 'function') {
+        reject(new Error('IndexedDB 不可用'));
+        return;
+      }
+      const req = indexedDB.open(TTS_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(TTS_STORE_NAME)) {
+          const st = db.createObjectStore(TTS_STORE_NAME, { keyPath: 'key' });
+          st.createIndex('lastAccessAt', 'lastAccessAt');
+        }
+      };
+      req.onsuccess = () => {
+        req.result.onversionchange = () => req.result.close();
+        resolve(req.result);
+      };
+      req.onerror = () => {
+        _ttsDbPromise = null;
+        reject(req.error || new Error('无法打开 TTS 缓存库'));
+      };
+    } catch (e) {
+      _ttsDbPromise = null;
+      reject(e);
+    }
+  });
+  return _ttsDbPromise;
+}
+
+export async function computeTtsCacheKey(parts) {
+  const str = JSON.stringify(parts);
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return [...new Uint8Array(hash)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {}
+  let a = 2166136261, b = 5381;
+  for (const ch of str) {
+    const cp = ch.codePointAt(0) || 0;
+    a = Math.imul(a ^ cp, 16777619);
+    b = Math.imul(b, 33) ^ cp;
+  }
+  return `fnv-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}-${str.length}`;
+}
+
+async function readCachedAudio(key) {
+  try {
+    const db = await openTtsDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(TTS_STORE_NAME, 'readwrite');
+      const st = tx.objectStore(TTS_STORE_NAME);
+      const req = st.get(key);
+      req.onsuccess = () => {
+        const rec = req.result;
+        if (rec && rec.blob) {
+          rec.lastAccessAt = Date.now();
+          try { st.put(rec); } catch {}
+          resolve(rec);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedAudio(rec, maxMB = 80) {
+  try {
+    const db = await openTtsDb();
+    const maxBytes = Math.max(10, Number(maxMB) || 80) * 1024 * 1024;
+    await new Promise((resolve) => {
+      const tx = db.transaction(TTS_STORE_NAME, 'readwrite');
+      const st = tx.objectStore(TTS_STORE_NAME);
+      st.put(rec);
+      const allReq = st.getAll();
+      allReq.onsuccess = () => {
+        const rows = (allReq.result || []).sort((a, b) => (a.lastAccessAt || 0) - (b.lastAccessAt || 0));
+        let total = rows.reduce((s, r) => s + (Number(r.bytes) || 0), 0);
+        for (const r of rows) {
+          if (total <= maxBytes) break;
+          if (r.key === rec.key) continue;
+          st.delete(r.key);
+          total -= (Number(r.bytes) || 0);
+        }
+      };
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch {}
+}
+
+export async function getTtsCacheStats() {
+  try {
+    const db = await openTtsDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(TTS_STORE_NAME, 'readonly');
+      const req = tx.objectStore(TTS_STORE_NAME).getAll();
+      req.onsuccess = () => {
+        const rows = req.result || [];
+        const bytes = rows.reduce((s, r) => s + (Number(r.bytes) || 0), 0);
+        resolve({ count: rows.length, bytes, mb: (bytes / (1024 * 1024)).toFixed(2) });
+      };
+      req.onerror = () => resolve({ count: 0, bytes: 0, mb: '0.00' });
+    });
+  } catch {
+    return { count: 0, bytes: 0, mb: '0.00' };
+  }
+}
+
+export async function clearTtsAudioCache() {
+  try {
+    const db = await openTtsDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(TTS_STORE_NAME, 'readwrite');
+      tx.objectStore(TTS_STORE_NAME).clear();
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  } catch {
+    return false;
+  }
+}
+
+/* ==================== 4. Fish Audio Standalone API Client ==================== */
+
+export function normalizeFishBaseUrl(rawUrl) {
+  const u = new URL(String(rawUrl || 'https://api.fish.audio').trim() || 'https://api.fish.audio');
+  if (!/^https?:$/i.test(u.protocol) || u.username || u.password) {
+    throw new Error('Fish Base URL 必须为合法的 HTTP/HTTPS 地址');
+  }
+  u.pathname = u.pathname.replace(/\/+$/, '').replace(/\/v1$/, '') + '/';
+  u.search = '';
+  u.hash = '';
+  return u;
+}
+
+export function detectAudioMime(bytes) {
+  if (!bytes || bytes.length < 4) return null;
+  const ascii = (s, e) => String.fromCharCode(...bytes.slice(s, e));
+  if (bytes.length >= 10 && ascii(0, 3) === 'ID3' && bytes[3] >= 2 && bytes[3] <= 4 && bytes.slice(6, 10).every(x => x < 128)) {
+    return 'audio/mpeg';
+  }
+  if (bytes[0] === 255 && (bytes[1] & 224) === 224 && (bytes[1] & 24) !== 8 && (bytes[1] & 6) !== 0 && (bytes[2] & 240) !== 0 && (bytes[2] & 240) !== 240 && (bytes[2] & 12) !== 12) {
+    return 'audio/mpeg';
+  }
+  if (bytes.length >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE') return 'audio/wav';
+  if (bytes.length >= 27 && ascii(0, 4) === 'OggS' && bytes[4] === 0) return 'audio/ogg';
+  if (bytes.length >= 8 && ascii(0, 4) === 'fLaC') return 'audio/flac';
+  return null;
+}
+
+function getStCsrfHeaders() {
+  try {
+    const ctx = getSTContext();
+    if (ctx && typeof ctx.getRequestHeaders === 'function') {
+      const h = ctx.getRequestHeaders() || {};
+      const out = {};
+      if (h['X-CSRF-Token']) out['X-CSRF-Token'] = h['X-CSRF-Token'];
+      return out;
+    }
+  } catch {}
+  return {};
+}
+
+async function fetchFishWithProxyMode(targetUrl, init, proxyMode, fetcher = fetch) {
+  const u = new URL(targetUrl);
+  const mode = proxyMode || 'auto';
+  const proxyUrl = '/proxy/' + targetUrl;
+  const makeProxyInit = () => ({
+    ...init,
+    headers: { ...getStCsrfHeaders(), ...(init.headers || {}) }
+  });
+
+  if (mode === 'proxy') {
+    return fetcher(proxyUrl, makeProxyInit());
+  }
+  if (mode === 'direct') {
+    return fetcher(targetUrl, init);
+  }
+  // auto: official api.fish.audio has no browser CORS headers, so use /proxy/ first; custom relays try direct first then /proxy/
+  if (u.hostname === 'api.fish.audio') {
+    return fetcher(proxyUrl, makeProxyInit());
+  }
+  try {
+    return await fetcher(targetUrl, init);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    return fetcher(proxyUrl, makeProxyInit());
+  }
+}
+
+export async function synthesizeFishSpeech(input, fetcher = fetch) {
+  const cfg = loadConfig();
+  const f = { ...(cfg.fishTts || {}), ...(input.fishCfgOverride || {}) };
+  const apiKey = String(input.apiKey ?? f.apiKey ?? '').trim();
+  if (!apiKey || /[\r\n]/.test(apiKey)) {
+    throw new Error('请先在【设置 → 语音 TTS (Fish)】填写 Fish Audio API Key');
+  }
+  const speaker = String(input.speaker || '').trim();
+  if (isTtsSpeakerBlocked(speaker, f)) {
+    throw new Error(`角色「${speaker}」已被语音屏蔽`);
+  }
+  const voiceId = String(input.voiceId || resolveVoiceForSpeaker(speaker, f) || '').trim();
+  if (!voiceId) {
+    throw new Error(speaker ? `角色「${speaker}」未绑定音色且未设置默认 Fish 音色 ID` : '请先填写默认 Fish 音色 ID');
+  }
+  const text = String(input.text || '').trim();
+  if (!text || Array.from(text).length > 2000) {
+    throw new Error('待合成对白长度须为 1~2000 字符');
+  }
+  const base = normalizeFishBaseUrl(input.baseUrl ?? f.baseUrl);
+  const model = String(input.model ?? f.model ?? 's2.1-pro-free').trim() || 's2.1-pro-free';
+  const speed = Math.max(0.5, Math.min(2.0, Number(input.speed ?? f.speed ?? 1.0) || 1.0));
+  const proxyMode = input.proxyMode || f.proxyMode || 'auto';
+
+  const cacheKey = await computeTtsCacheKey([base.href, model, voiceId, speed, text]);
+  input.signal?.throwIfAborted?.();
+  const cached = await readCachedAudio(cacheKey);
+  if (cached && cached.blob) {
+    return { blob: cached.blob, mime: cached.mime || cached.blob.type || 'audio/mpeg', cached: true };
+  }
+
+  const endpoint = new URL('v1/tts', base).href;
+  const bodyObj = {
+    text,
+    reference_id: voiceId,
+    format: 'mp3',
+    latency: 'normal'
+  };
+  if (Math.abs(speed - 1.0) > 0.01) {
+    bodyObj.prosody = { speed, volume: 0 };
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const onAbort = () => controller.abort();
+  input.signal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, 90000);
+
+  try {
+    const res = await fetchFishWithProxyMode(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        model,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(bodyObj),
+      signal: controller.signal
+    }, proxyMode, fetcher);
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => '');
+      if (res.status === 404) {
+        throw new Error('HTTP 404：请确认酒馆 config.yaml 已启用 enableCorsProxy: true 并重启酒馆，或检查 Fish Base URL');
+      }
+      throw new Error(`Fish API HTTP ${res.status}${errTxt ? `：${errTxt.slice(0, 140)}` : ''}`);
+    }
+
+    const buf = await res.arrayBuffer();
+    if (!buf || !buf.byteLength) throw new Error('Fish API 返回空音频');
+    if (buf.byteLength > 25 * 1024 * 1024) throw new Error('返回音频超过 25MB 上限');
+    const bytes = new Uint8Array(buf);
+    const sigMime = detectAudioMime(bytes.slice(0, 32));
+    const hdrType = res.headers?.get?.('content-type') || '';
+    const mime = sigMime || (/^audio\//i.test(hdrType) ? hdrType : null);
+    if (!mime) {
+      throw new Error('返回内容不是有效音频（可能是鉴权页或错误 JSON），请检查 Key、Base URL 与代理设置');
+    }
+    const blob = new Blob([buf], { type: mime });
+    await writeCachedAudio({
+      key: cacheKey,
+      blob,
+      mime,
+      bytes: blob.size,
+      speaker,
+      textPreview: text.slice(0, 48),
+      createdAt: Date.now(),
+      lastAccessAt: Date.now()
+    }, f.cacheMaxMB || 80);
+    return { blob, mime, cached: false };
+  } catch (e) {
+    if (input.signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (timedOut) throw new Error('Fish TTS 请求超时（90秒）');
+    if (e instanceof TypeError) {
+      throw new Error('Fish 请求被拦截或网络失败：请开启酒馆 enableCorsProxy: true 或检查反代地址');
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    input.signal?.removeEventListener('abort', onAbort);
+  }
+}
+
+export async function fetchFishVoiceModels({ baseUrl, apiKey, proxyMode, language = 'zh', tag = '', page = 1, selfOnly = false } = {}, fetcher = fetch) {
+  const cfg = loadConfig();
+  const f = cfg.fishTts || {};
+  const key = String(apiKey ?? f.apiKey ?? '').trim();
+  if (!key) throw new Error('请先填写 Fish Audio API Key 再拉取音色列表');
+  const base = normalizeFishBaseUrl(baseUrl ?? f.baseUrl);
+  const url = new URL('model', base);
+  url.searchParams.set('page_size', '40');
+  url.searchParams.set('page_number', String(Math.max(1, Number(page) || 1)));
+  if (language && language !== 'all') url.searchParams.set('language', language);
+  if (tag && String(tag).trim()) url.searchParams.set('title', String(tag).trim());
+  if (selfOnly) url.searchParams.set('self', 'true');
+
+  const res = await fetchFishWithProxyMode(url.href, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${key}` }
+  }, proxyMode || f.proxyMode || 'auto', fetcher);
+
+  if (!res.ok) {
+    const errTxt = await res.text().catch(() => '');
+    throw new Error(`拉取 Fish 音色失败 HTTP ${res.status}${errTxt ? `：${errTxt.slice(0, 120)}` : ''}`);
+  }
+  const data = await res.json();
+  const rawList = Array.isArray(data?.items) ? data.items : (Array.isArray(data?.data) ? data.data : []);
+  return {
+    total: Number(data?.total) || rawList.length,
+    items: rawList.map(it => ({
+      id: String(it?._id ?? it?.id ?? '').trim(),
+      title: String(it?.title || it?.name || '未命名音色').trim(),
+      description: String(it?.description || '').trim().slice(0, 90),
+      languages: Array.isArray(it?.languages) ? it.languages.join('/') : '',
+      tags: Array.isArray(it?.tags) ? it.tags.slice(0, 5) : [],
+      author: String(it?.author?.nickname || it?.author?.name || '').trim(),
+      likeCount: Number(it?.like_count || it?.task_count || 0)
+    })).filter(x => x.id)
+  };
+}
+
+/* ==================== 5. Single-Line Click-to-Play Audio Controller (No Auto-Chain) ==================== */
+
+let _audioEl = null;
+let _audioUrl = null;
+let _audioCtx = null;
+let _mediaSrc = null;
+let _muffleFilter = null;
+let _muffleGain = null;
+let _currentAbort = null;
+let _playEpoch = 0;
+
+const _playState = {
+  uiKey: '',
+  phase: 'idle', // 'idle' | 'generating' | 'playing' | 'paused'
+  speaker: '',
+  error: ''
+};
+const _listeners = new Set();
+
+function emitPlayState() {
+  const snap = { ..._playState };
+  for (const fn of _listeners) {
+    try { fn(snap); } catch {}
+  }
+}
+
+export function getTtsPlayState() {
+  return { ..._playState };
+}
+
+export function subscribeTtsPlayState(fn) {
+  if (typeof fn !== 'function') return () => {};
+  _listeners.add(fn);
+  return () => _listeners.delete(fn);
+}
+
+function ensureAudioElement() {
+  if (_audioEl) return _audioEl;
+  if (typeof Audio === 'undefined') return null;
+  _audioEl = new Audio();
+  _audioEl.preload = 'auto';
+  _audioEl.addEventListener('ended', () => {
+    _playState.phase = 'idle';
+    emitPlayState();
+  });
+  _audioEl.addEventListener('pause', () => {
+    if (_playState.phase === 'playing' && !_audioEl.ended) {
+      _playState.phase = 'paused';
+      emitPlayState();
+    }
+  });
+  _audioEl.addEventListener('play', () => {
+    if (_playState.uiKey) {
+      _playState.phase = 'playing';
+      emitPlayState();
+    }
+  });
+  _audioEl.addEventListener('error', () => {
+    _playState.phase = 'idle';
+    _playState.error = '音频解码播放失败';
+    emitPlayState();
+  });
+  return _audioEl;
+}
+
+function applyMuffleFilter(enableMuffle) {
+  const el = _audioEl;
+  if (!el) return;
+  try {
+    if (!enableMuffle && !_mediaSrc) return;
+    const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext);
+    if (!AC) return;
+    if (!_audioCtx) _audioCtx = new AC();
+    if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+    if (!_mediaSrc) {
+      _mediaSrc = _audioCtx.createMediaElementSource(el);
+      _muffleFilter = _audioCtx.createBiquadFilter();
+      _muffleFilter.type = 'lowpass';
+      _muffleGain = _audioCtx.createGain();
+      _mediaSrc.connect(_muffleFilter);
+      _muffleFilter.connect(_muffleGain);
+      _muffleGain.connect(_audioCtx.destination);
+    }
+    _muffleFilter.frequency.value = enableMuffle ? 1450 : 20000;
+    _muffleGain.gain.value = enableMuffle ? 0.72 : 1.0;
+  } catch {}
+}
+
+export function stopTtsPlayback() {
+  _playEpoch++;
+  if (_currentAbort) {
+    try { _currentAbort.abort(); } catch {}
+    _currentAbort = null;
+  }
+  if (_audioEl) {
+    try { _audioEl.pause(); } catch {}
+    try { _audioEl.removeAttribute('src'); _audioEl.load(); } catch {}
+  }
+  if (_audioUrl && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+    try { URL.revokeObjectURL(_audioUrl); } catch {}
+    _audioUrl = null;
+  }
+  _playState.uiKey = '';
+  _playState.phase = 'idle';
+  _playState.speaker = '';
+  _playState.error = '';
+  emitPlayState();
+}
+
+export async function playSingleTtsLine({ uiKey, text, speaker = '', voiceId = '', muffle = false, forceReplay = false } = {}) {
+  const key = String(uiKey || `line_${Date.now()}`);
+  const audio = ensureAudioElement();
+  if (!audio) throw new Error('当前环境不支持浏览器音频播放');
+
+  // Toggle pause/resume/replay if clicking the same active line
+  if (!forceReplay && _playState.uiKey === key) {
+    if (_playState.phase === 'playing') {
+      audio.pause();
+      return { action: 'paused' };
+    }
+    if (_playState.phase === 'paused' && audio.getAttribute('src')) {
+      try {
+        await audio.play();
+        return { action: 'resumed' };
+      } catch {}
+    }
+    if (_playState.phase === 'generating') {
+      stopTtsPlayback();
+      return { action: 'canceled' };
+    }
+  }
+
+  // Stop previous line immediately before synthesizing/playing the clicked line
+  stopTtsPlayback();
+  const epoch = _playEpoch;
+  const controller = new AbortController();
+  _currentAbort = controller;
+  _playState.uiKey = key;
+  _playState.phase = 'generating';
+  _playState.speaker = speaker;
+  _playState.error = '';
+  emitPlayState();
+
+  try {
+    const { blob, cached } = await synthesizeFishSpeech({
+      text,
+      speaker,
+      voiceId,
+      signal: controller.signal
+    });
+    if (epoch !== _playEpoch || controller.signal.aborted) {
+      return { action: 'aborted' };
+    }
+    if (_audioUrl && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+      try { URL.revokeObjectURL(_audioUrl); } catch {}
+    }
+    _audioUrl = URL.createObjectURL(blob);
+    audio.src = _audioUrl;
+    audio.currentTime = 0;
+    const cfg = loadConfig();
+    applyMuffleFilter(Boolean(muffle && cfg.fishTts?.wechatMuffle));
+    _playState.phase = 'playing';
+    emitPlayState();
+    await audio.play();
+    return { action: 'playing', cached };
+  } catch (err) {
+    if (err?.name === 'AbortError' || epoch !== _playEpoch) {
+      return { action: 'aborted' };
+    }
+    _playState.phase = 'idle';
+    _playState.uiKey = '';
+    _playState.error = err?.message || String(err);
+    emitPlayState();
+    throw err;
+  } finally {
+    if (_currentAbort === controller) _currentAbort = null;
+  }
+}
+
+export async function previewFishVoice({ voiceId = '', speaker = '', text = '' } = {}) {
+  const cfg = loadConfig();
+  const f = cfg.fishTts || {};
+  const samples = {
+    zh: speaker ? `你好，我是${speaker}，这是我的当前绑定音色试听。` : '你好，这是 Fish Audio 音色试听测试。',
+    ja: speaker ? `こんにちは、${speaker}です。ボイスの試聴テストです。` : 'こんにちは、Fish Audio ボイスの試聴テストです。',
+    en: speaker ? `Hello, this is ${speaker} voice preview.` : 'Hello, this is a Fish Audio voice preview.'
+  };
+  const sampleText = String(text || '').trim() || samples[f.language || 'zh'] || samples.zh;
+  return playSingleTtsLine({
+    uiKey: `preview:${speaker || 'default'}:${voiceId || f.defaultVoice || 'def'}`,
+    text: sampleText,
+    speaker,
+    voiceId: voiceId || resolveVoiceForSpeaker(speaker, f),
+    forceReplay: true
+  });
+}
+
+/* ==================== 6. SillyTavern Chat DOM Click-to-Play Inline Controls ==================== */
+
+const SAFE_INLINE_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'DEL', 'MARK', 'SPAN', 'SMALL', 'BR', 'P', 'DIV', 'BLOCKQUOTE', 'Q']);
+const PROTECTED_SEL = '.dp-tts-inline, .dp-tts-dock, pre, code, script, style, textarea, input, select';
+let _chatObserver = null;
+let _chatHooked = false;
+let _renderRaf = 0;
+let _onToastFn = null;
+
+function createPillFragment(doc, mesId, record, fishCfg, state) {
+  const wrap = doc.createElement('span');
+  if (!record || !record.valid) return wrap;
+  const uiKey = `mes:${mesId}:${record.block}`;
+  const muted = isTtsSpeakerBlocked(record.speaker, fishCfg);
+  const isActive = state.uiKey === uiKey;
+  wrap.className = 'dp-tts-inline' + (isActive && state.phase !== 'idle' ? ' active' : '');
+  wrap.dataset.dpTtsMes = String(mesId);
+  wrap.dataset.dpTtsIdx = String(record.block);
+
+  const playBtn = doc.createElement('button');
+  playBtn.type = 'button';
+  playBtn.className = 'dp-tts-play';
+  playBtn.disabled = muted;
+  playBtn.title = muted
+    ? '该角色已在语音屏蔽列表'
+    : '点击播放这一句对白（单句点播，不会自动连播下一句）';
+
+  const labelSpeaker = record.speaker ? record.speaker.slice(0, 12) : '语音';
+  if (muted) {
+    playBtn.textContent = `🔇 ${labelSpeaker}`;
+  } else if (isActive && state.phase === 'generating') {
+    playBtn.textContent = `⏳ ${labelSpeaker}`;
+  } else if (isActive && state.phase === 'playing') {
+    playBtn.textContent = `❚❚ ${labelSpeaker}`;
+  } else if (isActive && state.phase === 'paused') {
+    playBtn.textContent = `▶ 继续 · ${labelSpeaker}`;
+  } else {
+    playBtn.textContent = `▶ ${labelSpeaker}`;
+  }
+
+  const replayBtn = doc.createElement('button');
+  replayBtn.type = 'button';
+  replayBtn.className = 'dp-tts-replay';
+  replayBtn.disabled = muted;
+  replayBtn.textContent = '↻';
+  replayBtn.title = '重播这一句';
+
+  wrap.append(playBtn, replayBtn);
+  return wrap;
+}
+
+function replaceTextTokensInElement(doc, root, mesId, records, fishCfg, state) {
+  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  const tokenNodes = [];
+  while (walker.nextNode()) {
+    const n = walker.currentNode;
+    if (n.parentElement?.closest(PROTECTED_SEL)) continue;
+    if (/⟦DPV\d+⟧/.test(n.data)) tokenNodes.push(n);
+  }
+  for (const node of tokenNodes) {
+    const frag = doc.createDocumentFragment();
+    const parts = node.data.split(/(⟦DPV\d+⟧)/g);
+    for (const part of parts) {
+      const m = /^⟦DPV(\d+)⟧$/.exec(part);
+      if (m) {
+        const rec = records[Number(m[1])];
+        if (rec?.valid) frag.appendChild(createPillFragment(doc, mesId, rec, fishCfg, state));
+      } else if (part) {
+        frag.appendChild(doc.createTextNode(part));
+      }
+    }
+    node.replaceWith(frag);
+  }
+}
+
+function patchTalkDomForMessage(target, mesId, records, fishCfg, state) {
+  const doc = target.ownerDocument;
+  // 1. Replace raw <talk-emo> elements if browser parsed them as custom HTML tags
+  for (const el of [...target.querySelectorAll('talk-emo')]) {
+    if (el.parentElement?.closest(PROTECTED_SEL) || el.querySelector(PROTECTED_SEL)) continue;
+    const parsed = parseTalkEmoBlocks('<talk-emo>' + el.textContent + '</talk-emo>')[0];
+    if (!parsed) continue;
+    const rec = records.find(r => r.valid && r.speaker === parsed.speaker && r.text === parsed.text) || parsed;
+    if ([...el.querySelectorAll('*')].some(n => !SAFE_INLINE_TAGS.has(n.tagName))) continue;
+    el.replaceWith(createPillFragment(doc, mesId, rec, fishCfg, state));
+  }
+
+  // 2. Replace raw <Talk-Emo>...</Talk-Emo> text spans if markdown left literal tags in text nodes
+  const pieces = [];
+  let flatText = '';
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      pieces.push({ node, start: flatText.length, end: flatText.length + node.data.length });
+      flatText += node.data;
+      return;
+    }
+    if (node.nodeType !== 1 && node !== target) return;
+    if (node !== target && (node.matches(PROTECTED_SEL) || !SAFE_INLINE_TAGS.has(node.tagName))) {
+      flatText += '\0';
+      return;
+    }
+    for (const ch of node.childNodes) walk(ch);
+  };
+  walk(target);
+  const inlineMatches = parseTalkEmoBlocks(flatText).filter(b => b.valid && !b.raw.includes('\0'));
+  for (const b of inlineMatches.sort((a, c) => c.start - a.start)) {
+    const startP = pieces.find(p => p.start <= b.start && p.end > b.start);
+    const endP = pieces.find(p => p.start < b.end && p.end >= b.end);
+    if (!startP || !endP) continue;
+    try {
+      const range = doc.createRange();
+      range.setStart(startP.node, b.start - startP.start);
+      range.setEnd(endP.node, b.end - endP.start);
+      const copied = range.cloneContents();
+      if (copied.querySelector(PROTECTED_SEL) || [...copied.querySelectorAll('*')].some(n => !SAFE_INLINE_TAGS.has(n.tagName))) continue;
+      const matchedRec = records.find(r => r.valid && r.speaker === b.speaker && r.text === b.text) || b;
+      range.deleteContents();
+      range.insertNode(createPillFragment(doc, mesId, matchedRec, fishCfg, state));
+    } catch {}
+  }
+
+  // 3. Replace ⟦DPV#⟧ placeholders inserted by messageFormatter hook
+  replaceTextTokensInElement(doc, target, mesId, records, fishCfg, state);
+}
+
+function reconcileMessageTtsControls(mesEl, target, mesId, records, fishCfg, state) {
+  const wanted = records.filter(r => r && r.valid);
+  const present = new Set();
+  for (const ctrl of target.querySelectorAll('.dp-tts-inline[data-dp-tts-idx]')) {
+    const idx = Number(ctrl.dataset.dpTtsIdx);
+    const rec = wanted.find(r => r.block === idx);
+    if (!rec || present.has(idx)) {
+      ctrl.remove();
+      continue;
+    }
+    present.add(idx);
+    // Refresh live state text on existing pill without rebuilding DOM unnecessarily
+    const fresh = createPillFragment(target.ownerDocument, mesId, rec, fishCfg, state);
+    if (ctrl.className !== fresh.className || ctrl.textContent !== fresh.textContent) {
+      ctrl.replaceWith(fresh);
+    }
+  }
+
+  const missing = wanted.filter(r => !present.has(r.block));
+  let dock = [...(target.parentElement?.children || [])].find(n => n.classList?.contains('dp-tts-dock'));
+  if (!missing.length) {
+    dock?.remove();
+    return;
+  }
+  if (!dock && target.parentElement) {
+    dock = target.ownerDocument.createElement('div');
+    dock.className = 'dp-tts-dock';
+    dock.setAttribute('aria-label', '本楼层对白点播（单句点击播放）');
+    target.after(dock);
+  }
+  if (dock) {
+    const sig = `${mesId}:${missing.map(r => r.block).join(',')}:${state.uiKey}:${state.phase}`;
+    if (dock.dataset.sig !== sig) {
+      dock.replaceChildren(...missing.map(r => createPillFragment(target.ownerDocument, mesId, r, fishCfg, state)));
+      dock.dataset.sig = sig;
+    }
+  }
+}
+
+export function refreshChatTtsInline() {
+  if (typeof document === 'undefined') return;
+  const cfg = loadConfig();
+  const f = cfg.fishTts || {};
+  const chatEl = document.getElementById('chat');
+  if (!chatEl) return;
+
+  if (!f.enabled) {
+    chatEl.querySelectorAll('.dp-tts-inline, .dp-tts-dock').forEach(n => n.remove());
+    return;
+  }
+
+  const ctx = getSTContext();
+  const chatArr = Array.isArray(ctx?.chat) ? ctx.chat : [];
+  const state = getTtsPlayState();
+
+  for (const mesEl of chatEl.querySelectorAll('.mes[mesid]')) {
+    const mesId = Number(mesEl.getAttribute('mesid'));
+    const msg = chatArr[mesId];
+    const target = mesEl.querySelector('.mes_text');
+    if (!target || !msg || msg.is_user || msg.is_system || target.querySelector('textarea')) continue;
+    const records = getDialogueRecords(msg.mes, {
+      fallbackQuotes: !!f.fallbackQuotes,
+      speaker: msg.name || ctx?.name2 || ''
+    });
+    patchTalkDomForMessage(target, mesId, records, f, state);
+    reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+  }
+}
+
+export function scheduleChatTtsInlineRefresh() {
+  if (typeof document === 'undefined') return;
+  if (_renderRaf) return;
+  const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn => setTimeout(fn, 16));
+  _renderRaf = raf(() => {
+    _renderRaf = 0;
+    try { refreshChatTtsInline(); } catch {}
+  });
+}
+
+export function installChatTtsInline(onToast = null) {
+  if (typeof document === 'undefined') return;
+  if (onToast) _onToastFn = onToast;
+
+  if (!_chatHooked) {
+    _chatHooked = true;
+    const ctx = getSTContext();
+    try {
+      const formatter = ctx?.messageFormatter;
+      if (formatter?.addHook && formatter.stage?.AFTER_REGEX) {
+        formatter.addHook((text, c) => {
+          const f = loadConfig().fishTts || {};
+          if (!f.enabled || c?.isUser || c?.isSystem || c?.isReasoning) return text;
+          return stripTalkEmoWithPlaceholders(text);
+        }, { stage: formatter.stage.AFTER_REGEX });
+      }
+    } catch {}
+
+    subscribeTtsPlayState(() => scheduleChatTtsInlineRefresh());
+
+    const chatEl = document.getElementById('chat');
+    if (chatEl && typeof MutationObserver !== 'undefined') {
+      _chatObserver = new MutationObserver((mutations) => {
+        if (!loadConfig().fishTts?.enabled) return;
+        if (mutations.every(m => (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.dp-tts-inline, .dp-tts-dock'))) {
+          return;
+        }
+        scheduleChatTtsInlineRefresh();
+      });
+      _chatObserver.observe(chatEl, { childList: true, characterData: true, subtree: true });
+    }
+
+    document.addEventListener('click', async (ev) => {
+      const btn = ev.target?.closest?.('.dp-tts-play, .dp-tts-replay');
+      if (!btn) return;
+      const pill = btn.closest('.dp-tts-inline');
+      if (!pill) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+
+      const mesId = Number(pill.dataset.dpTtsMes);
+      const blockIdx = Number(pill.dataset.dpTtsIdx);
+      const c = getSTContext();
+      const msg = c?.chat?.[mesId];
+      if (!msg) return;
+      const f = loadConfig().fishTts || {};
+      const records = getDialogueRecords(msg.mes, {
+        fallbackQuotes: !!f.fallbackQuotes,
+        speaker: msg.name || c?.name2 || ''
+      });
+      const rec = records.find(r => r.block === blockIdx);
+      if (!rec || !rec.valid || !rec.text) return;
+
+      try {
+        await playSingleTtsLine({
+          uiKey: `mes:${mesId}:${blockIdx}`,
+          text: rec.text,
+          speaker: rec.speaker,
+          forceReplay: btn.classList.contains('dp-tts-replay')
+        });
+      } catch (err) {
+        if (typeof _onToastFn === 'function') _onToastFn(`语音播放失败：${err?.message || err}`);
+      }
+    }, true);
+  }
+
+  scheduleChatTtsInlineRefresh();
+}

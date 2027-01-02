@@ -8,6 +8,25 @@ const STATE_KEY_OLD = 'sakurain_darkphone_state_v1';
 export const NAI45_DEFAULT_PREFIX = 'very aesthetic, masterpiece, no text, ';
 export const NAI45_DEFAULT_NEGATIVE = 'lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, multiple views, logo, watermark, text, bad anatomy, bad hands';
 
+export const DEFAULT_FISH_TTS = {
+  enabled: false,
+  baseUrl: 'https://api.fish.audio',
+  apiKey: '',
+  model: 's2.1-pro-free',
+  proxyMode: 'auto',
+  defaultVoice: '',
+  speed: 1.0,
+  language: 'zh',
+  voiceBookName: 'DarkPhone-Fish-Voice',
+  stripPromptTalkEmo: true,
+  fallbackQuotes: false,
+  blockEnabled: false,
+  blockedNames: '',
+  voices: {},
+  wechatMuffle: false,
+  cacheMaxMB: 80
+};
+
 export const DEFAULT_RACE_NAI_WEIGHTS = {
   local: '1.3::japanese anime woman, delicate asian features::',
   nordic: '1.35::caucasian, tall curvy volumetric figure, fair porcelain skin::',
@@ -453,7 +472,36 @@ function normalizeConfig(raw) {
     jbHead: typeof r.jbHead === 'string' && r.jbHead.trim() ? r.jbHead : DEFAULT_JB_HEAD,
     jbTail: typeof r.jbTail === 'string' && r.jbTail.trim() ? r.jbTail : DEFAULT_JB_TAIL,
     promptsVersion: DEFAULT_PROMPTS_VERSION,
-    prompts: mergedPrompts
+    prompts: mergedPrompts,
+    fishTts: (() => {
+      const f = (r.fishTts && typeof r.fishTts === 'object') ? r.fishTts : {};
+      const voices = {};
+      if (f.voices && typeof f.voices === 'object') {
+        for (const [k, v] of Object.entries(f.voices)) {
+          const nk = String(k || '').trim();
+          const nv = String(v || '').trim();
+          if (nk && nv) voices[nk] = nv;
+        }
+      }
+      return {
+        enabled: !!f.enabled,
+        baseUrl: String(f.baseUrl || DEFAULT_FISH_TTS.baseUrl).trim() || DEFAULT_FISH_TTS.baseUrl,
+        apiKey: String(f.apiKey || '').trim(),
+        model: String(f.model || DEFAULT_FISH_TTS.model).trim() || DEFAULT_FISH_TTS.model,
+        proxyMode: ['auto', 'proxy', 'direct'].includes(f.proxyMode) ? f.proxyMode : 'auto',
+        defaultVoice: String(f.defaultVoice || '').trim(),
+        speed: Math.max(0.5, Math.min(2.0, Number(f.speed) || 1.0)),
+        language: ['zh', 'ja', 'en'].includes(f.language) ? f.language : 'zh',
+        voiceBookName: String(f.voiceBookName || DEFAULT_FISH_TTS.voiceBookName).trim() || DEFAULT_FISH_TTS.voiceBookName,
+        stripPromptTalkEmo: f.stripPromptTalkEmo !== false,
+        fallbackQuotes: !!f.fallbackQuotes,
+        blockEnabled: !!f.blockEnabled,
+        blockedNames: String(f.blockedNames || ''),
+        voices,
+        wechatMuffle: !!f.wechatMuffle,
+        cacheMaxMB: Math.max(10, Math.min(500, Number(f.cacheMaxMB) || 80))
+      };
+    })()
   };
 }
 
@@ -1683,7 +1731,15 @@ export async function buildFullBackupPayload(includeImages = false) {
     format: 'sakurain-darkphone-backup',
     version: 3,
     exportedAt: new Date().toISOString(),
-    config: (() => { const c = loadConfig(); return { ...c, apiKey: '', apiProfiles: (c.apiProfiles || []).map(p => ({ ...p, apiKey: '' })) }; })(),
+    config: (() => {
+      const c = loadConfig();
+      return {
+        ...c,
+        apiKey: '',
+        apiProfiles: (c.apiProfiles || []).map(p => ({ ...p, apiKey: '' })),
+        fishTts: { ...(c.fishTts || DEFAULT_FISH_TTS), apiKey: '' }
+      };
+    })(),
     phoneState: loadPhoneState()
   };
   if (includeImages) {
@@ -1711,7 +1767,11 @@ export async function restoreFullBackupPayload(obj, mode = 'merge') {
   const prevCfg = loadConfig();
   if (obj.config && typeof obj.config === 'object') {
     const keepKey = prevCfg.apiKey || '';
-    saveConfig({ ...prevCfg, ...obj.config, apiKey: obj.config.apiKey || keepKey });
+    const keepFishKey = prevCfg.fishTts?.apiKey || '';
+    const nextFish = obj.config.fishTts && typeof obj.config.fishTts === 'object'
+      ? { ...(prevCfg.fishTts || {}), ...obj.config.fishTts, apiKey: obj.config.fishTts.apiKey || keepFishKey }
+      : prevCfg.fishTts;
+    saveConfig({ ...prevCfg, ...obj.config, apiKey: obj.config.apiKey || keepKey, fishTts: nextFish });
   }
 
   let restoredImages = 0;

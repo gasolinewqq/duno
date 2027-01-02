@@ -1,7 +1,7 @@
 // Studio & System Apps: Multi-Worldbook Workshop (True Full-Screen AI Chat + <LorebookEdit>/JSON Ops + Multi-Book Coexistence + Undo) & Terminal Settings
 
 import { ico, esc } from './icons.js';
-import { loadConfig, saveConfig, loadPhoneState, savePhoneState, getLoreUndoCount, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE } from './storage.js';
+import { loadConfig, saveConfig, loadPhoneState, savePhoneState, getLoreUndoCount, DEFAULT_PROMPTS, DEFAULT_JB_HEAD, DEFAULT_JB_TAIL, NAI45_DEFAULT_PREFIX, NAI45_DEFAULT_NEGATIVE, DEFAULT_FISH_TTS } from './storage.js';
 import { readMvuVars, buildMainPromptSyncPreview, getSTContext } from './mvu.js';
 import { readLittleWhiteBoxMemory } from './lwb.js';
 import { callDarknetLLM, streamDarknetLLM, fetchModelList } from './llm.js';
@@ -11,6 +11,8 @@ import {
   applyWorldbookOps, undoLastWorldbookOp, exportBookAsJson, importJsonAsNewBook,
   isRecommendedCoreComment, parseLorebookOpsFromReply
 } from './worldbook.js';
+import { collectUnifiedCharacters } from './apps_archive.js';
+import { FISH_ENGINES, getTtsPlayState } from './tts.js';
 
 function getRecentStoryExcerpt(limit = 8) {
   try {
@@ -564,6 +566,7 @@ export function renderSettingsApp(ui) {
   return `
     <div class="dp-tabs dp-tabs-wrap">
       <button class="dp-tab ${tab === 'api' ? 'active' : ''}" data-act="set-tab" data-tab="api">API & 破限</button>
+      <button class="dp-tab ${tab === 'tts' ? 'active' : ''}" data-act="set-tab" data-tab="tts">语音 TTS (Fish)</button>
       <button class="dp-tab ${tab === 'img' ? 'active' : ''}" data-act="set-tab" data-tab="img">NAI v4.5</button>
       <button class="dp-tab ${tab === 'prompt' ? 'active' : ''}" data-act="set-tab" data-tab="prompt">提示词工坊</button>
       <button class="dp-tab ${tab === 'sync' ? 'active' : ''}" data-act="set-tab" data-tab="sync">联动 & 备份</button>
@@ -663,6 +666,189 @@ export function renderSettingsApp(ui) {
           </div>` : ''}
       </div>
     ` : ''}
+
+    ${tab === 'tts' ? (() => {
+      const f = { ...DEFAULT_FISH_TTS, ...(cfg.fishTts || {}) };
+      const wbSt = ui.ttsWbStatus || { bookName: f.voiceBookName, exists: false, mounted: false, language: f.language };
+      const cStats = ui.ttsCacheStats || { count: 0, mb: '0.00' };
+      const playSt = getTtsPlayState();
+      const chars = collectUnifiedCharacters();
+      const bindTarget = ui.ttsBindCharName || (chars[0]?.name || '');
+      const boundVoices = Object.entries(f.voices || {});
+      const fetchedModels = Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : [];
+      const searchLang = ui.ttsModelSearchLang ?? 'zh';
+      const searchTag = ui.ttsModelSearchTag ?? '';
+      const selfOnly = !!ui.ttsModelSelfOnly;
+
+      return `
+      <div class="dp-card accent">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">正文 & 微信 Fish Audio 语音系统（单句点播制）</div>
+            <div class="dp-sub" style="margin-top:3px">点击单句按钮即播当前台词，<b>不自动连播下一句</b>（适配慢读剧情描写）；正文与微信语音条共用独立 Fish API 与本地音频缓存。</div>
+          </div>
+          <span class="dp-badge ${f.enabled ? 'emerald' : 'danger'}">${f.enabled ? '已开启' : '未开启'}</span>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:12px;cursor:pointer">
+          <input type="checkbox" id="dp-tts-enabled" ${f.enabled ? 'checked' : ''}> 启用正文对白点播按钮 + 微信语音条 Fish 真人发声
+        </label>
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <button class="dp-btn primary sm" data-act="tts-save-cfg">${ico('check')}保存全部语音设置</button>
+          ${playSt.phase !== 'idle' ? `<button class="dp-btn danger sm" data-act="tts-stop">⏹ 停止当前播放</button>` : ''}
+        </div>
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-head">
+          <div>
+            <div class="dp-card-title">1. 正文独立语音世界书（与主世界书隔离）</div>
+            <div class="dp-sub" style="margin-top:2px">独立生成《${esc(f.voiceBookName)}》并挂载到酒馆全局世界书，不改动原有世界书，也不会混入手机后台 JSON 提示词。</div>
+          </div>
+          <span class="dp-badge ${wbSt.mounted ? 'emerald' : (wbSt.exists ? 'gold' : 'danger')}">${wbSt.mounted ? '已挂载' : (wbSt.exists ? '未挂载' : '未创建')}</span>
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:8px">
+          <div class="dp-field" style="flex:1 1 160px;margin:0"><span class="dp-label">独立语音世界书名</span><input class="dp-input" id="dp-tts-book-name" value="${esc(f.voiceBookName)}" placeholder="DarkPhone-Fish-Voice"></div>
+          <div class="dp-field" style="flex:0 0 110px;margin:0"><span class="dp-label">配音语言</span>
+            <select class="dp-select" id="dp-tts-language">
+              <option value="zh" ${f.language === 'zh' ? 'selected' : ''}>中文 (zh)</option>
+              <option value="ja" ${f.language === 'ja' ? 'selected' : ''}>日语 (ja)</option>
+              <option value="en" ${f.language === 'en' ? 'selected' : ''}>英语 (en)</option>
+            </select>
+          </div>
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:8px">
+          <button class="dp-btn emerald sm" data-act="tts-mount-wb">${ico('plus')}安装 / 更新并挂载语音世界书</button>
+          <button class="dp-btn sm" data-act="tts-unmount-wb">从全局卸下</button>
+          <button class="dp-btn gold sm" data-act="tts-install-regex">安装酒馆防污染正则</button>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11.5px;cursor:pointer">
+          <input type="checkbox" id="dp-tts-strip-prompt" ${f.stripPromptTalkEmo !== false ? 'checked' : ''}> 发送历史给正文模型前自动剥离旧 &lt;Talk-Emo&gt; 标签（防上下文污染/省 Token）
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:5px;font-size:11.5px;cursor:pointer">
+          <input type="checkbox" id="dp-tts-fallback-quotes" ${f.fallbackQuotes ? 'checked' : ''}> 无 &lt;Talk-Emo&gt; 标签的旧楼层兼容提取普通双引号（点击消息底部按钮播放）
+        </label>
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-head">
+          <div class="dp-card-title">2. 独立 Fish Audio API 配置</div>
+          <span class="dp-badge ${f.apiKey ? 'emerald' : 'danger'}">${f.apiKey ? 'Key 已配置' : '待填 Key'}</span>
+        </div>
+        <div class="dp-sub" style="margin-bottom:7px">完全独立于酒馆主模型和手机 LLM 接口；调用官方 <code>api.fish.audio</code> 时需在酒馆 <code>config.yaml</code> 开启 <code>enableCorsProxy: true</code>（或填写支持跨域的中转 Base URL）。</div>
+        <div class="dp-field"><span class="dp-label">Fish Base URL</span><input class="dp-input" id="dp-tts-base-url" value="${esc(f.baseUrl)}" placeholder="https://api.fish.audio"></div>
+        <div class="dp-field"><span class="dp-label">Fish API Key</span><input class="dp-input" type="password" id="dp-tts-api-key" value="${esc(f.apiKey)}" placeholder="Fish Audio API Key"></div>
+        <div class="dp-row" style="gap:6px">
+          <div class="dp-field" style="flex:1 1 150px"><span class="dp-label">Fish 语音模型</span>
+            <input class="dp-input" id="dp-tts-model" list="dp-tts-model-list" value="${esc(f.model)}" placeholder="s2.1-pro-free">
+            <datalist id="dp-tts-model-list">${FISH_ENGINES.map(m => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+          </div>
+          <div class="dp-field" style="flex:1 1 140px"><span class="dp-label">代理通道</span>
+            <select class="dp-select" id="dp-tts-proxy-mode">
+              <option value="auto" ${f.proxyMode === 'auto' ? 'selected' : ''}>智能（官方走/proxy/，中转直连）</option>
+              <option value="proxy" ${f.proxyMode === 'proxy' ? 'selected' : ''}>强制酒馆 /proxy/</option>
+              <option value="direct" ${f.proxyMode === 'direct' ? 'selected' : ''}>强制浏览器直连</option>
+            </select>
+          </div>
+        </div>
+        <div class="dp-row" style="gap:6px;align-items:flex-end">
+          <div class="dp-field" style="flex:1 1 180px;margin:0"><span class="dp-label">默认音色 ID（未单独绑定角色时兜底）</span><input class="dp-input" id="dp-tts-default-voice" value="${esc(f.defaultVoice)}" placeholder="从 fish.audio 复制或下方拉取音色 ID"></div>
+          <div class="dp-field" style="flex:0 0 90px;margin:0"><span class="dp-label">语速</span>
+            <select class="dp-select" id="dp-tts-speed">
+              ${[0.75, 0.85, 0.95, 1.0, 1.05, 1.15, 1.25, 1.4].map(sp => `<option value="${sp}" ${Math.abs((Number(f.speed) || 1) - sp) < 0.02 ? 'selected' : ''}>${sp}×</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:8px">
+          <button class="dp-btn primary sm" data-act="tts-save-cfg">${ico('check')}保存 API 配置</button>
+          <button class="dp-btn gold sm" data-act="tts-preview-default">${ico('play')}试听默认音色</button>
+          <button class="dp-btn sm" data-act="tts-stop">停止试听</button>
+        </div>
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-head">
+          <div class="dp-card-title">3. 在线拉取 Fish 音色库 & 角色音色绑定</div>
+          <span class="dp-badge violet">已绑定 ${boundVoices.length} 人</span>
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <select class="dp-select" id="dp-tts-bind-char" style="flex:1 1 140px">
+            ${chars.length ? chars.map(c => `<option value="${esc(c.name)}" ${bindTarget === c.name ? 'selected' : ''}>${esc(c.name)}${f.voices?.[c.name] ? ' ✓' : ''}</option>`).join('') : '<option value="">（档案库暂无角色）</option>'}
+          </select>
+          <input class="dp-input" id="dp-tts-bind-voice" value="${esc(f.voices?.[bindTarget] || '')}" placeholder="输入或从下方选取该角色 Fish 音色 ID" style="flex:1.4 1 170px">
+        </div>
+        <div class="dp-row" style="gap:6px;margin-top:6px">
+          <button class="dp-btn emerald sm" data-act="tts-bind-char-voice">绑定给当前角色</button>
+          <button class="dp-btn gold sm" data-act="tts-preview-char">${ico('play')}试听当前角色</button>
+          <button class="dp-btn sm" data-act="tts-unbind-char-voice">清除此角色绑定</button>
+        </div>
+        ${boundVoices.length ? `
+          <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">
+            ${boundVoices.map(([nm, vid]) => `
+              <div class="dp-kv" style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px">
+                <div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(nm)}</b> · <code style="font-size:10.5px;opacity:.85">${esc(vid)}</code></div>
+                <div style="display:flex;gap:4px;flex-shrink:0">
+                  <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-char" data-name="${esc(nm)}" data-vid="${esc(vid)}">试听</button>
+                  <button class="dp-btn danger sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-unbind-char-voice" data-name="${esc(nm)}">删</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--dp-line)">
+          <div style="font-size:11.5px;font-weight:700;color:#bae6fd;margin-bottom:6px">在线检索 Fish Audio 音色库（填入上方输入框或直接设为默认）</div>
+          <div class="dp-row" style="gap:5px">
+            <select class="dp-select" id="dp-tts-search-lang" style="flex:0 0 88px">
+              <option value="zh" ${searchLang === 'zh' ? 'selected' : ''}>中文</option>
+              <option value="ja" ${searchLang === 'ja' ? 'selected' : ''}>日语</option>
+              <option value="en" ${searchLang === 'en' ? 'selected' : ''}>英语</option>
+              <option value="all" ${searchLang === 'all' ? 'selected' : ''}>全部</option>
+            </select>
+            <input class="dp-input" id="dp-tts-search-tag" value="${esc(searchTag)}" placeholder="关键词（如：御姐 / 少女 / 温柔）" style="flex:1 1 130px">
+            <button class="dp-btn primary sm" data-act="tts-fetch-models">${ico('refresh')}拉取音色</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:5px;font-size:11px;cursor:pointer">
+            <input type="checkbox" id="dp-tts-search-self" ${selfOnly ? 'checked' : ''}> 仅显示我账号下创建的音色
+          </label>
+          ${fetchedModels.length ? `
+            <div style="margin-top:8px;max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:5px">
+              ${fetchedModels.map(m => `
+                <div class="dp-kv" style="padding:6px 8px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                    <b style="font-size:11.5px;color:#fce7f3">${esc(m.title)}</b>
+                    <span style="font-size:10px;opacity:.75">${esc(m.languages || '')}${m.author ? ` · ${esc(m.author)}` : ''}</span>
+                  </div>
+                  ${m.description ? `<div class="dp-sub" style="font-size:10.5px;margin-top:2px">${esc(m.description)}</div>` : ''}
+                  <div style="font-size:10px;font-family:monospace;color:#7dd3fc;margin-top:2px">${esc(m.id)}</div>
+                  <div class="dp-row" style="gap:4px;margin-top:5px">
+                    <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-model" data-vid="${esc(m.id)}">试听</button>
+                    <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-default" data-vid="${esc(m.id)}">设为默认</button>
+                    <button class="dp-btn emerald sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-char" data-vid="${esc(m.id)}">绑给选中角色</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        </div>
+      </div>
+
+      <div class="dp-card">
+        <div class="dp-card-title" style="margin-bottom:6px">4. 角色屏蔽、缓存与微信语音质感</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;margin-bottom:5px;cursor:pointer">
+          <input type="checkbox" id="dp-tts-block-on" ${f.blockEnabled ? 'checked' : ''}> 启用角色语音屏蔽（屏蔽角色不发给 Fish API，对白照常显示）
+        </label>
+        <textarea class="dp-textarea" id="dp-tts-blocked-names" rows="2" style="min-height:48px;font-size:11.5px;margin-bottom:7px" placeholder="每行或用逗号隔开角色名（如：旁白、路人甲）">${esc(f.blockedNames)}</textarea>
+        <label style="display:flex;align-items:center;gap:8px;font-size:11.5px;margin-bottom:7px;cursor:pointer">
+          <input type="checkbox" id="dp-tts-wechat-muffle" ${f.wechatMuffle ? 'checked' : ''}> 微信语音条开启轻度话筒低通质感（关闭则保持清晰原声）
+        </label>
+        <div class="dp-row" style="gap:6px;align-items:center">
+          <span style="font-size:11.5px">本地 IndexedDB 音频缓存：<b>${cStats.count}</b> 句（${cStats.mb} MB / 上限</span>
+          <input class="dp-input" id="dp-tts-cache-mb" type="number" min="10" max="500" value="${Number(f.cacheMaxMB) || 80}" style="width:66px;padding:3px 6px;font-size:11.5px">
+          <span style="font-size:11.5px">MB）</span>
+          <button class="dp-btn danger sm" data-act="tts-clear-cache" style="margin-left:auto">清空音频缓存</button>
+        </div>
+      </div>`;
+    })() : ''}
 
     ${tab === 'img' ? `
       <div class="dp-card">

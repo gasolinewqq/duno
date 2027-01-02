@@ -7,6 +7,7 @@ import { readLittleWhiteBoxMemory, getCharacterLwbMemory } from './lwb.js';
 import { scanWorldbookCharacters, getWorldbookCacheSeq, applyWorldbookOps, upsertWorldbookCharacterEntry, resolveTargetWriteBook, applyRaceWeightsToPrompt, findCrossoverCharTag, buildCharacterNaiFromWorldbook, ensureCrossoverTagInPrompt, sanitizeNai45Tags, deriveBwhFromBodyText, parseMeiki5dObject, rollFullSkeleton, mergeFaceHairWithPriority, parseFaceHairStructuredFields, detectCharGenderMode } from './worldbook.js';
 import { callDarknetLLM, extractJsonBlock } from './llm.js';
 import { renderPromptLabHtml } from './presets_library.js';
+import { resolveVoiceForSpeaker } from './tts.js';
 
 let _wbCharListCache = [];
 let _wbCharLoadedSeq = -1;
@@ -703,6 +704,26 @@ export function renderArchiveApp(ui) {
           <textarea class="dp-textarea" id="dp-char-nai-prompt" style="min-height:84px;font-family:monospace;font-size:11px;color:#bae6fd" placeholder="可自由编辑 NovelAI V4.5 英文标签；点「API按设定重写N5词」可彻底丢弃旧模板重新生成">${esc(ch.naiPrompt || buildCharacterNaiFromWorldbook(ch))}</textarea>
           ${renderPromptLabHtml({ targetId: 'dp-char-nai-prompt', charName: ch.name, raceText: `${ch.raceLabel || ''} ${ch.faceHair || ''}`, poseSys: ui.labPoseSys, outfitCat: ui.labOutfitCat })}
         </div>
+
+        ${(() => {
+          const cfg = loadConfig();
+          const fTts = cfg.fishTts || {};
+          const boundVid = (fTts.voices && fTts.voices[ch.name]) || '';
+          const effVid = resolveVoiceForSpeaker(ch.name, fTts);
+          return `
+          <div class="dp-kv" style="margin-top:8px;border-color:rgba(244,114,182,0.34)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:5px">
+              <b style="color:#fbcfe8">Fish Audio 专属音色绑定</b>
+              <span class="dp-badge ${boundVid ? 'emerald' : (effVid ? 'gold' : 'danger')}" style="font-size:10px">${boundVid ? '已独立绑定' : (effVid ? '沿用默认音色' : '未设音色')}</span>
+            </div>
+            <div class="dp-row" style="gap:5px;align-items:center">
+              <input class="dp-input" id="dp-char-fish-vid" value="${esc(boundVid)}" placeholder="输入 Fish Audio 音色 ID（留空则沿用默认音色）" style="flex:1 1 180px;font-size:11px;font-family:monospace">
+              <button class="dp-btn emerald sm" data-act="archive-save-fish-voice" data-name="${esc(ch.name)}">绑定音色</button>
+              <button class="dp-btn gold sm" data-act="archive-test-fish-voice" data-name="${esc(ch.name)}">${ico('play')}试听</button>
+              <button class="dp-btn sm" data-act="open-tts-settings">去语音设置</button>
+            </div>
+          </div>`;
+        })()}
 
         <div class="dp-row" style="margin-top:10px">
           <label class="dp-btn sm" style="cursor:pointer">${ico('camera')}本地传头像<input type="file" accept="image/*" style="display:none" data-act="upload-char-avatar" data-name="${esc(ch.name)}"></label>

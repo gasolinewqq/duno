@@ -51,7 +51,7 @@ async function fetchWorldInfoJson(bookName) {
   return data;
 }
 
-async function saveWorldInfoJson(bookName, data) {
+export async function saveWorldInfoJson(bookName, data) {
   const mod = await getWorldInfoApi();
   if (mod && typeof mod.saveWorldInfo === 'function') {
     await mod.saveWorldInfo(bookName, data, true);
@@ -238,7 +238,8 @@ export function getCachedPoolMeta() {
 
 export async function getSelectedContextForAPI() {
   const cfg = loadConfig();
-  const books = await resolveActiveBookNames();
+  const voiceBook = String(cfg.fishTts?.voiceBookName || '').trim();
+  const books = (await resolveActiveBookNames()).filter(b => b && b !== voiceBook);
   if (!books.length) return { text: '', tokens: 0, bytes: 0, count: 0, booksCount: 0 };
   const chunks = [];
   let totalCount = 0;

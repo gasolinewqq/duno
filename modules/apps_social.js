@@ -12,6 +12,7 @@ import { generateViaChatu8 } from './chatu8.js';
 import { refreshParsedWorldbook, pick, cryptoRandomFloat, rollFullSkeleton, buildNai45Prompt, sanitizeNai45Tags, applyRaceWeightsToPrompt, buildCharacterNaiFromWorldbook, detectCharGenderMode } from './worldbook.js';
 import { readLittleWhiteBoxMemory, buildCharacterMemoryContext } from './lwb.js';
 import { avatarHtml, collectUnifiedCharacters, filterCharactersByBucket, syncCharacterNaiEverywhere, saveCharacterMedia } from './apps_archive.js';
+import { getTtsPlayState } from './tts.js';
 
 const LIVE_THEMES = [
   { tag: '丝袜足控专场', scene: 'dim neon pink bedroom, sitting on velvet sofa, close up legs in glossy pantyhose, seductive teasing pose, livestream camera angle', title: '深夜油亮丝袜足尖挑逗私播' },
@@ -693,14 +694,18 @@ export function renderChatApp(ui) {
             const isImgCard = !imgUrl && (m.msgType === 'image' || !!m.imgPrompt);
             const dur = Math.max(1, Number(m.voiceDuration) || Math.round(String(m.text || '').length / 3.5) || 6);
             const barW = Math.min(200, Math.max(88, 72 + dur * 3));
+            const ttsSt = getTtsPlayState();
+            const wcUiKey = `wc:${target}:${mIdx}`;
+            const wcActive = ttsSt.uiKey === wcUiKey && ttsSt.phase !== 'idle';
+            const wcIcon = wcActive ? (ttsSt.phase === 'generating' ? '⏳' : (ttsSt.phase === 'playing' ? '❚❚' : '▶')) : (isMe ? '🎙️' : '🔊');
             return `
               <div class="dp-wc-msg ${isMe ? 'me' : ''}">
                 ${avatarHtml(isMe ? '我' : target, isMe ? cfg.userAvatarId : avId, 'sm')}
                 <div class="dp-wc-bubble">
                   ${isVoice ? `
-                    <div class="dp-wc-voice-bar" style="min-width:${barW}px">
-                      <span style="font-size:13px">${isMe ? '🎙️' : '🔊'}</span>
-                      <span class="dp-wc-voice-wave">ılılılı</span>
+                    <div class="dp-wc-voice-bar clickable ${wcActive ? 'playing' : ''}" style="min-width:${barW}px" data-act="chat-play-voice" data-target="${esc(target)}" data-midx="${mIdx}" title="点击通过 Fish Audio 播放此条语音（单条点播）">
+                      <span style="font-size:13px">${wcIcon}</span>
+                      <span class="dp-wc-voice-wave">${wcActive && ttsSt.phase === 'playing' ? '播 放 中' : 'ılılılı'}</span>
                       <span style="font-weight:700;margin-left:auto">${dur}"</span>
                     </div>
                     ${m.text ? `<div class="dp-wc-voice-txt"><b>转文字：</b>${esc(m.text)}</div>` : ''}
