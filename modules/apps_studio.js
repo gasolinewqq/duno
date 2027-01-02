@@ -700,6 +700,14 @@ export function renderSettingsApp(ui) {
         ? ui.ttsBindVoiceDraft
         : (f.voices?.[bindTarget] || '');
       const boundVoices = Object.entries(f.voices || {});
+      const favVoices = Array.isArray(f.favoriteVoices) ? f.favoriteVoices : [];
+      const favIdSet = new Set(favVoices.map(v => v.id));
+      const favFilter = ui.ttsFavFilter || 'all';
+      const filteredFavs = favVoices.filter(v => {
+        if (favFilter === 'female' && v.gender !== 'female') return false;
+        if (favFilter === 'male' && v.gender !== 'male') return false;
+        return true;
+      });
       const fetchedModels = Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : [];
       const searchLang = ui.ttsModelSearchLang ?? 'zh';
       const searchTag = ui.ttsModelSearchTag ?? '';
@@ -737,7 +745,8 @@ export function renderSettingsApp(ui) {
         </label>
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn primary sm" data-act="tts-save-cfg">${ico('check')}保存全部语音设置</button>
-          ${playSt.phase !== 'idle' ? `<button class="dp-btn danger sm" data-act="tts-stop">⏹ 停止当前播放</button>` : ''}
+          <button class="dp-btn danger sm" id="dp-tts-live-stop" data-act="tts-stop" style="${playSt.phase !== 'idle' ? '' : 'display:none'}">⏹ 停止当前播放</button>
+          <span id="dp-tts-live-status" style="font-size:11px;color:#34d399;${playSt.phase !== 'idle' ? '' : 'display:none'}">${playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '🔊 播放中' : (playSt.phase === 'paused' ? '❚❚ 已暂停' : ''))}</span>
         </div>
       </div>
 
@@ -867,6 +876,7 @@ export function renderSettingsApp(ui) {
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn emerald sm" data-act="tts-bind-char-voice">绑定给当前角色</button>
           <button class="dp-btn gold sm" data-act="tts-preview-char">${ico('play')}试听当前角色</button>
+          <button class="dp-btn sm" data-act="tts-add-manual-fav" title="把上方输入框里填的音色 ID 加入下方收藏库">⭐ 收藏此音色</button>
           <button class="dp-btn sm" data-act="tts-unbind-char-voice">清除此角色绑定</button>
         </div>
         ${boundVoices.length ? `
@@ -882,6 +892,49 @@ export function renderSettingsApp(ui) {
             `).join('')}
           </div>
         ` : ''}
+
+        <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--dp-line)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+            <div style="font-size:11.5px;font-weight:700;color:#fde68a">⭐ 我的音色收藏库（已收藏 ${favVoices.length} 个 · 随时一键绑给角色）</div>
+            <div class="dp-row" style="gap:4px">
+              <button class="dp-btn sm ${favFilter === 'all' ? 'primary' : ''}" style="padding:1px 7px;font-size:10px" data-act="tts-fav-filter" data-val="all">全部(${favVoices.length})</button>
+              <button class="dp-btn sm ${favFilter === 'female' ? 'primary' : ''}" style="padding:1px 7px;font-size:10px" data-act="tts-fav-filter" data-val="female">♀ 女</button>
+              <button class="dp-btn sm ${favFilter === 'male' ? 'primary' : ''}" style="padding:1px 7px;font-size:10px" data-act="tts-fav-filter" data-val="male">♂ 男</button>
+            </div>
+          </div>
+          <div class="dp-row" style="gap:5px;margin-bottom:6px">
+            <input class="dp-input" id="dp-tts-fav-note" value="${esc(ui.ttsFavNoteDraft || '')}" placeholder="可选备注名（如：冷艳御姐 / 男主低音），配合上方音色 ID 点收藏" style="flex:1 1 160px;font-size:11px;padding:5px 8px">
+            <select class="dp-select" id="dp-tts-fav-gender" style="flex:0 0 76px;font-size:11px;padding:5px 6px">
+              <option value="female" ${(ui.ttsFavGenderDraft || 'female') === 'female' ? 'selected' : ''}>♀ 女声</option>
+              <option value="male" ${ui.ttsFavGenderDraft === 'male' ? 'selected' : ''}>♂ 男声</option>
+              <option value="unknown" ${ui.ttsFavGenderDraft === 'unknown' ? 'selected' : ''}>⚥ 未标</option>
+            </select>
+            <button class="dp-btn gold sm" data-act="tts-add-manual-fav">⭐ 收藏</button>
+          </div>
+          ${filteredFavs.length ? `
+            <div style="display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto" data-scroll-id="tts-fav-list">
+              ${filteredFavs.map(fv => `
+                <div class="dp-kv" style="padding:6px 8px;border-color:rgba(251,191,36,0.28)">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                    <div style="display:flex;align-items:center;gap:5px;min-width:0;flex:1">
+                      ${genderBadgeHtml(fv.gender)}
+                      <b style="font-size:11.5px;color:#fef3c7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(fv.title || fv.id)}</b>
+                    </div>
+                    <code style="font-size:9.5px;color:#7dd3fc;flex-shrink:0">${esc(fv.id.slice(0, 12))}${fv.id.length > 12 ? '…' : ''}</code>
+                  </div>
+                  ${fv.tags?.length || fv.author ? `<div style="font-size:10px;opacity:.75;margin-top:2px">${fv.author ? `👤 ${esc(fv.author)} ` : ''}${fv.tags?.length ? `🏷 ${esc(fv.tags.slice(0, 4).join(' / '))}` : ''}</div>` : ''}
+                  <div class="dp-row" style="gap:4px;margin-top:5px">
+                    ${fv.sampleAudio ? `<button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-play-sample" data-url="${esc(fv.sampleAudio)}" data-vid="${esc(fv.id)}">▶ 原声</button>` : ''}
+                    <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-model" data-vid="${esc(fv.id)}">🎙️ 试听</button>
+                    <button class="dp-btn emerald sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-char" data-vid="${esc(fv.id)}">绑给选中角色</button>
+                    <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-default" data-vid="${esc(fv.id)}">设为默认</button>
+                    <button class="dp-btn danger sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-remove-fav" data-vid="${esc(fv.id)}">删</button>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="dp-sub" style="padding:4px 2px;opacity:.8">${favVoices.length ? '当前性别筛选下暂无收藏音色。' : '还没有收藏音色：可在下方搜索结果点击「⭐ 收藏」，或填入音色 ID 点上方「⭐ 收藏」存进备用库！'}</div>`}
+        </div>
 
         <div style="margin-top:10px;padding-top:9px;border-top:1px solid var(--dp-line)">
           <div style="font-size:11.5px;font-weight:700;color:#bae6fd;margin-bottom:6px">在线检索 Fish Audio 音色库（每页 10 条 · 可翻页加载更多）</div>
@@ -945,6 +998,7 @@ export function renderSettingsApp(ui) {
                   <div class="dp-row" style="gap:4px;margin-top:5px">
                     ${m.sampleAudio ? `<button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-play-sample" data-url="${esc(m.sampleAudio)}" data-vid="${esc(m.id)}">▶ 原声样本</button>` : ''}
                     <button class="dp-btn sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-preview-model" data-vid="${esc(m.id)}">🎙️ 合成试听</button>
+                    <button class="dp-btn ${favIdSet.has(m.id) ? 'primary' : 'sm'}" style="padding:2px 7px;font-size:10.5px" data-act="tts-toggle-fav" data-vid="${esc(m.id)}">${favIdSet.has(m.id) ? '★ 已收藏' : '⭐ 收藏'}</button>
                     <button class="dp-btn gold sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-default" data-vid="${esc(m.id)}">设为默认</button>
                     <button class="dp-btn emerald sm" style="padding:2px 7px;font-size:10.5px" data-act="tts-pick-voice-char" data-vid="${esc(m.id)}">绑给选中角色</button>
                   </div>

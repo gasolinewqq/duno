@@ -100,7 +100,7 @@ import {
   installChatTtsInline, refreshChatTtsInline, scheduleChatTtsInlineRefresh,
   getVoiceWorldbookStatus, installOrMountVoiceWorldbook, unmountVoiceWorldbook,
   installTalkEmoPromptRegex, fetchFishVoiceModels, playSingleTtsLine, stopTtsPlayback,
-  previewFishVoice, playVoiceSampleAudio, getTtsCacheStats, clearTtsAudioCache, subscribeTtsPlayState,
+  previewFishVoice, playVoiceSampleAudio, getTtsCacheStats, clearTtsAudioCache, subscribeTtsPlayState, getTtsPlayState,
   stripTalkEmoForPrompt, resolveVoiceForSpeaker
 } from './modules/tts.js';
 import { applyBuiltinPromptRegexes, installAllBuiltinStRegexes } from './modules/builtin_regex.js';
@@ -910,7 +910,24 @@ function syncMobileShellGeometry() {
   }
 }
 
+let _renderSeq = 0;
+
+function syncTtsSettingsPlayControls(stSnap = null) {
+  const st = stSnap || getTtsPlayState();
+  const active = st && st.phase && st.phase !== 'idle';
+  const stopBtn = document.getElementById('dp-tts-live-stop');
+  if (stopBtn) stopBtn.style.display = active ? '' : 'none';
+  const statusEl = document.getElementById('dp-tts-live-status');
+  if (statusEl) {
+    statusEl.style.display = active ? '' : 'none';
+    statusEl.textContent = st.phase === 'generating'
+      ? '⏳ 合成中…'
+      : (st.phase === 'playing' ? '🔊 播放中' : (st.phase === 'paused' ? '❚❚ 已暂停' : ''));
+  }
+}
+
 async function renderScreen(opts = {}) {
+  const mySeq = ++_renderSeq;
   const force = opts === true || (opts && opts.force === true);
   const preserveFocusId = (opts && typeof opts === 'object') ? (opts.preserveFocusId || '') : '';
   ensureDarkPhoneStyles();
@@ -956,9 +973,10 @@ async function renderScreen(opts = {}) {
   if (ui.app === 'home' || ui.app === 'archive' || ui.app === 'chat' || ui.app === 'rankings' || ui.app === 'cad' || ui.app === 'clubs' || ui.app === 'wardrobe' || ui.app === 'deduce' || ui.app === 'comic') {
     await preloadWorldbookCharacters();
   }
-  if (ui.app !== 'vault') {
+  if (ui.app !== 'vault' && ui.app !== 'settings') {
     await preloadVisibleMedia();
   }
+  if (mySeq !== _renderSeq) return;
 
   const meta = APP_META.find(a => a.id === ui.app);
   const topPill = document.getElementById('dp-notch-pill');
@@ -4553,6 +4571,10 @@ async function handleAction(el) {
     if (bindCharEl && bindCharEl.value) ui.ttsBindCharName = bindCharEl.value;
     const bindVoiceEl = document.getElementById('dp-tts-bind-voice');
     if (bindVoiceEl) ui.ttsBindVoiceDraft = bindVoiceEl.value.trim();
+    const favNoteEl = document.getElementById('dp-tts-fav-note');
+    if (favNoteEl) ui.ttsFavNoteDraft = favNoteEl.value;
+    const favGenEl = document.getElementById('dp-tts-fav-gender');
+    if (favGenEl) ui.ttsFavGenderDraft = favGenEl.value;
     const enEl = document.getElementById('dp-tts-enabled');
     if (enEl) f.enabled = !!enEl.checked;
     const bnEl = document.getElementById('dp-tts-book-name');
@@ -4661,17 +4683,18 @@ async function handleAction(el) {
   }
   if (act === 'tts-preview-default') {
     persistFishTtsFormInputs();
+    syncTtsSettingsPlayControls();
     try {
       await previewFishVoice({});
     } catch (e) {
       showToast(e?.message || String(e), true);
     }
-    await renderScreen({ force: true });
+    syncTtsSettingsPlayControls();
     return;
   }
   if (act === 'tts-stop') {
     stopTtsPlayback();
-    await renderScreen({ force: true });
+    syncTtsSettingsPlayControls();
     return;
   }
   async function runFetchFishVoiceModels() {
@@ -4755,22 +4778,100 @@ async function handleAction(el) {
     persistFishTtsFormInputs();
     const sampleUrl = el.dataset.url || '';
     const vid = el.dataset.vid || '';
+    syncTtsSettingsPlayControls();
     try {
       await playVoiceSampleAudio(sampleUrl, `sample:${vid}`);
     } catch (e) {
       showToast(e?.message || String(e), true);
     }
-    await renderScreen({ force: true });
+    syncTtsSettingsPlayControls();
     return;
   }
   if (act === 'tts-preview-model') {
     persistFishTtsFormInputs();
     const vid = el.dataset.vid || '';
+    syncTtsSettingsPlayControls();
     try {
       await previewFishVoice({ voiceId: vid });
     } catch (e) {
       showToast(e?.message || String(e), true);
     }
+    syncTtsSettingsPlayControls();
+    return;
+  }
+  if (act === 'tts-toggle-fav') {
+    const vid = (el.dataset.vid || '').trim();
+    if (!vid) return;
+    const c = persistFishTtsFormInputs();
+    const favs = Array.isArray(c.fishTts.favoriteVoices) ? [...c.fishTts.favoriteVoices] : [];
+    const idx = favs.findIndex(v => v.id === vid);
+    if (idx >= 0) {
+      const removed = favs.splice(idx, 1)[0];
+      c.fishTts.favoriteVoices = favs;
+      saveConfig(c);
+      showToast(`已从收藏库移除「${removed?.title || vid}」`);
+    } else {
+      const found = (Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : []).find(m => m.id === vid);
+      favs.unshift({
+        id: vid,
+        title: found?.title || vid,
+        gender: found?.gender || 'unknown',
+        languages: found?.languages || '',
+        tags: Array.isArray(found?.tags) ? found.tags.slice(0, 6) : [],
+        author: found?.author || '',
+        sampleAudio: found?.sampleAudio || '',
+        description: found?.description || '',
+        savedAt: Date.now()
+      });
+      c.fishTts.favoriteVoices = favs;
+      saveConfig(c);
+      showToast(`已收藏音色「${found?.title || vid}」到我的音色库！`);
+    }
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'tts-add-manual-fav') {
+    const c = persistFishTtsFormInputs();
+    const vid = (document.getElementById('dp-tts-bind-voice')?.value || ui.ttsBindVoiceDraft || document.getElementById('dp-tts-default-voice')?.value || '').trim();
+    if (!vid) { showToast('请先在上方输入框填入 Fish 音色 ID 再收藏'); return; }
+    const note = (document.getElementById('dp-tts-fav-note')?.value || '').trim();
+    const genderVal = document.getElementById('dp-tts-fav-gender')?.value || 'unknown';
+    const found = (Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : []).find(m => m.id === vid);
+    const favs = Array.isArray(c.fishTts.favoriteVoices) ? [...c.fishTts.favoriteVoices] : [];
+    const existingIdx = favs.findIndex(v => v.id === vid);
+    const entry = {
+      id: vid,
+      title: note || found?.title || `${ui.ttsBindCharName ? `${ui.ttsBindCharName}备选 · ` : ''}${vid.slice(0, 12)}`,
+      gender: found?.gender && found.gender !== 'unknown' ? found.gender : genderVal,
+      languages: found?.languages || c.fishTts.language || 'zh',
+      tags: Array.isArray(found?.tags) ? found.tags.slice(0, 6) : [],
+      author: found?.author || '',
+      sampleAudio: found?.sampleAudio || '',
+      description: found?.description || '',
+      savedAt: Date.now()
+    };
+    if (existingIdx >= 0) favs[existingIdx] = { ...favs[existingIdx], ...entry };
+    else favs.unshift(entry);
+    c.fishTts.favoriteVoices = favs;
+    saveConfig(c);
+    ui.ttsFavNoteDraft = '';
+    showToast(`已收藏音色「${entry.title}」到我的音色库！`);
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'tts-remove-fav') {
+    const vid = (el.dataset.vid || '').trim();
+    if (!vid) return;
+    const c = persistFishTtsFormInputs();
+    c.fishTts.favoriteVoices = (c.fishTts.favoriteVoices || []).filter(v => v.id !== vid);
+    saveConfig(c);
+    showToast('已取消收藏该音色');
+    await renderScreen({ force: true });
+    return;
+  }
+  if (act === 'tts-fav-filter') {
+    persistFishTtsFormInputs();
+    ui.ttsFavFilter = el.dataset.val || 'all';
     await renderScreen({ force: true });
     return;
   }
@@ -4830,12 +4931,13 @@ async function handleAction(el) {
     const inputVid = (document.getElementById('dp-tts-bind-voice')?.value || '').trim();
     if (!el.dataset.vid && inputVid) ui.ttsBindVoiceDraft = inputVid;
     const vid = el.dataset.vid || inputVid || resolveVoiceForSpeaker(charName);
+    syncTtsSettingsPlayControls();
     try {
       await previewFishVoice({ voiceId: vid, speaker: charName });
     } catch (e) {
       showToast(e?.message || String(e), true);
     }
-    await renderScreen({ force: true });
+    syncTtsSettingsPlayControls();
     return;
   }
   if (act === 'tts-clear-cache') {
@@ -6429,7 +6531,7 @@ function mountDarkPhone() {
         try {
           const added = harvestDarkmsgsFromChat();
           if (added > 0 && !ui.open) showToast('暗网微信收到 ' + added + ' 条来自正文的新消息');
-          if (ui.open) renderScreen();
+          if (ui.open && ui.app !== 'settings') renderScreen();
         } catch {}
         try { scheduleChatTtsInlineRefresh(); refreshMessageQuickButtons(); } catch {}
       };
@@ -6598,8 +6700,13 @@ function mountDarkPhone() {
           await renderScreen({ force: true });
         }
       });
-      subscribeTtsPlayState(() => {
-        if (ui.open && (ui.app === 'chat' || (ui.app === 'settings' && ui.setTab === 'tts'))) {
+      subscribeTtsPlayState((stSnap) => {
+        if (!ui.open) return;
+        if (ui.app === 'settings' && ui.setTab === 'tts') {
+          syncTtsSettingsPlayControls(stSnap);
+          return;
+        }
+        if (ui.app === 'chat') {
           renderScreen().catch(() => {});
         }
       });

@@ -3,7 +3,7 @@
 // Triggers via stationary Long-Press (>=900ms, cancels on text selection), Alt/Ctrl+Click (desktop), or dedicated <button> chip.
 
 import { esc } from './icons.js';
-import { loadConfig } from './storage.js';
+import { loadConfig, saveConfig } from './storage.js';
 import { getSTContext } from './mvu.js';
 import {
   getDialogueRecords, extractQuotes, resolveVoiceForSpeaker,
@@ -14,7 +14,7 @@ import { extractPureAiStoryText } from './builtin_regex.js';
 
 const EXCLUDED_TRIGGER_TAGS = new Set(['IMG', 'BUTTON', 'SELECT', 'INPUT', 'TEXTAREA', 'A', 'VIDEO', 'AUDIO', 'CANVAS', 'SVG']);
 const EXCLUDED_TRIGGER_SEL = [
-  '.dp-tts-inline', '.dp-tts-dock', '.dp-wx-inline', '.dp-mes-quick-btn',
+  '.dp-tts-inline', '.dp-tts-para-bar', '.dp-tts-dock', '.dp-wx-inline', '.dp-mes-quick-btn',
   '#dp-story-popup-overlay', '#dp-shell', '#dp-fab',
   '.st-chatu8-image-container', '.st-chatu8-click-trigger-overlay', '.st-chatu8-click-trigger-bubble',
   '[data-dp-no-trigger]', '[data-st-chatu8]', 'pre', 'code'
@@ -317,26 +317,37 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
     if (act === 'ai-extract-voice') {
       const origHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '⏳ 拆解并写入正文…';
+      btn.innerHTML = '⏳ 整楼拆解中…';
       try {
         const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
-        const lines = await aiExtractDialogueFromParagraph(floorSource, _activeCtx.overrideSpeaker);
+        const lines = await aiExtractDialogueFromParagraph(floorSource, _activeCtx.overrideSpeaker, {
+          onProgress: (cur, tot) => {
+            btn.innerHTML = tot > 1 ? `⏳ 拆解第 ${cur}/${tot} 段…` : '⏳ 整楼拆解中…';
+          }
+        });
         if (!lines.length) {
           _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
         } else {
           _activeCtx.lines = lines;
+          // Auto-enable Fish inline voice pills if user explicitly triggers embedding voices into story
+          const cfgNow = loadConfig();
+          if (cfgNow.fishTts && !cfgNow.fishTts.enabled) {
+            cfgNow.fishTts.enabled = true;
+            saveConfig(cfgNow);
+          }
           let writeRes = null;
           if (_activeCtx.mesId >= 0) {
             try {
+              btn.innerHTML = '⏳ 写入对应段落…';
               writeRes = await writeExtractedTalkEmoToMessage(_activeCtx.mesId, lines);
             } catch (we) {
               console.warn('[DarkPhone] writeExtractedTalkEmoToMessage error:', we);
             }
           }
           if (writeRes && writeRes.inserted > 0) {
-            _hooks.onToast?.(`已拆解 ${lines.length} 句纯正文对白并把语音按钮嵌入匹配正文段落下方（匹配 ${writeRes.matchedCount} 处）！`);
+            _hooks.onToast?.(`已整楼拆解 ${lines.length} 句对白并把语音按钮插到对应对话段落下方（精准定位 ${writeRes.matchedCount}/${writeRes.inserted} 处）！`);
           } else {
-            _hooks.onToast?.(`已拆解本楼 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
+            _hooks.onToast?.(`已整楼拆解 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
           }
         }
       } catch (err) {

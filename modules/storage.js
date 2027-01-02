@@ -26,6 +26,7 @@ export const DEFAULT_FISH_TTS = {
   blockEnabled: false,
   blockedNames: '',
   voices: {},
+  favoriteVoices: [],
   wechatMuffle: false,
   cacheMaxMB: 80
 };
@@ -494,6 +495,26 @@ function normalizeConfig(raw) {
           if (nk && nv) voices[nk] = nv;
         }
       }
+      const favoriteVoices = [];
+      const seenFavIds = new Set();
+      if (Array.isArray(f.favoriteVoices)) {
+        for (const fv of f.favoriteVoices) {
+          const id = String(fv?.id || '').trim();
+          if (!id || seenFavIds.has(id)) continue;
+          seenFavIds.add(id);
+          favoriteVoices.push({
+            id,
+            title: String(fv?.title || id).trim().slice(0, 80),
+            gender: ['female', 'male'].includes(fv?.gender) ? fv.gender : 'unknown',
+            languages: String(fv?.languages || '').trim().slice(0, 24),
+            tags: Array.isArray(fv?.tags) ? fv.tags.slice(0, 6).map(x => String(x || '').trim()).filter(Boolean) : [],
+            author: String(fv?.author || '').trim().slice(0, 48),
+            sampleAudio: String(fv?.sampleAudio || '').trim(),
+            description: String(fv?.description || '').trim().slice(0, 90),
+            savedAt: Number(fv?.savedAt) || Date.now()
+          });
+        }
+      }
       return {
         enabled: !!f.enabled,
         baseUrl: String(f.baseUrl || DEFAULT_FISH_TTS.baseUrl).trim() || DEFAULT_FISH_TTS.baseUrl,
@@ -512,6 +533,7 @@ function normalizeConfig(raw) {
         blockEnabled: !!f.blockEnabled,
         blockedNames: String(f.blockedNames || ''),
         voices,
+        favoriteVoices,
         wechatMuffle: !!f.wechatMuffle,
         cacheMaxMB: Math.max(10, Math.min(500, Number(f.cacheMaxMB) || 80))
       };

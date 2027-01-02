@@ -348,42 +348,112 @@ export async function installTalkEmoPromptRegex() {
   return installAllBuiltinStRegexes();
 }
 
+function splitStoryIntoChunks(cleanText, maxChunkChars = 3400) {
+  const paras = String(cleanText || '').split(/\n+/).map(p => p.trim()).filter(Boolean);
+  if (!paras.length) return [];
+  const chunks = [];
+  let buf = '';
+  for (const p of paras) {
+    if (buf && (buf.length + p.length + 2) > maxChunkChars) {
+      chunks.push(buf);
+      buf = p;
+    } else {
+      buf = buf ? `${buf}\n\n${p}` : p;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+function normalizeForAnchorMatch(str) {
+  return String(str || '')
+    .replace(/\[[^\]]+\]/g, '')
+    .replace(/[*_~`#>「」『』“”"'‘’（）()【】\[\]《》<>—\-….,，。！？!?：:；;、\s\u3000]/g, '')
+    .toLowerCase();
+}
+
+function buildNormalizedOffsetMap(rawStr) {
+  let norm = '';
+  const map = [];
+  const skipRe = /[*_~`#>「」『』“”"'‘’（）()【】\[\]《》<>—\-….,，。！？!?：:；;、\s\u3000]/;
+  for (let i = 0; i < rawStr.length; i++) {
+    const ch = rawStr[i];
+    if (skipRe.test(ch)) continue;
+    norm += ch.toLowerCase();
+    map.push(i);
+  }
+  return { norm, map };
+}
+
+function bigramOverlapScore(a, b) {
+  if (!a || !b) return 0;
+  if (b.includes(a)) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const bGrams = new Set();
+  for (let i = 0; i < b.length - 1; i++) bGrams.add(b.slice(i, i + 2));
+  let hits = 0;
+  const total = a.length - 1;
+  for (let i = 0; i < total; i++) {
+    if (bGrams.has(a.slice(i, i + 2))) hits++;
+  }
+  return hits / total;
+}
+
 export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeaker = '', opts = {}) {
   const clean = extractPureAiStoryText(String(floorOrText || '')).trim();
   if (!clean) return [];
   const playerHint = String(opts?.playerName || getSTContext()?.name1 || '').trim();
-  const sys = `你是小说台词配音拆解助手。请从给定整楼正文剧情中提取【真正开口说出的对白】或【明确的第一人称内心独白】，按剧情出现顺序输出 JSON。
-规则：
-1. 输入已经是剥离了思考/计划/状态栏后的纯正文；请严禁编造正文里没有的台词，严禁把旁白、环境描写、动作描写当成对白。
-2. 每条必须给出具体说话人姓名（若是玩家/主角开口请填 "${playerHint || '主角'}"；若上下文未写明可填 "${fallbackSpeaker || '角色'}"）。
-3. 必须附带 matchAnchor 字段：从原正文该段台词所在的句子中原封不动摘取最核心的 8~20 个连续字符（不要带情绪标签），用于将语音按钮精准插回正文该段下方。
-4. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
-5. 严格返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[标签]台词"}]}`;
-  const res = await callDarknetLLM(sys, `本楼纯正文：\n${clean.slice(0, 4500)}`, {
-    jsonMode: true,
-    maxTokens: 1800,
-    skipWorldbookContext: true,
-    taskKind: 'fast'
-  });
-  const parsed = extractJsonBlock(res);
-  const arr = Array.isArray(parsed?.lines) ? parsed.lines : (Array.isArray(parsed) ? parsed : []);
+  const onProgress = typeof opts?.onProgress === 'function' ? opts.onProgress : null;
+  const chunks = splitStoryIntoChunks(clean, 3400);
   const lang = loadConfig().fishTts?.language || 'zh';
-  return arr
-    .map((x, idx) => {
+
+  const sys = `你是小说台词配音拆解助手。请从给定正文片段中【逐段、无遗漏地】提取【全部】真正开口说出的对白或明确的第一人称内心独白，严格按正文出现顺序输出 JSON。
+规则：
+1. 必须覆盖当前片段从开头到结尾的【每一句】对白，严禁只提取前面几句就偷懒结束！
+2. 严禁编造正文里没有的台词，严禁把纯旁白、环境描写、动作描写当成对白。
+3. 每条必须给出具体说话人姓名（若是玩家/主角开口请填 "${playerHint || '主角'}"；若上下文未写明可填 "${fallbackSpeaker || '角色'}"）。
+4. 必须附带 matchAnchor 字段：从原正文该段台词中一字不差摘取 8~18 个连续原字（不要带情绪标签），用于将语音按钮精准锚定在对应对话段落的下方。
+5. text 字段保留该段完整原台词，并可在合适语气处附带 0~2 个简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等）。同一段落里同一角色若连续说了两句，可合并为一条（中间加 [slight pause]）。
+6. 严格只返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[标签]台词"}]}`;
+
+  const allLines = [];
+  const seenKey = new Set();
+  for (let ci = 0; ci < chunks.length; ci++) {
+    if (onProgress) {
+      try { onProgress(ci + 1, chunks.length); } catch {}
+    }
+    const header = chunks.length > 1
+      ? `本楼纯正文（第 ${ci + 1}/${chunks.length} 部分，请完整提取本部分全部对白，不要遗漏）：\n`
+      : '本楼纯正文（请完整提取本楼全部对白，不要遗漏）：\n';
+    const res = await callDarknetLLM(sys, header + chunks[ci], {
+      jsonMode: true,
+      maxTokens: 3600,
+      skipWorldbookContext: true,
+      taskKind: 'fast'
+    });
+    const parsed = extractJsonBlock(res);
+    const arr = Array.isArray(parsed?.lines) ? parsed.lines : (Array.isArray(parsed) ? parsed : []);
+    for (const x of arr) {
       const textVal = String(x?.text || '').trim();
+      if (!textVal) continue;
       const plainQuote = textVal.replace(/\[[^\]]+\]/g, '').trim();
-      const anchor = String(x?.matchAnchor || '').trim() || plainQuote.slice(0, 24);
-      return {
-        block: idx,
-        speaker: String(x?.speaker || fallbackSpeaker || '角色').trim(),
+      const speaker = String(x?.speaker || fallbackSpeaker || '角色').trim();
+      const anchor = String(x?.matchAnchor || '').trim() || plainQuote.slice(0, 22);
+      const dedupKey = `${speaker}|${normalizeForAnchorMatch(plainQuote).slice(0, 48)}`;
+      if (seenKey.has(dedupKey) && dedupKey.length > speaker.length + 6) continue;
+      seenKey.add(dedupKey);
+      allLines.push({
+        block: allLines.length,
+        speaker,
         lang,
         text: textVal,
         anchor,
-        valid: Boolean(textVal),
+        valid: true,
         protocol: 'ai-extract'
-      };
-    })
-    .filter(x => x.valid);
+      });
+    }
+  }
+  return allLines;
 }
 
 export function buildTalkEmoBlocksFromExtracted(lines = []) {
@@ -410,57 +480,112 @@ export async function writeExtractedTalkEmoToMessage(mesId, lines = [], { save =
     throw new Error('未找到对应的正文楼层，无法写入正文语音标记');
   }
   const blocks = buildTalkEmoBlocksFromExtracted(lines);
-  if (!blocks.length) return { inserted: 0, mes: msg.mes };
+  if (!blocks.length) return { inserted: 0, matchedCount: 0, unmatchedCount: 0, mes: msg.mes };
 
   let mes = msg.mes;
-  // Remove previous AI-inserted darkphone voice tags if re-extracting the same floor cleanly? Only skip duplicates if already has identical <Talk-Emo>
-  const existingTags = new Set(parseTalkEmoBlocks(mes).filter(b => b.valid).map(b => `${b.speaker}|${b.text}`));
-  const pending = blocks.filter(b => !existingTags.has(`${b.speaker}|${b.text}`));
+  const existingTags = new Set(parseTalkEmoBlocks(mes).filter(b => b.valid).map(b => `${b.speaker}|${normalizeForAnchorMatch(b.text).slice(0, 48)}`));
+  const pending = blocks.filter(b => !existingTags.has(`${b.speaker}|${normalizeForAnchorMatch(b.text).slice(0, 48)}`));
   if (!pending.length) {
-    return { inserted: 0, skippedDuplicates: blocks.length, mes };
+    return { inserted: 0, matchedCount: 0, unmatchedCount: 0, skippedDuplicates: blocks.length, mes };
   }
 
   // Mask non-prose blocks (<think>, <plan>, <konatan_planning~>, <UpdateVariable>, code blocks, etc.) with same-length spaces so indices map 1:1 to msg.mes
   const masked = mes
     .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, m => ' '.repeat(m.length))
     .replace(/<(think|thinking|thought|reasoning|plan|planning|scratchpad|tucao|UpdateVariable|status|statusbar|system_info|ooc|tableEdit|darkmsg|wechat|wx|微信|Talk-Emo|details|summary)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, m => ' '.repeat(m.length))
-    .replace(/<konatan[^>]*>[\s\S]*?(?:<\/konatan[^>]*>|$)/gi, m => ' '.repeat(m.length));
+    .replace(/<konatan[^>]*>[\s\S]*?(?:<\/konatan[^>]*>|$)/gi, m => ' '.repeat(m.length))
+    .replace(/<[^>]+>/g, m => ' '.repeat(m.length));
+
+  const { norm: maskedNorm, map: normToRaw } = buildNormalizedOffsetMap(masked);
+
+  // Also precompute paragraph lines in masked text for fuzzy line matching
+  const paraLines = [];
+  {
+    const lineRe = /[^\r\n]+/g;
+    let lm;
+    while ((lm = lineRe.exec(masked)) !== null) {
+      const lNorm = normalizeForAnchorMatch(lm[0]);
+      if (lNorm.length >= 2) {
+        paraLines.push({
+          start: lm.index,
+          end: lm.index + lm[0].length,
+          norm: lNorm
+        });
+      }
+    }
+  }
+
+  const advanceToParagraphEnd = (rawHitEnd) => {
+    const tailSlice = mes.slice(rawHitEnd);
+    const stopMatch = tailSlice.match(/\r?\n|<\/(?:story|content|body|main|narrative|prose|p|div)\s*>/i);
+    return stopMatch ? rawHitEnd + stopMatch.index : mes.length;
+  };
+
+  const findAnchorEndInParagraph = (anchorStr, plainQuote, startRawCursor) => {
+    // Find starting index in normalized space corresponding to startRawCursor
+    let normStart = 0;
+    while (normStart < normToRaw.length && normToRaw[normStart] < startRawCursor) normStart++;
+
+    const rawCandidates = [
+      normalizeForAnchorMatch(anchorStr),
+      normalizeForAnchorMatch(plainQuote)
+    ].filter(s => s.length >= 2);
+
+    const probes = [];
+    for (const c of rawCandidates) {
+      probes.push(c);
+      if (c.length >= 16) {
+        probes.push(c.slice(0, 14), c.slice(-14), c.slice(Math.floor(c.length / 3), Math.floor(c.length / 3) + 12));
+      } else if (c.length >= 8) {
+        probes.push(c.slice(0, 8), c.slice(-8));
+      }
+    }
+
+    // Pass 1: Normalized substring match (preferring at or after monotonic cursor, then anywhere in story)
+    for (const p of probes) {
+      if (p.length < 3) continue;
+      let nIdx = maskedNorm.indexOf(p, normStart);
+      if (nIdx === -1) nIdx = maskedNorm.indexOf(p);
+      if (nIdx !== -1) {
+        const endNormIdx = Math.min(normToRaw.length - 1, nIdx + p.length - 1);
+        const rawEnd = normToRaw[endNormIdx] + 1;
+        return advanceToParagraphEnd(rawEnd);
+      }
+    }
+
+    // Pass 2: Bigram overlap fuzzy match against paragraph lines (preferring lines >= cursor)
+    const primaryNorm = rawCandidates[0] || '';
+    if (primaryNorm.length >= 3 && paraLines.length) {
+      let bestLine = null;
+      let bestScore = 0;
+      for (const pl of paraLines) {
+        let score = bigramOverlapScore(primaryNorm, pl.norm);
+        if (score < 0.42 && primaryNorm.length > 14) {
+          score = Math.max(score, bigramOverlapScore(primaryNorm.slice(0, 12), pl.norm), bigramOverlapScore(primaryNorm.slice(-12), pl.norm));
+        }
+        // Slight preference for forward-order paragraphs
+        const adjusted = pl.start >= startRawCursor ? score + 0.06 : score;
+        if (score >= 0.42 && adjusted > bestScore) {
+          bestScore = adjusted;
+          bestLine = pl;
+        }
+      }
+      if (bestLine) return advanceToParagraphEnd(bestLine.end);
+    }
+
+    return -1;
+  };
 
   const insertions = [];
   const unmatched = [];
   let cursor = 0;
 
-  const findAnchorEndInParagraph = (anchorStr, startFrom) => {
-    const candidates = [];
-    const rawAnc = String(anchorStr || '').trim();
-    const cleanQuote = rawAnc.replace(/\[[^\]]+\]/g, '').replace(/[「」『』“”"']/g, '').trim();
-    if (rawAnc.length >= 4) candidates.push(rawAnc);
-    if (cleanQuote.length >= 4 && cleanQuote !== rawAnc) candidates.push(cleanQuote);
-    if (cleanQuote.length >= 10) candidates.push(cleanQuote.slice(0, 10), cleanQuote.slice(-10));
-
-    for (const cand of candidates) {
-      let idx = masked.indexOf(cand, startFrom);
-      if (idx === -1) idx = masked.indexOf(cand);
-      if (idx !== -1) {
-        const hitEnd = idx + cand.length;
-        // Advance to the end of the current paragraph (before newline or closing </story>/<content>/<p>)
-        const tailSlice = mes.slice(hitEnd);
-        const stopMatch = tailSlice.match(/\r?\n|<\/(?:story|content|body|main|narrative|prose|p|div)\s*>/i);
-        const endPos = stopMatch ? hitEnd + stopMatch.index : mes.length;
-        return endPos;
-      }
-    }
-    return -1;
-  };
-
   for (const item of pending) {
     const plainLine = item.text.replace(/\[[^\]]+\]/g, '').trim();
-    const endPos = findAnchorEndInParagraph(item.anchor || plainLine, cursor)
-      || -1;
-    const resolvedEnd = endPos >= 0 ? endPos : findAnchorEndInParagraph(plainLine, cursor);
+    const resolvedEnd = findAnchorEndInParagraph(item.anchor, plainLine, cursor);
     if (resolvedEnd >= 0) {
       insertions.push({ pos: resolvedEnd, tag: item.tag });
-      cursor = resolvedEnd;
+      cursor = Math.max(cursor, resolvedEnd);
     } else {
       unmatched.push(item.tag);
     }
@@ -490,7 +615,6 @@ export async function writeExtractedTalkEmoToMessage(mesId, lines = [], { save =
   msg.mes = mes;
   if (save) {
     try { await ctx.saveChat?.(); } catch {}
-    try { await ctx.reloadCurrentChat?.(); } catch {}
     try {
       if (typeof ctx.messageFormatting === 'function' && typeof document !== 'undefined') {
         const mesTextEl = document.querySelector(`.mes[mesid="${mesId}"] .mes_text`);
@@ -500,6 +624,8 @@ export async function writeExtractedTalkEmoToMessage(mesId, lines = [], { save =
       }
     } catch {}
   }
+  // Immediately refresh inline / paragraph-anchored pills so buttons appear right under each matched dialogue paragraph
+  try { refreshChatTtsInline(); } catch {}
   scheduleChatTtsInlineRefresh();
   return { inserted: pending.length, matchedCount: insertions.length, unmatchedCount: unmatched.length, mes };
 }
@@ -1107,8 +1233,12 @@ const _playState = {
   error: ''
 };
 const _listeners = new Set();
+let _lastEmitSig = '';
 
 function emitPlayState() {
+  const sig = `${_playState.uiKey}|${_playState.phase}|${_playState.speaker}|${_playState.error}`;
+  if (sig === _lastEmitSig) return;
+  _lastEmitSig = sig;
   const snap = { ..._playState };
   for (const fn of _listeners) {
     try { fn(snap); } catch {}
@@ -1312,7 +1442,7 @@ export async function playVoiceSampleAudio(sampleUrl, uiKey = '') {
 /* ==================== 6. SillyTavern Chat DOM Click-to-Play Inline Controls ==================== */
 
 const SAFE_INLINE_TAGS = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'DEL', 'MARK', 'SPAN', 'SMALL', 'BR', 'P', 'DIV', 'BLOCKQUOTE', 'Q']);
-const PROTECTED_SEL = '.dp-tts-inline, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn, pre, code, script, style, textarea, input, select';
+const PROTECTED_SEL = '.dp-tts-inline, .dp-tts-para-bar, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn, pre, code, script, style, textarea, input, select';
 let _chatObserver = null;
 let _chatHooked = false;
 let _renderRaf = 0;
@@ -1545,40 +1675,168 @@ function patchBuiltinWxDomForMessage(target, mesId, wxChips, fishCfg, state) {
   }
 }
 
-function reconcileMessageTtsControls(mesEl, target, mesId, records, fishCfg, state) {
+function collectStoryParagraphElements(target) {
+  const out = [];
+  const skipSel = '.dp-tts-inline, .dp-tts-para-bar, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn, details, summary, pre, code, script, style, textarea, .st-chatu8-image-container';
+  const candidates = target.querySelectorAll('p, blockquote, li, div');
+  for (const el of candidates) {
+    if (el.closest(skipSel)) continue;
+    // Skip container divs that wrap inner paragraphs/blocks so we only anchor to leaf dialogue paragraphs
+    if ((el.tagName === 'DIV' || el.tagName === 'BLOCKQUOTE') && el.querySelector('p, li, blockquote, div')) continue;
+    const rawTxt = String(el.textContent || '').trim();
+    const norm = normalizeForAnchorMatch(rawTxt);
+    if (norm.length < 2) continue;
+    out.push({ el, norm });
+  }
+  return out;
+}
+
+function getPrecedingContextAnchor(rawMes, rec) {
+  if (!rawMes || !Number.isFinite(rec?.start) || rec.start <= 0) return '';
+  const before = rawMes.slice(Math.max(0, rec.start - 260), rec.start)
+    .replace(/<Talk-Emo\s*>[\s\S]*?<\/Talk-Emo\s*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .trim();
+  const lines = before.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1] : '';
+}
+
+function matchRecordToParagraph(paraItems, rec, rawMes, minIdx = 0) {
+  if (!paraItems.length) return -1;
+  const quoteNorm = normalizeForAnchorMatch(rec.text);
+  const ctxLineNorm = normalizeForAnchorMatch(getPrecedingContextAnchor(rawMes, rec));
+  const probes = [];
+  if (quoteNorm.length >= 3) {
+    probes.push(quoteNorm);
+    if (quoteNorm.length >= 14) probes.push(quoteNorm.slice(0, 12), quoteNorm.slice(-12));
+    else if (quoteNorm.length >= 7) probes.push(quoteNorm.slice(0, 7), quoteNorm.slice(-7));
+  }
+  if (ctxLineNorm.length >= 4) {
+    probes.push(ctxLineNorm);
+    if (ctxLineNorm.length >= 16) probes.push(ctxLineNorm.slice(-14), ctxLineNorm.slice(0, 14));
+  }
+
+  // Pass 1: exact normalized substring match (forward order first)
+  for (const probe of probes) {
+    if (probe.length < 3) continue;
+    for (let i = minIdx; i < paraItems.length; i++) {
+      if (paraItems[i].norm.includes(probe)) return i;
+    }
+    for (let i = 0; i < minIdx; i++) {
+      if (paraItems[i].norm.includes(probe)) return i;
+    }
+  }
+
+  // Pass 2: bigram fuzzy match against quote or preceding raw prose line
+  const fuzzyTargets = [quoteNorm, ctxLineNorm].filter(s => s.length >= 3);
+  if (!fuzzyTargets.length) return -1;
+  let bestIdx = -1;
+  let bestScore = 0;
+  for (let i = 0; i < paraItems.length; i++) {
+    let sc = 0;
+    for (const ft of fuzzyTargets) {
+      sc = Math.max(sc, bigramOverlapScore(ft, paraItems[i].norm));
+      if (ft.length > 14) sc = Math.max(sc, bigramOverlapScore(ft.slice(0, 12), paraItems[i].norm), bigramOverlapScore(ft.slice(-12), paraItems[i].norm));
+    }
+    const adj = i >= minIdx ? sc + 0.06 : sc;
+    if (sc >= 0.42 && adj > bestScore) {
+      bestScore = adj;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+function reconcileMessageTtsControls(mesEl, target, mesId, records, fishCfg, state, rawMes = '') {
+  const doc = target.ownerDocument;
   const wanted = records.filter(r => r && r.valid);
   const present = new Set();
   for (const ctrl of target.querySelectorAll('.dp-tts-inline[data-dp-tts-idx]')) {
     const idx = Number(ctrl.dataset.dpTtsIdx);
     const rec = wanted.find(r => r.block === idx);
     if (!rec || present.has(idx)) {
+      const parentBar = ctrl.parentElement?.classList?.contains('dp-tts-para-bar') ? ctrl.parentElement : null;
       ctrl.remove();
+      if (parentBar && !parentBar.children.length) parentBar.remove();
       continue;
     }
     present.add(idx);
     // Refresh live state text on existing pill without rebuilding DOM unnecessarily
-    const fresh = createPillFragment(target.ownerDocument, mesId, rec, fishCfg, state);
+    const fresh = createPillFragment(doc, mesId, rec, fishCfg, state);
     if (ctrl.className !== fresh.className || ctrl.textContent !== fresh.textContent) {
       ctrl.replaceWith(fresh);
     }
   }
 
+  // Clean up any empty paragraph voice bars left behind
+  for (const bar of target.querySelectorAll('.dp-tts-para-bar')) {
+    if (!bar.querySelector('.dp-tts-inline')) bar.remove();
+  }
+
   const missing = wanted.filter(r => !present.has(r.block));
+  const stillUnmatched = [];
+
+  // Anchor missing voice buttons directly underneath their matching dialogue paragraphs inside .mes_text!
+  if (missing.length) {
+    const paraItems = collectStoryParagraphElements(target);
+    let paraCursor = 0;
+    const byPara = new Map();
+
+    for (const rec of missing) {
+      const pIdx = matchRecordToParagraph(paraItems, rec, rawMes, paraCursor);
+      if (pIdx >= 0) {
+        paraCursor = Math.max(paraCursor, pIdx);
+        const list = byPara.get(pIdx) || [];
+        list.push(rec);
+        byPara.set(pIdx, list);
+      } else {
+        stillUnmatched.push(rec);
+      }
+    }
+
+    for (const [pIdx, recs] of byPara.entries()) {
+      const paraEl = paraItems[pIdx].el;
+      let bar = null;
+      if (paraEl.tagName === 'LI') {
+        bar = [...paraEl.children].find(c => c.classList?.contains('dp-tts-para-bar'));
+        if (!bar) {
+          bar = doc.createElement('div');
+          bar.className = 'dp-tts-para-bar';
+          bar.dataset.dpTtsBar = '1';
+          paraEl.appendChild(bar);
+        }
+      } else {
+        const nextSib = paraEl.nextElementSibling;
+        if (nextSib && nextSib.classList?.contains('dp-tts-para-bar')) {
+          bar = nextSib;
+        } else {
+          bar = doc.createElement('div');
+          bar.className = 'dp-tts-para-bar';
+          bar.dataset.dpTtsBar = '1';
+          paraEl.after(bar);
+        }
+      }
+      for (const rec of recs) {
+        bar.appendChild(createPillFragment(doc, mesId, rec, fishCfg, state));
+      }
+    }
+  }
+
   let dock = [...(target.parentElement?.children || [])].find(n => n.classList?.contains('dp-tts-dock'));
-  if (!missing.length) {
+  if (!stillUnmatched.length) {
     dock?.remove();
     return;
   }
   if (!dock && target.parentElement) {
-    dock = target.ownerDocument.createElement('div');
+    dock = doc.createElement('div');
     dock.className = 'dp-tts-dock';
-    dock.setAttribute('aria-label', '本楼层对白点播（单句点击播放）');
+    dock.setAttribute('aria-label', '本楼层未定位对白点播（单句点击播放）');
     target.after(dock);
   }
   if (dock) {
-    const sig = `${mesId}:${missing.map(r => r.block).join(',')}:${state.uiKey}:${state.phase}`;
+    const sig = `${mesId}:${stillUnmatched.map(r => r.block).join(',')}:${state.uiKey}:${state.phase}`;
     if (dock.dataset.sig !== sig) {
-      dock.replaceChildren(...missing.map(r => createPillFragment(target.ownerDocument, mesId, r, fishCfg, state)));
+      dock.replaceChildren(...stillUnmatched.map(r => createPillFragment(doc, mesId, r, fishCfg, state)));
       dock.dataset.sig = sig;
     }
   }
@@ -1596,7 +1854,7 @@ export function refreshChatTtsInline() {
   const state = getTtsPlayState();
 
   if (!f.enabled) {
-    chatEl.querySelectorAll('.dp-tts-inline, .dp-tts-dock').forEach(n => n.remove());
+    chatEl.querySelectorAll('.dp-tts-inline, .dp-tts-para-bar, .dp-tts-dock').forEach(n => n.remove());
   }
 
   for (const mesEl of chatEl.querySelectorAll('.mes[mesid]')) {
@@ -1622,9 +1880,9 @@ export function refreshChatTtsInline() {
           });
       if (records.length) {
         patchTalkDomForMessage(target, mesId, records, f, state);
-        reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+        reconcileMessageTtsControls(mesEl, target, mesId, records, f, state, msg.mes);
       } else {
-        target.querySelectorAll('.dp-tts-inline').forEach(n => n.remove());
+        target.querySelectorAll('.dp-tts-inline, .dp-tts-para-bar').forEach(n => n.remove());
         [...(target.parentElement?.children || [])].find(n => n.classList?.contains('dp-tts-dock'))?.remove();
       }
     } else if (f.builtinRegexEnabled !== false) {
@@ -1678,7 +1936,12 @@ export function installChatTtsInline(onToast = null) {
       _chatObserver = new MutationObserver((mutations) => {
         const f = loadConfig().fishTts || {};
         if (!f.enabled && f.builtinRegexEnabled === false) return;
-        if (mutations.every(m => (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.dp-tts-inline, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn'))) {
+        if (mutations.every(m => {
+          const el = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+          if (el?.closest?.('.dp-tts-inline, .dp-tts-para-bar, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn')) return true;
+          const touched = [...(m.addedNodes || []), ...(m.removedNodes || [])];
+          return touched.length > 0 && touched.every(n => n.nodeType === 1 && n.matches?.('.dp-tts-inline, .dp-tts-para-bar, .dp-tts-dock, .dp-wx-inline, .dp-mes-quick-btn'));
+        })) {
           return;
         }
         scheduleChatTtsInlineRefresh();
