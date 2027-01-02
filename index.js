@@ -4216,7 +4216,7 @@ async function handleAction(el) {
     const dmg = !!ui.wardrobePreviewWithDamage;
     for (const it of missing) {
       queueImageTask({
-        label: `${nm ? `${nm.slice(-2)}·` : ''}${it.title.slice(0, 9)}`,
+        label: `${nm ? `${nm}·` : ''}${it.title.slice(0, 9)}`,
         toastMsg: `【${nm || '角色'} · ${it.title}】专属试穿图`,
         silentToast: true,
         run: () => previewOutfitNai(nm, it.id, dmg)

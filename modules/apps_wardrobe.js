@@ -1098,7 +1098,7 @@ export function renderWardrobeApp(ui) {
           <div class="dp-card-title">② 【${esc(targetName || '角色')}】的独立衣柜与穿搭库</div>
           <span class="dp-sub">当前显示 ${filteredItems.length}/${items.length} 套</span>
         </div>
-        <div class="dp-tabs" style="margin-bottom:8px">
+        <div class="dp-tabs dp-tabs-wrap" style="margin-bottom:8px">
           <button class="dp-tab ${closetScope === 'char' ? 'active' : ''}" data-act="wd-closet-scope" data-val="char">${ico('wardrobe')} 仅看【${esc(targetName || '她')}】专属衣柜 (${charClosetCount})</button>
           <button class="dp-tab ${closetScope === 'all' ? 'active' : ''}" data-act="wd-closet-scope" data-val="all">${ico('bag')} 全部服装款式库 (${items.length})</button>
         </div>

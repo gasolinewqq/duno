@@ -36,129 +36,114 @@ const TALK_EMO_PROMPT_REGEX = Object.freeze({
 /* ==================== 1. Standalone Voice Worldbook Templates ==================== */
 
 const FISH_ENTRY_ZH = `<talk_emo>
-# Mandatory Narrative + Anti-Monotone Chinese Voice Acting Protocol (Fish Audio S2 / S3)
+# Mandatory Narrative + Ultra-Expressive & Sensual Voice Acting Protocol (Fish Audio S2 / S3)
 
-Write vivid literary narration and provide natural, human-sounding Mandarin Chinese Fish Audio S2/S3 voice lines for EVERY spoken dialogue or explicit first-person inner monologue.
+Write vivid literary narration and direct TOP-TIER VOICE-ACTOR Mandarin Chinese performances for Fish Audio S2/S3 on EVERY spoken line or explicit first-person inner monologue.
 
-## 1. REQUIRED OUTPUT PAIR
+## 1. REQUIRED OUTPUT PAIR & SYNTAX
 
-Every narrative paragraph containing eligible dialogue MUST be immediately followed by its complete voice line on the very next line:
-
-Narrative paragraph containing the character's dialogue.
-<Talk-Emo>CharacterName|zh|"[official cue] 口语化中文台词"</Talk-Emo>
+Every narrative paragraph containing eligible dialogue MUST be immediately followed on the very next line by:
+<Talk-Emo>CharacterName|zh|"[vocal/physical cue] [acting cue] 口语化演绎台词"</Talk-Emo>
 
 Mandatory rules:
 - Begin with literal <Talk-Emo> and end with literal </Talk-Emo> on its own line; exact two | separators; language field set to zh; straight double quotes around voice text (use “” inside if needed).
-- Keep CharacterName consistent with the narrative (use the protagonist's actual name or 主角 when the protagonist speaks).
+- Keep CharacterName consistent with the narrative (use the protagonist's real name or 主角 when the protagonist speaks).
 - Pure narration without dialogue requires no voice line. Never collect voice lines at the end.
-- The outer <talk_emo> tags delimit instructions only; never output <talk_emo> or </talk_emo> in story output.
+- Never output <talk_emo> or </talk_emo> in story output.
 
-## 2. HOW TO ELIMINATE FLAT / ROBOTIC READING ("反棒读"核心法则 — CRITICAL!)
+## 2. CORE VOICE-ACTING SECRETS — KILL MONOTONE ("反棒读"与极致情绪核心法则)
 
-Why does TTS sound flat ("棒读")? Three mistakes cause it:
-1. Inventing long fake 4–6 word English prose tags that Fish Audio was NOT trained on (the model ignores them and reads neutrally).
-2. Stuffing 6–8 tags into one short sentence (fragments the acoustic prosody window into stiff robotic pieces).
-3. Copying stiff written prose word-for-word without spoken breath, vocal interjections, pauses, or emphasis.
+NEVER copy stiff literary text flatly into <Talk-Emo>! Treat <Talk-Emo> as a **REAL VOICE ACTOR PERFORMING CLOSE TO A CONDENSER MIC** (ASMR / Audio Drama standard):
 
-Follow these 4 REAL Fish Audio S2/S3 acting rules instead:
+### Rule 1 — Pair Physical Vocal Cues + Expressive Acting Cues WITH A SPACE BETWEEN THEM
+Fish Audio S2/S3 achieves peak expressiveness when you pair a **physical sound/delivery tag** with a **concrete emotional/acting direction** separated by spaces (NEVER stack two conflicting emotions like [happy] [sad], NEVER glue brackets together without spaces):
+- **Core Physical & Vocal Tags**:
+  [inhale], [exhale], [sigh], [breathing], [panting], [gasp], [groan], [moaning], [sobbing], [crying], [crying loudly], [laughing], [chuckling], [giggle], [whispering], [soft voice], [low voice], [loud voice], [shouting], [screaming], [in a hurry tone], [emphasis], [short pause], [long pause]
+- **Expressive Acting Directions (2–5 vivid English words, paired with physical tags above)**:
+  - Daily & High Drama: [cold, mocking], [low, dangerous], [voice rough from crying], [voice breaking], [flustered, stammering], [nervous, hesitant], [bitter forced smile], [warm, tender], [furious, trembling], [teasing, playful], [speaking slowly, almost hesitant]
+  - **Intimate / Sensual / NSFW ("极致齁感"五阶分层演法 — CRITICAL!)**:
+    NEVER leave intimate lines flat, and NEVER mislabel pleasure as plain [scared]!
+    1. **贴耳撩拨 / 湿热勾引 (Sultry Foreplay & ASMR Ear-Whisper)**:
+       [inhale] [whispering, husky and seductive] / [giggle] [teasing, warm breath near ear] / [exhale] [soft, lingering whisper]
+    2. **羞耻强忍 / 嘴硬发软 (Shy Restraint & Melting Resistance)**:
+       [gasp] [embarrassed, trying to hold back] / [panting] [flustered, shaky voice] / [whispering] [ashamed, voice softening]
+    3. **深入失守 / 娇喘连连 (Deep Pleasure & Losing Control)**:
+       [gasp] [breathless, aroused] / [panting, breathless] / [moaning] [voice shaking with pleasure] / [groan] [pleading, breathless]
+    4. **绝顶高潮 / 失神哭喘 (Peak Climax & Mind-Broken Ecstasy)**:
+       [gasp] [high-pitched, breaking] / [moaning] [sobbing, overwhelmed with pleasure] / [crying] [breathless, trembling in ecstasy]
+    5. **事后融化 / 虚脱余韵 (Exhausted Afterglow)**:
+       [panting] [exhale] / [sigh] [weak, melting whisper] / [soft voice] [languid, breathless]
 
-### Rule A — Use ONLY Official Fish Audio Trained Cue Tokens (+ optional 1-word intensity modifier)
-Put a single space after the closing bracket: e.g. \`[whispering] 别出声……\`
-- **Emotions**: [happy], [excited], [delighted], [sad], [depressed], [upset], [angry], [furious], [frustrated], [nervous], [anxious], [scared], [surprised], [embarrassed], [ashamed], [guilty], [jealous], [sarcastic], [disdainful], [contemptuous], [moved], [curious], [confident], [hysterical], [uncertain], [doubtful], [regretful], [resigned] (may add mild/strong modifier like [very nervous], [slightly sad], [extremely embarrassed]).
-- **Voice & Pacing**: [whispering], [soft voice], [low voice], [loud voice], [shouting], [screaming], [in a hurry tone], [emphasis], [short pause], [long pause], [break]
-- **Real Vocal Sounds (Breath / Laugh / Cry / Sensual)**: [inhale], [exhale], [sigh], [sighing], [panting], [breathing], [gasp], [gasping], [groan], [groaning], [moaning], [sobbing], [crying], [crying loudly], [laughing], [chuckling], [giggle], [clear throat]
-- **NEVER invent long 4–6 word descriptions** inside brackets!
+### Rule 2 — ACT OUT THE BREATH, MOANS, STUTTERS & VOCAL CRIES INSIDE THE MANDARIN LINE!
+Keep the visible novel paragraph literary, while adapting the <Talk-Emo> script so Fish S2/S3 PHYSICALLY VOCALIZES every catch in the throat, wet breath, tremble, and pitch jump:
+- **ALWAYS follow sound tags with matching Chinese vocalizations** (Fish S2/S3 needs voiced text right after a sound cue to actually sigh/gasp/moan/sob!):
+  - [gasp] → 唔——！ / 啊——！ / 嘶……
+  - [panting] → 哈……哈啊…… / 哈、哈啊……
+  - [moaning] / [groan] → 嗯…… / 嗯啊…… / 唔嗯…… / 哈嗯……
+  - [sobbing] / [crying] → 呜……呜嗯…… / 呜啊……
+  - [sigh] / [exhale] → 呼…… / 唉……
+  - [chuckling] / [giggle] → 呵…… / 嗯哼…… / 嘻…… ; [laughing] → 哈哈，
+- **Break smooth broadcast cadence**: weave real breath pauses (\`……\`, \`[short pause]\`), trembling stutters (\`慢、慢一点……\`, \`别、别碰那里……\`), elongated endings (\`呀……\`, \`嘛……\`, \`啊——！\`), and hit the single sharpest emotional word with \`[emphasis]\` so pitch surges instead of staying flat!
+- **Build an emotional arc inside each dramatic/NSFW line** (e.g. start restrained → sharp gasp → shaky moan → breaking plea → breathless trailing exhale), spacing cues naturally across clauses (typically 2–5 cues per emotional/NSFW line, every tag followed by spoken words).
 
-### Rule B — Keep Cues Focused (1–3 Per Sentence, Stack 2 Complementary Cues at Sentence Head)
-- Follow Fish Audio's official stacking technique: place 1–2 matching cues at the start to lock the voice mode (e.g. \`[whispering][embarrassed]\`, \`[disdainful][sarcastic]\`, \`[panting][moaning]\`, \`[sobbing][panting]\`), then shift ONCE mid-sentence only when the emotion actually turns, and put \`[emphasis]\` right before the single word that carries the punch!
-- Total cues per line: normally **1–4** (never cram a tag every 3 characters).
+## 3. HIGH-IMPACT VOICE ACTING EXAMPLES
 
-### Rule C — ALWAYS Pair Sound Cues With Real Chinese Vocalizations + Spoken Rhythm
-Fish Audio requires spoken text right after vocal cues so it physically breathes, gasps, or moans instead of reading flatly:
-- \`[sigh]\` → \`唉……\` / \`呼……\`
-- \`[chuckling]\` / \`[giggle]\` → \`呵……\` / \`嗯哼，\` / \`嘻……\` ; \`[laughing]\` → \`哈哈，\`
-- \`[gasp]\` → \`唔——！\` / \`啊……\` / \`嘶……\`
-- \`[panting]\` → \`哈……哈啊……\`
-- \`[moaning]\` / \`[groan]\` → \`嗯……\` / \`唔嗯……\` / \`哈嗯……\`
-- \`[sobbing]\` → \`呜……呜嗯……\`
-- Inside <Talk-Emo>, preserve natural spoken Mandarin cadence: use \`……\`, \`——\`, \`！\`, \`？\`, \`[short pause]\`, natural particles (呀、嘛、呢、啊、吧、唔), and stressed words (\`[emphasis]\`) so pitch rises and falls like a real human actor.
+Example A (Dangerous Cold Tension):
+“把门打开。”陈锋声音压得又冷又沉，指节缓慢敲击门板。
+<Talk-Emo>陈锋|zh|"[low voice] [cold, mocking] 把门[emphasis]打开。[short pause] [chuckling] 呵……你以为锁上门，就有用了吗？"</Talk-Emo>
 
-### Rule D — Intimate / Sensual / NSFW "齁感" Official Combo Playbook
-NEVER tag arousal as plain [scared] or leave it untagged!
-- **贴耳撩拨/勾人**: \`[whispering][soft voice]\` + \`[giggle]\` / \`[chuckling]\` + \`[short pause]\`
-- **羞耻忍耐/嘴硬发软**: \`[embarrassed][whispering]\` or \`[ashamed][nervous]\` + \`[gasp] 唔……\` + stammering
-- **动情喘息/失守娇喘**: \`[panting][moaning] 哈啊……嗯……\` + \`[gasp]\` + \`[emphasis]\` on key words
-- **顶峰高潮/哭喘余韵**: \`[sobbing][panting] 呜……哈啊……\` or \`[hysterical][gasp] 啊——！\` → trailing \`[sigh][whispering] 呼……不行了……\`
+Example B (Heartbroken / Breaking Into Tears):
+林遥死死咬着嘴唇，话说到一半声音彻底碎成哭腔。“我等了你一整夜……你连一句解释都不肯给我吗？”
+<Talk-Emo>林遥|zh|"[inhale] [voice rough from crying] 我等了你[emphasis]一整夜……[short pause] [sobbing] [voice breaking] 呜……你连一句解释，都不肯给我吗……"</Talk-Emo>
 
-## 3. LOCAL MERGING & SPEAKER CHANGES
+Example C (NSFW Stage 1 — Sticky Ear Whisper / Sultry Teasing):
+她吐着温热湿润的气息贴在耳廓轻笑，尾音勾得人心头发麻。“怎么呼吸这么乱呀？刚才不是很能装正经吗？”
+<Talk-Emo>织田爱梨|zh|"[inhale] [whispering, husky and seductive] 嗯……怎么呼吸[emphasis]这么乱呀？[short pause] [giggle] [teasing, warm breath near ear] 嘻……刚才，不是很能装正经吗？[exhale] 呼……"</Talk-Emo>
 
-- One voice line belongs to ONE character only.
-- Merge multiple quotes from the same character in one paragraph using \`[short pause]\` or \`[long pause]\`.
+Example D (NSFW Stage 2–3 — Restraint Breaking Into Breathless Moans):
+她咬唇想忍，腰肢却被顶得发软，湿黏的喘息和娇吟从喉咙深处溢出来。“唔……慢、慢一点……那里太深了……声音要漏出来了……哈啊……不要停……”
+<Talk-Emo>织田爱梨|zh|"[gasp] [embarrassed, trying to hold back] 唔——！慢、慢一点……[panting, breathless] 哈啊……[moaning] [voice shaking with pleasure] 嗯啊……那里[emphasis]太深了……声音要漏出来了……[short pause] [groan] [pleading, breathless] 哈啊……别、不要停……嗯……"</Talk-Emo>
 
-## 4. ANTI-MONOTONE EXAMPLES
+Example E (NSFW Stage 4–5 — Peak Climax Cry & Melting Afterglow):
+浪潮般的快感冲垮理智，她仰起脖颈失神地哭喘，余韵过后整个人瘫软在他怀里只剩细碎气音。“啊——！不行、要去了……脑子一片空白了……哈……真的被你弄坏掉了……”
+<Talk-Emo>织田爱梨|zh|"[gasp] [high-pitched, breaking] 啊哈——！[moaning] [sobbing, overwhelmed with pleasure] 呜啊……不行、要[emphasis]去了……脑子一片空白了……[panting] 哈啊……哈……[long pause] [exhale] [weak, melting whisper] 呼……真的，被你弄坏掉了……嗯……"</Talk-Emo>
 
-Example A (Cold Pressure vs Breaking Voice):
-“把门打开。”陈锋站在台阶下，声音又冷又低。
-<Talk-Emo>陈锋|zh|"[low voice][angry] 把门[emphasis]打开。"</Talk-Emo>
-林遥死死抵着门板，声音先是发硬，说着说着却绷不住带了哭腔。“你先告诉我，他在哪儿……你是不是已经把他……”
-<Talk-Emo>林遥|zh|"[nervous][anxious] 你先告诉我，他在[emphasis]哪儿……[short pause][sobbing] 呜……你是不是，已经把他……"</Talk-Emo>
-
-Example B (Sensual Teasing / Ear Whisper):
-她贴近他耳廓，低笑着吐出温热的气息。“怎么呼吸乱了呀？刚才不是很能装正经吗？”
-<Talk-Emo>苏婉|zh|"[whispering][soft voice] 怎么呼吸[emphasis]乱了呀？[short pause][chuckling] 嗯哼……刚才，不是很能装正经吗？"</Talk-Emo>
-
-Example C (Intimate / NSFW — Genuine "齁感" Breath & Moan):
-她咬着唇想忍，声音却软得不成样子。“唔……慢、慢一点……那里太深了……哈啊……不要停……”
-<Talk-Emo>嘉欣|zh|"[embarrassed][gasp] 唔……慢、慢一点……[panting][moaning] 嗯……那里[emphasis]太深了……哈啊……[sobbing] 呜……不要停……"</Talk-Emo>
-
-Example D (Climax & Exhausted Afterglow):
-余韵让她浑身发软，连说话都只剩气音。“哈……不行了……真的要被你弄坏了……”
-<Talk-Emo>嘉欣|zh|"[panting][sigh] 哈……呼……[whispering][soft voice] 不行了……真的，要被你[emphasis]弄坏了……"</Talk-Emo>
-
-### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, NATURAL, OFFICIAL-CUE <Talk-Emo>CharacterName|zh|"[cue] 台词"</Talk-Emo> LINE. ###
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, BREATHING, VOICE-ACTED <Talk-Emo>CharacterName|zh|"[cue] 台词"</Talk-Emo> LINE. ###
 </talk_emo>`;
 
 const FISH_ENTRY_JA = `<talk_emo>
-# Mandatory Narrative + Anti-Monotone Japanese Voice Acting Protocol (Fish Audio S2 / S3)
+# Mandatory Narrative + Ultra-Expressive & Sensual Japanese Voice Acting Protocol (Fish Audio S2 / S3)
 
-Write vivid literary narration and provide natural Japanese Fish Audio S2/S3 voice lines for EVERY spoken dialogue or explicit first-person inner monologue.
+Write vivid literary narration and direct voice-actor-grade Japanese Fish Audio S2/S3 performances for EVERY spoken line or explicit first-person inner monologue.
 
 ## 1. REQUIRED OUTPUT PAIR
-
 Every dialogue-bearing paragraph MUST be immediately followed by:
-<Talk-Emo>CharacterName|ja|"[official cue] 日本語の台詞"</Talk-Emo>
+<Talk-Emo>CharacterName|ja|"[vocal cue] [acting cue] 日本語の台詞"</Talk-Emo>
 
-## 2. ANTI-MONOTONE RULES (OFFICIAL FISH AUDIO CUES ONLY)
-- Use ONLY official Fish Audio S2/S3 trained cues with 1 space after \`]\`, **1–4 cues per line** (never invent long 5-word tags, never spam cues every 3 words):
-  - Emotions: [happy], [excited], [sad], [angry], [nervous], [anxious], [embarrassed], [ashamed], [sarcastic], [disdainful], [moved], [hysterical], [surprised], [confident]
-  - Delivery: [whispering], [soft voice], [low voice], [loud voice], [shouting], [in a hurry tone], [emphasis], [short pause], [long pause]
-  - Sounds (ALWAYS pair with spoken vocalizations like んっ…… / はぁ…… / ふふ / うっ……): [inhale], [exhale], [sigh], [panting], [gasp], [groan], [moaning], [sobbing], [crying], [laughing], [chuckling], [giggle]
-- Stack 1–2 cues at sentence head (e.g. \`[whispering][embarrassed]\`, \`[panting][moaning]\`, \`[sobbing][panting]\`) and use \`[emphasis]\` on key words.
+## 2. ANTI-MONOTONE & SENSUAL ACTING RULES
+- Pair physical/vocal cues + vivid 2–4 word English acting cues with spaces between brackets (e.g. \`[whispering] [husky, seductive]\`, \`[gasp] [embarrassed, breathless]\`, \`[panting] [moaning]\`, \`[sobbing] [overwhelmed with pleasure]\`, \`[exhale] [weak, melting whisper]\`, \`[low voice] [cold, mocking]\`).
+- ALWAYS follow sound tags (\`[gasp]\`, \`[panting]\`, \`[moaning]\`, \`[sobbing]\`, \`[sigh]\`, \`[giggle]\`) with real Japanese vocalizations (\`んっ……\`, \`はぁっ……\`, \`あっ……\`, \`うぅ……\`, \`ふふ……\`), stutters, \`……\`, \`[short pause]\`, and \`[emphasis]\` on key emotional words.
 
-Example:
-<Talk-Emo>美咲|ja|"[embarrassed][gasp] んっ……ま、待って……[panting][moaning] はぁ……そこ、[emphasis]だめなの……[sobbing] うっ……おかしくなっちゃう……"</Talk-Emo>
+Example (NSFW):
+<Talk-Emo>愛梨|ja|"[gasp] [embarrassed, trying to hold back] んっ……！ま、待って……[panting, breathless] はぁっ……[moaning] [voice shaking with pleasure] あっ……そこ、[emphasis]深すぎっ……[sobbing] [overwhelmed with pleasure] うぅ……だめ、いっちゃう……[exhale] [weak, melting whisper] はぁ……もう、だめ……"</Talk-Emo>
 
-### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE <Talk-Emo>CharacterName|ja|"[cue] 日本語の台詞"</Talk-Emo> LINE. ###
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, VOICE-ACTED <Talk-Emo>CharacterName|ja|"[cue] 日本語の台詞"</Talk-Emo> LINE. ###
 </talk_emo>`;
 
 const FISH_ENTRY_EN = `<talk_emo>
-# Mandatory Narrative + Anti-Monotone English Voice Acting Protocol (Fish Audio S2 / S3)
+# Mandatory Narrative + Ultra-Expressive & Sensual English Voice Acting Protocol (Fish Audio S2 / S3)
 
-Write vivid literary narration and provide natural English Fish Audio S2/S3 voice lines for EVERY spoken dialogue or explicit first-person inner monologue.
+Write vivid literary narration and direct voice-actor-grade English Fish Audio S2/S3 performances for EVERY spoken line or explicit first-person inner monologue.
 
 ## 1. REQUIRED OUTPUT PAIR
-
 Every dialogue-bearing paragraph MUST be immediately followed by:
-<Talk-Emo>CharacterName|en|"[official cue] English dialogue"</Talk-Emo>
+<Talk-Emo>CharacterName|en|"[vocal cue] [acting cue] English dialogue"</Talk-Emo>
 
-## 2. ANTI-MONOTONE RULES (OFFICIAL FISH AUDIO CUES ONLY)
-- Use ONLY official Fish Audio S2/S3 trained cues with 1 space after \`]\`, **1–4 cues per line** (never invent long 5-word tags, never spam cues):
-  - Emotions: [happy], [excited], [sad], [angry], [nervous], [anxious], [embarrassed], [ashamed], [sarcastic], [disdainful], [moved], [hysterical], [surprised], [confident]
-  - Delivery: [whispering], [soft voice], [low voice], [loud voice], [shouting], [in a hurry tone], [emphasis], [short pause], [long pause]
-  - Sounds (ALWAYS pair with spoken vocalizations): [inhale], [exhale], [sigh], [panting], [gasp], [groan], [moaning], [sobbing], [crying], [laughing], [chuckling], [giggle]
-- Stack 1–2 cues at sentence head (e.g. \`[whispering][soft voice]\`, \`[panting][moaning]\`, \`[sobbing][panting]\`) and use \`[emphasis]\` on the stressed word.
+## 2. ANTI-MONOTONE & SENSUAL ACTING RULES
+- Pair physical/vocal cues + vivid 2–4 word acting cues with spaces between brackets (e.g. \`[whispering] [husky, seductive]\`, \`[gasp] [embarrassed, breathless]\`, \`[panting] [moaning]\`, \`[sobbing] [overwhelmed with pleasure]\`, \`[exhale] [weak, melting whisper]\`, \`[low voice] [cold, mocking]\`).
+- ALWAYS follow sound tags with natural vocal breaths, stutters, pauses (\`[short pause]\`), and \`[emphasis]\` on key emotional words so Fish S2/S3 never sounds flat.
 
-### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE <Talk-Emo>CharacterName|en|"[cue] English dialogue"</Talk-Emo> LINE. ###
+### WARNING — EVERY DIALOGUE-BEARING PARAGRAPH REQUIRES ITS IMMEDIATE, VOICE-ACTED <Talk-Emo>CharacterName|en|"[cue] English dialogue"</Talk-Emo> LINE. ###
 </talk_emo>`;
 
 export function buildFishVoiceWorldbookData(language = 'zh') {
@@ -396,24 +381,30 @@ export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeake
   const playerHint = String(opts?.playerName || getSTContext()?.name1 || '').trim();
   const lang = loadConfig().fishTts?.language || 'zh';
 
-  const sys = `你是顶级广播剧配音导演（专精 Fish Audio S2/S3 反棒读情绪演出）。请从给定整楼纯正文中【一次性、逐段无遗漏地】提取【从开头到结尾全部】真正开口说出的对白或明确的第一人称内心独白，严格按出现顺序输出 JSON。
+  const sys = `你是顶级 ASMR / 广播剧配音导演（专精 Fish Audio S2/S3 极致情感与亲密戏「齁感」声优演绎）。请从给定整楼纯正文中【一次性、逐段无遗漏地】提取【从开头到结尾全部】真正开口说出的对白或明确的第一人称内心独白，严格按出现顺序输出 JSON。
 核心规则：
-1. 必须覆盖整楼从第一段到最后一段的【全部】对白，严禁只提取前几句就停！严禁编造台词或把纯旁白当对白。
-2. 每条必须给出说话人姓名（玩家/主角开口填 "${playerHint || '主角'}"；未写明可填 "${fallbackSpeaker || '角色'}"）。
+1. 必须覆盖整楼从第一段到最后一段的【全部】对白，不管正文多长都必须一次性完整输出，严禁中途偷懒截断！严禁编造正文没说的台词或把纯旁白当对白。
+2. 每条必须给出具体说话人姓名（玩家/主角开口填 "${playerHint || '主角'}"；未写明可填 "${fallbackSpeaker || '角色'}"）。
 3. 必须附带 matchAnchor 字段：从原正文该段台词中一字不差摘取 8~18 个连续原字（不含任何方括号标签），用于将语音按钮精准锚定在该段对话的正下方。
-4. **反棒读 Fish Audio S2/S3 官方标签铁律（极其重要！）**：
-   - 只使用 Fish Audio 官方原生训练过的英文短标签，并在 \`]\` 后留 1 个空格；**严禁编造 4~6 个词的英文长句假标签**（假标签会被模型忽略导致棒读！），每条只放 **1~4 个高命中官方标签**，避免切碎语流：
-     * 情绪词表：[happy], [excited], [sad], [upset], [angry], [furious], [nervous], [anxious], [scared], [surprised], [embarrassed], [ashamed], [sarcastic], [disdainful], [moved], [confident], [hysterical], [uncertain], [regretful]
-     * 声线/停顿/重音：[whispering], [soft voice], [low voice], [loud voice], [shouting], [screaming], [in a hurry tone], [emphasis], [short pause], [long pause]
-     * 呼吸与亲密人声（后方必须紧跟对应中文气声/拟声词才不会棒读！）：
-       [sigh]→呼……/唉……，[chuckling]/[giggle]→呵……/嗯哼，[laughing]→哈哈，[gasp]→唔——！/啊……，[panting]→哈……哈啊……，[moaning]/[groan]→嗯……/唔嗯……，[sobbing]→呜……呜嗯……
-   - **组合演法**：句首叠 1~2 个互补官方标签定基调（如撩拨用 \`[whispering][soft voice]\`，羞耻忍耐用 \`[embarrassed][whispering]\`，动情娇喘用 \`[panting][moaning]\`，高潮哭喘用 \`[sobbing][panting]\`，冷嘲用 \`[disdainful][sarcastic]\`），关键情绪重字前加 \`[emphasis]\`，配合 \`……\` / \`——\` / \`！\` / \`？\` 营造真实真人抑扬顿挫！
-   - 同一段落里同一角色连续说的多句对白可合并为一条，用 \`[short pause]\` 衔接。
-5. 严格只返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[官方标签] 台词"}]}`;
+4. **极致情绪 & NSFW 极品「齁感」声优导演法则（严禁棒读！）**：
+   - 绝不要干巴巴照抄书面台词！必须结合该段动作/呼吸/神态/情欲描写，把 text 演活成**贴着麦克风录出来的真人声优呼吸感台词**：
+   - **双轨标签（括号间必须留空格！）**：用「物理声线/人声标签 + 具体英文演技描述」组合（严禁堆两个冲突情绪）：
+     * 物理声线词表：[inhale], [exhale], [sigh], [breathing], [panting], [gasp], [groan], [moaning], [sobbing], [crying], [laughing], [chuckling], [giggle], [whispering], [soft voice], [low voice], [loud voice], [shouting], [in a hurry tone], [emphasis], [short pause], [long pause]
+     * 日常戏剧演技：[cold, mocking], [low, dangerous], [voice rough from crying], [voice breaking], [flustered, stammering], [nervous, hesitant], [furious, trembling], [warm, tender], [teasing, playful]
+     * **NSFW / 亲密戏五阶「齁感」组合**（严禁把情动娇喘乱标成干巴巴的 [scared]！）：
+       ① 贴耳撩拨：[inhale] [whispering, husky and seductive] / [giggle] [teasing, warm breath near ear]
+       ② 羞耻强忍：[gasp] [embarrassed, trying to hold back] / [panting] [flustered, shaky voice]
+       ③ 深入失守：[gasp] [breathless, aroused] / [panting, breathless] / [moaning] [voice shaking with pleasure] / [groan] [pleading, breathless]
+       ④ 绝顶高潮：[gasp] [high-pitched, breaking] / [moaning] [sobbing, overwhelmed with pleasure]
+       ⑤ 事后余韵：[panting] / [exhale] [weak, melting whisper] / [sigh] [languid, breathless]
+   - **音效标签后必须紧跟真实中文气声/拟声词与呼吸断句**，打破播音腔平滑语流：
+     [gasp] 唔——！/啊——！；[panting] 哈……哈啊……；[moaning]/[groan] 嗯啊……/唔嗯……；[sobbing] 呜……呜嗯……；[sigh]/[exhale] 呼……/唉……；[chuckling]/[giggle] 呵……/嘻……；配合结巴（慢、慢一点……）、气口（…… / [short pause]）与重音词前的 [emphasis] 打造强烈抑扬顿挫与句中情绪递进！
+   - 同一段落里同一角色连续说的多句对白可合并为一条，用 [short pause] 衔接。
+5. 严格只返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[物理标签] [演技标签] 声优演绎台词"}]}`;
 
   const res = await callDarknetLLM(sys, `本楼完整纯正文（请一次完整提取本楼全部对白，绝不遗漏）：\n${clean}`, {
     jsonMode: true,
-    maxTokens: 8192,
+    noTokenLimit: true,
     skipWorldbookContext: true,
     isolatedAbort: true,
     taskKind: 'fast'
@@ -986,15 +977,15 @@ export async function synthesizeFishSpeech(input, fetcher = fetch) {
     throw new Error(speaker ? `角色「${speaker}」未绑定音色且未设置默认 Fish 音色 ID` : '请先填写默认 Fish 音色 ID');
   }
   const rawText = String(input.text || '').trim();
-  if (!rawText || Array.from(rawText).length > 2000) {
-    throw new Error('待合成对白长度须为 1~2000 字符');
+  if (!rawText) {
+    throw new Error('待合成对白不能为空');
   }
   const base = normalizeFishBaseUrl(input.baseUrl ?? f.baseUrl);
   const model = String(input.model ?? f.model ?? 's2.1-pro-free').trim() || 's2.1-pro-free';
-  // Fish Audio S1 uses (parentheses) cues while S2/S3/Drama-3 use [square brackets] cues with clean trailing space
+  // Fish Audio S1 uses (parentheses) cues while S2/S3/Drama-3 use [square brackets] cues with clean space between tags and spoken text
   const text = /^s1\b/i.test(model)
-    ? rawText.replace(/\[([a-zA-Z][a-zA-Z0-9\s,'_-]{0,40})\]/g, '($1)').replace(/\)(?=[^\s(])/g, ') ')
-    : rawText.replace(/\](?=[^\s\[])/g, '] ');
+    ? rawText.replace(/\[([a-zA-Z][a-zA-Z0-9\s,'_-]{0,60})\]/g, '($1)').replace(/\)(?=[^\s])/g, ') ')
+    : rawText.replace(/\](?=[^\s])/g, '] ');
   const speed = Math.max(0.5, Math.min(2.0, Number(input.speed ?? f.speed ?? 1.0) || 1.0));
   const temperature = Math.max(0.5, Math.min(1.0, Number(input.temperature ?? f.temperature ?? 0.88) || 0.88));
   const topP = Math.max(0.7, Math.min(0.95, Number((temperature * 0.96).toFixed(2))));

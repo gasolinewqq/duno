@@ -135,6 +135,7 @@ function sanitizeJsonText(str) {
 function buildSafePayload(cfg, messages, opts, stream) {
   const rawTemp = opts.temperature ?? cfg.temperature ?? 0.85;
   const temp = Number.isFinite(Number(rawTemp)) ? Math.max(0, Math.min(2, Number(rawTemp))) : 0.85;
+  const noTokenLimit = !!opts.noTokenLimit;
   const rawMax = opts.maxTokens ?? cfg.maxTokens ?? 3200;
   const maxTokens = Number.isFinite(Number(rawMax)) && Number(rawMax) >= 1 ? Math.round(Number(rawMax)) : 3200;
   const cleanMsgs = (Array.isArray(messages) ? messages : []).map(m => ({
@@ -145,7 +146,7 @@ function buildSafePayload(cfg, messages, opts, stream) {
     model: sanitizeJsonText(cfg.apiModel).trim(),
     messages: cleanMsgs,
     temperature: temp,
-    max_tokens: maxTokens,
+    ...(noTokenLimit ? {} : { max_tokens: maxTokens }),
     stream: !!stream
   };
   const bodyStr = JSON.stringify(payload);
