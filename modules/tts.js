@@ -348,33 +348,160 @@ export async function installTalkEmoPromptRegex() {
   return installAllBuiltinStRegexes();
 }
 
-export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeaker = '') {
+export async function aiExtractDialogueFromParagraph(floorOrText, fallbackSpeaker = '', opts = {}) {
   const clean = extractPureAiStoryText(String(floorOrText || '')).trim();
   if (!clean) return [];
+  const playerHint = String(opts?.playerName || getSTContext()?.name1 || '').trim();
   const sys = `你是小说台词配音拆解助手。请从给定整楼正文剧情中提取【真正开口说出的对白】或【明确的第一人称内心独白】，按剧情出现顺序输出 JSON。
 规则：
 1. 输入已经是剥离了思考/计划/状态栏后的纯正文；请严禁编造正文里没有的台词，严禁把旁白、环境描写、动作描写当成对白。
-2. 每条必须给出具体说话人姓名（若上下文未写明，可用 "${fallbackSpeaker || '角色'}"）。
-3. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
-4. 严格返回 JSON：{"lines":[{"speaker":"角色名","text":"[标签]台词"}]}`;
+2. 每条必须给出具体说话人姓名（若是玩家/主角开口请填 "${playerHint || '主角'}"；若上下文未写明可填 "${fallbackSpeaker || '角色'}"）。
+3. 必须附带 matchAnchor 字段：从原正文该段台词所在的句子中原封不动摘取最核心的 8~20 个连续字符（不要带情绪标签），用于将语音按钮精准插回正文该段下方。
+4. text 字段必须保留原台词文本，并在合适语气处附带简短英文 Fish Audio v2 情绪标签（如 [whispering]、[sigh]、[Trembling voice]、[laughter]、[panting] 等，每条最多 3 个标签；无需标签可直接保留台词）。
+5. 严格返回 JSON：{"lines":[{"speaker":"角色名","matchAnchor":"正文原句片段","text":"[标签]台词"}]}`;
   const res = await callDarknetLLM(sys, `本楼纯正文：\n${clean.slice(0, 4500)}`, {
     jsonMode: true,
-    maxTokens: 1600,
+    maxTokens: 1800,
     skipWorldbookContext: true,
     taskKind: 'fast'
   });
   const parsed = extractJsonBlock(res);
   const arr = Array.isArray(parsed?.lines) ? parsed.lines : (Array.isArray(parsed) ? parsed : []);
+  const lang = loadConfig().fishTts?.language || 'zh';
   return arr
-    .map((x, idx) => ({
-      block: idx,
-      speaker: String(x?.speaker || fallbackSpeaker || '角色').trim(),
-      lang: 'zh',
-      text: String(x?.text || '').trim(),
-      valid: Boolean(x && String(x.text || '').trim()),
-      protocol: 'ai-extract'
-    }))
+    .map((x, idx) => {
+      const textVal = String(x?.text || '').trim();
+      const plainQuote = textVal.replace(/\[[^\]]+\]/g, '').trim();
+      const anchor = String(x?.matchAnchor || '').trim() || plainQuote.slice(0, 24);
+      return {
+        block: idx,
+        speaker: String(x?.speaker || fallbackSpeaker || '角色').trim(),
+        lang,
+        text: textVal,
+        anchor,
+        valid: Boolean(textVal),
+        protocol: 'ai-extract'
+      };
+    })
     .filter(x => x.valid);
+}
+
+export function buildTalkEmoBlocksFromExtracted(lines = []) {
+  return (Array.isArray(lines) ? lines : [])
+    .filter(l => l && l.valid && l.text)
+    .map(l => {
+      const sp = String(l.speaker || '角色').replace(/\|/g, ' ').trim() || '角色';
+      const lang = ['zh', 'ja', 'en', 'orig'].includes(String(l.lang || '').toLowerCase()) ? String(l.lang).toLowerCase() : 'zh';
+      const safeTxt = String(l.text || '').replace(/<\/?talk-emo\b[^>]*>/gi, '').replace(/"/g, '”').trim();
+      return {
+        speaker: sp,
+        lang,
+        text: safeTxt,
+        anchor: String(l.anchor || '').trim(),
+        tag: `<Talk-Emo>${sp}|${lang}|"${safeTxt}"</Talk-Emo>`
+      };
+    });
+}
+
+export async function writeExtractedTalkEmoToMessage(mesId, lines = [], { save = true } = {}) {
+  const ctx = getSTContext();
+  const msg = Number.isFinite(mesId) && mesId >= 0 ? ctx?.chat?.[mesId] : null;
+  if (!msg || typeof msg.mes !== 'string') {
+    throw new Error('未找到对应的正文楼层，无法写入正文语音标记');
+  }
+  const blocks = buildTalkEmoBlocksFromExtracted(lines);
+  if (!blocks.length) return { inserted: 0, mes: msg.mes };
+
+  let mes = msg.mes;
+  // Remove previous AI-inserted darkphone voice tags if re-extracting the same floor cleanly? Only skip duplicates if already has identical <Talk-Emo>
+  const existingTags = new Set(parseTalkEmoBlocks(mes).filter(b => b.valid).map(b => `${b.speaker}|${b.text}`));
+  const pending = blocks.filter(b => !existingTags.has(`${b.speaker}|${b.text}`));
+  if (!pending.length) {
+    return { inserted: 0, skippedDuplicates: blocks.length, mes };
+  }
+
+  // Mask non-prose blocks (<think>, <plan>, <konatan_planning~>, <UpdateVariable>, code blocks, etc.) with same-length spaces so indices map 1:1 to msg.mes
+  const masked = mes
+    .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, m => ' '.repeat(m.length))
+    .replace(/<(think|thinking|thought|reasoning|plan|planning|scratchpad|tucao|UpdateVariable|status|statusbar|system_info|ooc|tableEdit|darkmsg|wechat|wx|微信|Talk-Emo|details|summary)[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, m => ' '.repeat(m.length))
+    .replace(/<konatan[^>]*>[\s\S]*?(?:<\/konatan[^>]*>|$)/gi, m => ' '.repeat(m.length));
+
+  const insertions = [];
+  const unmatched = [];
+  let cursor = 0;
+
+  const findAnchorEndInParagraph = (anchorStr, startFrom) => {
+    const candidates = [];
+    const rawAnc = String(anchorStr || '').trim();
+    const cleanQuote = rawAnc.replace(/\[[^\]]+\]/g, '').replace(/[「」『』“”"']/g, '').trim();
+    if (rawAnc.length >= 4) candidates.push(rawAnc);
+    if (cleanQuote.length >= 4 && cleanQuote !== rawAnc) candidates.push(cleanQuote);
+    if (cleanQuote.length >= 10) candidates.push(cleanQuote.slice(0, 10), cleanQuote.slice(-10));
+
+    for (const cand of candidates) {
+      let idx = masked.indexOf(cand, startFrom);
+      if (idx === -1) idx = masked.indexOf(cand);
+      if (idx !== -1) {
+        const hitEnd = idx + cand.length;
+        // Advance to the end of the current paragraph (before newline or closing </story>/<content>/<p>)
+        const tailSlice = mes.slice(hitEnd);
+        const stopMatch = tailSlice.match(/\r?\n|<\/(?:story|content|body|main|narrative|prose|p|div)\s*>/i);
+        const endPos = stopMatch ? hitEnd + stopMatch.index : mes.length;
+        return endPos;
+      }
+    }
+    return -1;
+  };
+
+  for (const item of pending) {
+    const plainLine = item.text.replace(/\[[^\]]+\]/g, '').trim();
+    const endPos = findAnchorEndInParagraph(item.anchor || plainLine, cursor)
+      || -1;
+    const resolvedEnd = endPos >= 0 ? endPos : findAnchorEndInParagraph(plainLine, cursor);
+    if (resolvedEnd >= 0) {
+      insertions.push({ pos: resolvedEnd, tag: item.tag });
+      cursor = resolvedEnd;
+    } else {
+      unmatched.push(item.tag);
+    }
+  }
+
+  // Group insertions sharing the same paragraph-end offset, apply from back to front so positions stay exact
+  const byPos = new Map();
+  for (const ins of insertions) {
+    const list = byPos.get(ins.pos) || [];
+    list.push(ins.tag);
+    byPos.set(ins.pos, list);
+  }
+  for (const [pos, tags] of [...byPos.entries()].sort((a, b) => b[0] - a[0])) {
+    const chunk = '\n' + tags.join('\n');
+    mes = mes.slice(0, pos) + chunk + mes.slice(pos);
+  }
+  if (unmatched.length) {
+    const storyClose = mes.search(/<\/(?:story|content)\s*>/i);
+    const tailChunk = '\n' + unmatched.join('\n');
+    if (storyClose >= 0) {
+      mes = mes.slice(0, storyClose) + tailChunk + '\n' + mes.slice(storyClose);
+    } else {
+      mes = mes.replace(/\s*$/, '') + tailChunk;
+    }
+  }
+
+  msg.mes = mes;
+  if (save) {
+    try { await ctx.saveChat?.(); } catch {}
+    try { await ctx.reloadCurrentChat?.(); } catch {}
+    try {
+      if (typeof ctx.messageFormatting === 'function' && typeof document !== 'undefined') {
+        const mesTextEl = document.querySelector(`.mes[mesid="${mesId}"] .mes_text`);
+        if (mesTextEl) {
+          mesTextEl.innerHTML = ctx.messageFormatting(mes, msg.name, msg.is_system, msg.is_user, mesId);
+        }
+      }
+    } catch {}
+  }
+  scheduleChatTtsInlineRefresh();
+  return { inserted: pending.length, matchedCount: insertions.length, unmatchedCount: unmatched.length, mes };
 }
 
 /* ==================== 2. Talk-Emo Protocol Parser ==================== */
@@ -460,7 +587,11 @@ export function stripTalkEmoWithPlaceholders(text) {
   let cursor = 0;
   for (const b of records) {
     out += source.slice(cursor, b.start);
-    out += b.valid ? ` ⟦DPV${b.block}⟧` : '';
+    if (b.valid) {
+      const prevCh = out.slice(-1);
+      const prefix = prevCh && prevCh !== '\n' ? '\n' : '';
+      out += `${prefix}⟦DPV${b.block}⟧`;
+    }
     cursor = b.end;
   }
   out += source.slice(cursor);
@@ -471,13 +602,29 @@ export function resolveVoiceForSpeaker(speaker, fishCfg = null) {
   const f = fishCfg || loadConfig().fishTts || {};
   const voices = f.voices || {};
   const name = String(speaker || '').trim();
-  if (name && Object.hasOwn(voices, name) && String(voices[name]).trim()) {
-    return String(voices[name]).trim();
-  }
-  if (name) {
-    const lower = name.toLowerCase();
+  const tryLookup = (cand) => {
+    const c = String(cand || '').trim();
+    if (!c) return '';
+    if (Object.hasOwn(voices, c) && String(voices[c]).trim()) return String(voices[c]).trim();
+    const low = c.toLowerCase();
     for (const [k, v] of Object.entries(voices)) {
-      if (k.trim().toLowerCase() === lower && String(v).trim()) return String(v).trim();
+      if (k.trim().toLowerCase() === low && String(v).trim()) return String(v).trim();
+    }
+    return '';
+  };
+  const direct = tryLookup(name);
+  if (direct) return direct;
+
+  // Player / protagonist aliases share bindings seamlessly between {{user}}, 主角, and ST ctx.name1
+  const playerAliases = ['主角', '玩家', '我', '{{user}}'];
+  try {
+    const stName1 = String(getSTContext()?.name1 || '').trim();
+    if (stName1) playerAliases.push(stName1);
+  } catch {}
+  if (name && playerAliases.some(a => a.toLowerCase() === name.toLowerCase())) {
+    for (const alias of playerAliases) {
+      const hit = tryLookup(alias);
+      if (hit) return hit;
     }
   }
   return String(f.defaultVoice || '').trim();
@@ -1220,16 +1367,18 @@ function createPillFragment(doc, mesId, record, fishCfg, state) {
     : '点击播放这一句对白（单句点播，不会自动连播下一句）';
 
   const labelSpeaker = record.speaker ? record.speaker.slice(0, 12) : '语音';
+  const cleanLine = String(record.text || '').replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
+  const shortLine = cleanLine ? `“${cleanLine.slice(0, 14)}${cleanLine.length > 14 ? '…' : ''}”` : '';
   if (muted) {
     playBtn.textContent = `🔇 ${labelSpeaker}`;
   } else if (isActive && state.phase === 'generating') {
-    playBtn.textContent = `⏳ ${labelSpeaker}`;
+    playBtn.textContent = `⏳ ${labelSpeaker} 合成中`;
   } else if (isActive && state.phase === 'playing') {
-    playBtn.textContent = `❚❚ ${labelSpeaker}`;
+    playBtn.textContent = `❚❚ ${labelSpeaker}${shortLine ? ` · ${shortLine}` : ''}`;
   } else if (isActive && state.phase === 'paused') {
     playBtn.textContent = `▶ 继续 · ${labelSpeaker}`;
   } else {
-    playBtn.textContent = `▶ ${labelSpeaker}`;
+    playBtn.textContent = `🔊 ${labelSpeaker}${shortLine ? ` · ${shortLine}` : ''}`;
   }
 
   const replayBtn = doc.createElement('button');
@@ -1464,14 +1613,20 @@ export function refreshChatTtsInline() {
       target.querySelectorAll('.dp-wx-inline').forEach(n => n.remove());
     }
 
-    if (msg.is_user) continue;
     if (f.enabled) {
-      const records = getDialogueRecords(msg.mes, {
-        fallbackQuotes: !!f.fallbackQuotes,
-        speaker: msg.name || ctx?.name2 || ''
-      });
-      patchTalkDomForMessage(target, mesId, records, f, state);
-      reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+      const records = msg.is_user
+        ? parseTalkEmoBlocks(msg.mes)
+        : getDialogueRecords(msg.mes, {
+            fallbackQuotes: !!f.fallbackQuotes,
+            speaker: msg.name || ctx?.name2 || ''
+          });
+      if (records.length) {
+        patchTalkDomForMessage(target, mesId, records, f, state);
+        reconcileMessageTtsControls(mesEl, target, mesId, records, f, state);
+      } else {
+        target.querySelectorAll('.dp-tts-inline').forEach(n => n.remove());
+        [...(target.parentElement?.children || [])].find(n => n.classList?.contains('dp-tts-dock'))?.remove();
+      }
     } else if (f.builtinRegexEnabled !== false) {
       // Built-in regex still hides raw <Talk-Emo> tags cleanly even when playback pills are off
       for (const el of [...target.querySelectorAll('talk-emo')]) {
@@ -1506,7 +1661,6 @@ export function installChatTtsInline(onToast = null) {
           const f = cfg.fishTts || {};
           if (c?.isSystem || c?.isReasoning) return text;
           let out = applyBuiltinDisplayRegexes(text, cfg);
-          if (c?.isUser) return out;
           if (f.enabled) {
             out = stripTalkEmoWithPlaceholders(out);
           } else if (f.builtinRegexEnabled !== false) {
@@ -1578,10 +1732,12 @@ export function installChatTtsInline(onToast = null) {
       const msg = c?.chat?.[mesId];
       if (!msg) return;
       const f = loadConfig().fishTts || {};
-      const records = getDialogueRecords(msg.mes, {
-        fallbackQuotes: !!f.fallbackQuotes,
-        speaker: msg.name || c?.name2 || ''
-      });
+      const records = msg.is_user
+        ? parseTalkEmoBlocks(msg.mes)
+        : getDialogueRecords(msg.mes, {
+            fallbackQuotes: !!f.fallbackQuotes,
+            speaker: msg.name || c?.name2 || ''
+          });
       const rec = records.find(r => r.block === blockIdx);
       if (!rec || !rec.valid || !rec.text) return;
 

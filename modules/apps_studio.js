@@ -673,7 +673,32 @@ export function renderSettingsApp(ui) {
       const cStats = ui.ttsCacheStats || { count: 0, mb: '0.00' };
       const playSt = getTtsPlayState();
       const chars = collectUnifiedCharacters();
-      const bindTarget = ui.ttsBindCharName || (chars[0]?.name || '');
+      const stCtxNow = getSTContext();
+      const playerName = String(stCtxNow?.name1 || '').trim();
+      const bindChoices = [];
+      const seenBind = new Set();
+      if (playerName) {
+        bindChoices.push({ name: playerName, label: `${playerName}（主角）` });
+        seenBind.add(playerName);
+      }
+      if (!seenBind.has('主角')) {
+        bindChoices.push({ name: '主角', label: '主角（{{user}} 通用别名）' });
+        seenBind.add('主角');
+      }
+      for (const ch of chars) {
+        if (!ch?.name || seenBind.has(ch.name)) continue;
+        seenBind.add(ch.name);
+        bindChoices.push({ name: ch.name, label: ch.name });
+      }
+      for (const k of Object.keys(f.voices || {})) {
+        if (!k || seenBind.has(k)) continue;
+        seenBind.add(k);
+        bindChoices.push({ name: k, label: k });
+      }
+      const bindTarget = ui.ttsBindCharName || (bindChoices[0]?.name || '');
+      const bindInputValue = (ui.ttsBindVoiceDraft !== undefined && ui.ttsBindVoiceDraft !== null && ui.ttsBindVoiceDraft !== '')
+        ? ui.ttsBindVoiceDraft
+        : (f.voices?.[bindTarget] || '');
       const boundVoices = Object.entries(f.voices || {});
       const fetchedModels = Array.isArray(ui.ttsFetchedModels) ? ui.ttsFetchedModels : [];
       const searchLang = ui.ttsModelSearchLang ?? 'zh';
@@ -835,9 +860,9 @@ export function renderSettingsApp(ui) {
         </div>
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <select class="dp-select" id="dp-tts-bind-char" style="flex:1 1 140px">
-            ${chars.length ? chars.map(c => `<option value="${esc(c.name)}" ${bindTarget === c.name ? 'selected' : ''}>${esc(c.name)}${f.voices?.[c.name] ? ' ✓' : ''}</option>`).join('') : '<option value="">（档案库暂无角色）</option>'}
+            ${bindChoices.length ? bindChoices.map(c => `<option value="${esc(c.name)}" ${bindTarget === c.name ? 'selected' : ''}>${esc(c.label)}${f.voices?.[c.name] ? ' ✓' : ''}</option>`).join('') : '<option value="">（档案库暂无角色）</option>'}
           </select>
-          <input class="dp-input" id="dp-tts-bind-voice" value="${esc(f.voices?.[bindTarget] || '')}" placeholder="输入或从下方选取该角色 Fish 音色 ID" style="flex:1.4 1 170px">
+          <input class="dp-input" id="dp-tts-bind-voice" value="${esc(bindInputValue)}" placeholder="输入或从下方选取该角色 Fish 音色 ID" style="flex:1.4 1 170px">
         </div>
         <div class="dp-row" style="gap:6px;margin-top:6px">
           <button class="dp-btn emerald sm" data-act="tts-bind-char-voice">绑定给当前角色</button>

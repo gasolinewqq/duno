@@ -8,7 +8,7 @@ import { getSTContext } from './mvu.js';
 import {
   getDialogueRecords, extractQuotes, resolveVoiceForSpeaker,
   playSingleTtsLine, stopTtsPlayback, getTtsPlayState, subscribeTtsPlayState,
-  aiExtractDialogueFromParagraph
+  aiExtractDialogueFromParagraph, writeExtractedTalkEmoToMessage
 } from './tts.js';
 import { extractPureAiStoryText } from './builtin_regex.js';
 
@@ -223,7 +223,7 @@ function renderPopupContents(bubble) {
         <button type="button" class="dp-sp-btn primary" data-sp-act="read-para">
           ${directActive ? (playSt.phase === 'generating' ? '⏳ 合成中…' : (playSt.phase === 'playing' ? '❚❚ 暂停朗读' : '▶ 继续朗读')) : '🔊 直接朗读这段'}
         </button>
-        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" title="过滤掉思考/计划/状态栏，按漫画同款纯正文拆解整楼台词">🤖 AI拆解本楼台词</button>
+        <button type="button" class="dp-sp-btn gold" data-sp-act="ai-extract-voice" title="过滤思考/计划后整楼拆解台词并写回 <Talk-Emo> 到对应正文段落下方">🤖 AI拆解嵌入正文语音</button>
       </div>
     </div>
 
@@ -317,7 +317,7 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
     if (act === 'ai-extract-voice') {
       const origHtml = btn.innerHTML;
       btn.disabled = true;
-      btn.innerHTML = '⏳ 拆解本楼中…';
+      btn.innerHTML = '⏳ 拆解并写入正文…';
       try {
         const floorSource = _activeCtx.pureFloorText || _activeCtx.fullText || _activeCtx.paragraphText;
         const lines = await aiExtractDialogueFromParagraph(floorSource, _activeCtx.overrideSpeaker);
@@ -325,7 +325,19 @@ export function showStoryActionPopup(mesEl, clickedEl, point = null) {
           _hooks.onToast?.('这一楼纯正文中未识别出明确对白');
         } else {
           _activeCtx.lines = lines;
-          _hooks.onToast?.(`已拆解本楼 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
+          let writeRes = null;
+          if (_activeCtx.mesId >= 0) {
+            try {
+              writeRes = await writeExtractedTalkEmoToMessage(_activeCtx.mesId, lines);
+            } catch (we) {
+              console.warn('[DarkPhone] writeExtractedTalkEmoToMessage error:', we);
+            }
+          }
+          if (writeRes && writeRes.inserted > 0) {
+            _hooks.onToast?.(`已拆解 ${lines.length} 句纯正文对白并把语音按钮嵌入匹配正文段落下方（匹配 ${writeRes.matchedCount} 处）！`);
+          } else {
+            _hooks.onToast?.(`已拆解本楼 ${lines.length} 句纯正文对白（已过滤 think/plan），点击任意一句即可单句播放！`);
+          }
         }
       } catch (err) {
         _hooks.onToast?.(`AI 拆解本楼对白失败：${err?.message || err}`, true);

@@ -4549,6 +4549,10 @@ async function handleAction(el) {
   function persistFishTtsFormInputs() {
     const c = loadConfig();
     const f = { ...DEFAULT_FISH_TTS, ...(c.fishTts || {}) };
+    const bindCharEl = document.getElementById('dp-tts-bind-char');
+    if (bindCharEl && bindCharEl.value) ui.ttsBindCharName = bindCharEl.value;
+    const bindVoiceEl = document.getElementById('dp-tts-bind-voice');
+    if (bindVoiceEl) ui.ttsBindVoiceDraft = bindVoiceEl.value.trim();
     const enEl = document.getElementById('dp-tts-enabled');
     if (enEl) f.enabled = !!enEl.checked;
     const bnEl = document.getElementById('dp-tts-book-name');
@@ -4748,6 +4752,7 @@ async function handleAction(el) {
     return;
   }
   if (act === 'tts-play-sample') {
+    persistFishTtsFormInputs();
     const sampleUrl = el.dataset.url || '';
     const vid = el.dataset.vid || '';
     try {
@@ -4778,7 +4783,7 @@ async function handleAction(el) {
     await renderScreen({ force: true });
     return;
   }
-  if (act === 'tts-pick-voice-char') {
+      if (act === 'tts-pick-voice-char') {
     const vid = el.dataset.vid || '';
     const charName = document.getElementById('dp-tts-bind-char')?.value || ui.ttsBindCharName || '';
     if (!charName) { showToast('请先在上方选择要绑定的角色'); return; }
@@ -4786,6 +4791,7 @@ async function handleAction(el) {
     c.fishTts.voices = { ...(c.fishTts.voices || {}), [charName]: vid };
     saveConfig(c);
     ui.ttsBindCharName = charName;
+    ui.ttsBindVoiceDraft = vid;
     showToast(`已将音色绑定给【${charName}】`);
     await renderScreen({ force: true });
     return;
@@ -4799,6 +4805,7 @@ async function handleAction(el) {
     c.fishTts.voices = { ...(c.fishTts.voices || {}), [charName]: vid };
     saveConfig(c);
     ui.ttsBindCharName = charName;
+    ui.ttsBindVoiceDraft = vid;
     showToast(`已绑定【${charName}】音色：${vid}`);
     await renderScreen({ force: true });
     return;
@@ -4811,6 +4818,7 @@ async function handleAction(el) {
     delete voices[charName];
     c.fishTts.voices = voices;
     saveConfig(c);
+    if (ui.ttsBindCharName === charName || !el.dataset.name) ui.ttsBindVoiceDraft = '';
     showToast(`已清除【${charName}】的独立音色绑定`);
     await renderScreen({ force: true });
     return;
@@ -4818,7 +4826,10 @@ async function handleAction(el) {
   if (act === 'tts-preview-char') {
     persistFishTtsFormInputs();
     const charName = el.dataset.name || document.getElementById('dp-tts-bind-char')?.value || ui.ttsBindCharName || '';
-    const vid = el.dataset.vid || (document.getElementById('dp-tts-bind-voice')?.value || '').trim() || resolveVoiceForSpeaker(charName);
+    if (charName) ui.ttsBindCharName = charName;
+    const inputVid = (document.getElementById('dp-tts-bind-voice')?.value || '').trim();
+    if (!el.dataset.vid && inputVid) ui.ttsBindVoiceDraft = inputVid;
+    const vid = el.dataset.vid || inputVid || resolveVoiceForSpeaker(charName);
     try {
       await previewFishVoice({ voiceId: vid, speaker: charName });
     } catch (e) {
@@ -5836,8 +5847,10 @@ function mountDarkPhone() {
         }
         if (t.id === 'dp-tts-bind-char') {
           ui.ttsBindCharName = t.value || '';
+          const v = (loadConfig().fishTts?.voices || {})[ui.ttsBindCharName] || '';
+          ui.ttsBindVoiceDraft = v;
           const inp = document.getElementById('dp-tts-bind-voice');
-          if (inp) inp.value = (loadConfig().fishTts?.voices || {})[ui.ttsBindCharName] || '';
+          if (inp) inp.value = v;
           return;
         }
         if (
